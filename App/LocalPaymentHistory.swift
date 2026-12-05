@@ -1,0 +1,261 @@
+import Foundation
+
+/// Display-only public summaries. Never supplies signing inputs or settlement authority.
+actor LocalPaymentHistory {
+    static let shared=LocalPaymentHistory()
+    static let changed=Notification.Name("LocalPaymentHistoryChanged")
+    /// Preserve the first independently verified wallet balance seen after a
+    /// verified send. The block label makes clear when this balance was measured.
+    func recordBalanceAtVerification(root:String,owner:String,id:String,transactionHeight:UInt64,balanceHeight:UInt64,micronoid:String) throws {
+        guard balanceHeight>=transactionHeight,UInt64(micronoid) != nil,AddressValidator.valid(owner),
+              id.count==64,Data(hex:id)?.count==32 else {return}
+        let file=try PaymentStorage.directory(root:root).appendingPathComponent("display-"+id+".json")
+        guard let bytes=try? Data(contentsOf:file),bytes.count<16384,
+              var row=try? JSONSerialization.jsonObject(with:bytes) as? [String:Any],
+              row["txid"] as? String == id,row["owner"] as? String == owner,
+              row["chain_id"] as? String == (try DisplaySnapshotStore.chainID()),
+              row["verified_balance_micronoid"] == nil else {return}
+        row["verified_balance_micronoid"]=micronoid
+        row["verified_balance_height"]=String(balanceHeight)
+        let encoded=try JSONSerialization.data(withJSONObject:row,options:.sortedKeys)
+        try encoded.write(to:file,options:[.atomic,.completeFileProtection])
+        NotificationCenter.default.post(name:Self.changed,object:nil)
+    }
+    /// Update an existing local send only; a receipt for an unrelated payment
+    /// must not create a wallet history row or change its recipient/amount.
+    /// Statuses the phone itself verified: a checked receipt, the block it landed in, or the payment's
+    /// own coins at a verified block, spent or still there. These replace the journal's generic wording.
+    static func settledOnPhone(_ status:String) -> Bool {
+        ["Finalized · verified","In block ","Completed · ","Didn't go through · "].contains { status.hasPrefix($0) }
+    }
+    func verifiedStatus(root:String,id:String,status:String) throws {
+        guard id.count==64,Data(hex:id)?.count==32 else {throw AppFailure("Invalid payment identity.")}
+        let file=try PaymentStorage.directory(root:root).appendingPathComponent("display-"+id+".json")
+        guard let bytes=try? Data(contentsOf:file),bytes.count<16384,
+              var row=try? JSONSerialization.jsonObject(with:bytes) as? [String:Any],
+              row["txid"] as? String == id,row["chain_id"] as? String == (try DisplaySnapshotStore.chainID()),
+              (row["owner"] as? String).map(AddressValidator.valid) == true else { return }
+        // Unchanged: no write and no change notice (screens reload on that notice).
+        guard row["local_status"] as? String != status else { return }
+        row["local_status"]=status
+        let encoded=try JSONSerialization.data(withJSONObject:row,options:.sortedKeys)
+        try encoded.write(to:file,options:[.atomic,.completeFileProtection])
+        NotificationCenter.default.post(name:Self.changed,object:nil)
+    }
+    func record(root:String,owner:String,id:String,kind:String,amount:String?=nil,recipient:String?=nil,assetID:String?=nil,collectionID:String?=nil,serial:String?=nil,status:String) throws {
+        guard id.count==64,Data(hex:id)?.count==32,AddressValidator.valid(owner) else{throw AppFailure("Invalid history identity.")}
+        let directory=try PaymentStorage.directory(root:root)
+        let file=directory.appendingPathComponent("display-"+id+".json")
+        var row:[String:Any]=["txid":id,"owner":owner,"chain_id":try DisplaySnapshotStore.chainID(),"local_kind":kind,"local_status":status,"timestamp":Date().timeIntervalSince1970]
+        if let bytes=try? Data(contentsOf:file),bytes.count<16384,let old=try? JSONSerialization.jsonObject(with:bytes) as? [String:Any] {
+            row["timestamp"]=old["timestamp"]
+            row["local_amount"]=old["local_amount"]
+            row["recipient"]=old["recipient"]
+            row["asset_id"]=old["asset_id"]
+            row["collection_id"]=old["collection_id"]
+            row["serial"]=old["serial"]
+            row["verified_balance_micronoid"]=old["verified_balance_micronoid"]
+            row["verified_balance_height"]=old["verified_balance_height"]
+        }
+        if let amount {row["local_amount"]=amount}
+        if let recipient {row["recipient"]=recipient}
+        if let assetID,assetID.count==64,Data(hex:assetID)?.count==32 {row["asset_id"]=assetID}
+        if let collectionID,collectionID.count==64,Data(hex:collectionID)?.count==32 {row["collection_id"]=collectionID}
+        if let serial,UInt64(serial) != nil {row["serial"]=serial}
+        let bytes=try JSONSerialization.data(withJSONObject:row,options:.sortedKeys)
+        guard bytes.count<16384 else{throw AppFailure("History summary too large.")}
+        try bytes.write(to:file,options:[.atomic,.completeFileProtection])
+        NotificationCenter.default.post(name:Self.changed,object:nil)
+    }
+    func load(root:String,owner:String) async throws -> [[String:Any]] {
+        let directory=try PaymentStorage.directory(root:root)
+        let chain=try DisplaySnapshotStore.chainID()
+        let files=try FileManager.default.contentsOfDirectory(at:directory,includingPropertiesForKeys:[.isRegularFileKey,.isSymbolicLinkKey,.fileSizeKey,.contentModificationDateKey])
+        var rows:[String:[String:Any]]=[:]
+        let selected=files.filter{$0.lastPathComponent.hasPrefix("display-") || $0.lastPathComponent=="pending.json" || $0.lastPathComponent.hasPrefix("settled-") || $0.lastPathComponent.hasPrefix("expired-")}
+        guard selected.count<=5000 else{throw AppFailure("Local history exceeded its display limit.")}
+        var inspected = 0
+        for file in selected {
+            // Build 237 (owner's recording: this phone's own sends showed as bare "NOID sent" rows): the payment ledger
+            // replaces its files while payments settle. A file that vanishes between the listing and the read used to
+            // fail the whole load, so every local row disappeared. Such a file is now skipped; the rest still load.
+            guard let values=try? file.resourceValues(forKeys:[.isRegularFileKey,.isSymbolicLinkKey,.fileSizeKey,.contentModificationDateKey]),
+                  values.isRegularFile==true,values.isSymbolicLink != true,(values.fileSize ?? Int.max)<=3*1024*1024,
+                  let bytes=try? Data(contentsOf:file) else{continue}
+            guard let raw=try? JSONSerialization.jsonObject(with:bytes) as? [String:Any],raw["owner"] as? String==owner,raw["chain_id"] as? String==chain,
+                  let id=raw["txid"] as? String,id.count==64,Data(hex:id)?.count==32 else{continue}
+            var row=rows[id] ?? ["txid":id,"owner":owner]
+            for key in ["local_kind","local_amount","recipient","owner","asset_id","collection_id","serial"] { if let value=raw[key] { row[key]=value } }
+            if file.lastPathComponent.hasPrefix("display-") {
+                for key in ["local_kind","local_amount","recipient","owner","asset_id","collection_id","serial","timestamp","verified_balance_micronoid","verified_balance_height"] {if let value=raw[key] {row[key]=value}}
+                if let displayStatus=raw["local_status"] as? String,
+                   displayStatus.hasPrefix("Included · awaiting") || Self.settledOnPhone(displayStatus) || row["local_status"] == nil {
+                    row["local_status"]=displayStatus
+                }
+            } else {
+                let state=raw["state"] as? String ?? "unknown"
+                if state == "preparing" || state == "cancelled" {continue}
+                let alreadyVerified=(row["local_status"] as? String).map(Self.settledOnPhone) == true
+                if !alreadyVerified && (row["local_status"] == nil || state == "finalized" || state == "expired") {
+                    row["local_status"]=state == "finalized" ? "Local record: previously finalized · reverify receipt" : state == "expired" ? "Authorization expired · prior settlement unknown" : "Authorized locally · settlement not verified"
+                }
+                if row["timestamp"] == nil {row["timestamp"]=values.contentModificationDate?.timeIntervalSince1970 ?? 0}
+            }
+            if row["local_amount"] == nil, inspected < 10, NativeCore.available,
+               let intent = raw["intent_hex"] as? String, intent.utf8.count < 700_000 {
+                inspected += 1
+                if let result = try? await NativeCore.shared.call(["op":"payment_inspect","intent_hex":intent]),
+                   let summary = HistoryRows.ordinaryTransfer(result,owner:owner,transactionID:id) {
+                    for (key,value) in summary { row[key]=value }
+                    var cached = row; cached["chain_id"]=chain
+                    let destination = directory.appendingPathComponent("display-" + id + ".json")
+                    if let encoded = try? JSONSerialization.data(withJSONObject:cached,options:.sortedKeys),encoded.count < 16384 {
+                        try? encoded.write(to:destination,options:[.atomic,.completeFileProtection])
+                    }
+                }
+            }
+            rows[id]=row
+        }
+        return rows.values.sorted{($0["timestamp"] as? Double ?? 0)>($1["timestamp"] as? Double ?? 0)}
+    }
+}
+
+enum HistoryRows {
+    static func merge(_ previous:[[String:Any]],_ current:[[String:Any]]) -> [[String:Any]] {
+        var rows:[String:[String:Any]]=[:]
+        for row in previous+current {
+            guard let id=row["txid"] as? String,id.count==64,Data(hex:id)?.count==32 else{continue}
+            var combined=rows[id] ?? [:]
+            for (key,value) in row {combined[key]=value}
+            rows[id]=combined
+        }
+        // Newest first, by ONE key per row so the order is the same every time (owner, 1 Dec: the list kept flashing
+        // between orders). Rows from the index have block heights; this phone's own payments have the time it signed
+        // them. A row with only a time gets an estimated height from the newest known block (30 s blocks), so an old
+        // stuck payment sorts by its date instead of jumping to the top.
+        let all=Array(rows.values)
+        let newest=all.compactMap { ($0["height"] as? NSNumber)?.doubleValue }.max()
+        let now=Date().timeIntervalSince1970
+        func key(_ row:[String:Any]) -> Double {
+            // Owner, 1 Dec: a pending transfer stays at the top until it confirms or fails, however old it is.
+            if phase(row) == "Pending" { return (newest ?? now) + 2 + ((row["timestamp"] as? NSNumber)?.doubleValue ?? 0)/1e12 }
+            if let height=(row["height"] as? NSNumber)?.doubleValue { return height }
+            if let time=(row["timestamp"] as? NSNumber)?.doubleValue,time>0 {
+                guard let newest else { return time }
+                // Not in any block yet and recent: newer than everything confirmed, newest first among them.
+                if now-time < 3600 { return newest + 1 + time/1e12 }
+                return newest - max(0,now-time)/30
+            }
+            return .greatestFiniteMagnitude
+        }
+        return all.map { ($0,key($0)) }.sorted {
+            if $0.1 != $1.1 { return $0.1 > $1.1 }
+            return ($0.0["txid"] as? String ?? "") < ($1.0["txid"] as? String ?? "")
+        }.map(\.0)
+    }
+    static func ordinaryTransfer(_ inspection:[String:Any],owner:String,transactionID:String)->[String:String]? {
+        guard inspection["authorized"] as? Bool == true, inspection["owner"] as? String == owner,
+              inspection["txid"] as? String == transactionID,
+              let outputs=inspection["outputs"] as? [[String:Any]] else { return nil }
+        var recipient:String?; var total:UInt64=0
+        for output in outputs {
+            guard let address=output["address"] as? String,AddressValidator.valid(address),
+                  let raw=output["amount_micronoid"] as? String,let amount=UInt64(raw) else { return nil }
+            if address == owner { continue }
+            if let recipient,recipient != address { return nil }
+            recipient=address
+            let (sum,overflow)=total.addingReportingOverflow(amount);guard !overflow else{return nil};total=sum
+        }
+        guard let recipient,total>0 else{return nil}
+        return ["local_kind":"NOID transfer","local_amount":String(total),"recipient":recipient]
+    }
+    /// "Pending" until this phone verifies the transfer one way or the other, "Failed" when its coins came back,
+    /// nothing once it is done. Shown as a tag on the history row.
+    /// Build 237: the saved status in plain words, with the confirmation count while a payment is confirming. The saved
+    /// text itself is unchanged (other parts of the app read it); only what is shown changes.
+    static func displayStatus(_ status:String,confirmations:String?) -> String {
+        if status.hasPrefix("Authorized locally") { return confirmations.map { "Confirming · "+$0 } ?? "Sent · waiting for its first block" }
+        if status.hasPrefix("Included · awaiting") { return "Confirming · "+(confirmations ?? "in a block")+" · verified on this phone" }
+        if status.hasPrefix("In block ") { return confirmations.map { "Confirming · "+$0+" · inside your verified balance" } ?? status }
+        if status.hasPrefix("Finalized · verified") { return "Confirmed · verified on this phone" }
+        if status.hasPrefix("Authorization expired") { return "Not confirmed in time · checking whether it went through" }
+        if status.hasPrefix("Local record: previously finalized") { return "Confirmed earlier · use Verify payment receipt to check it again" }
+        return status
+    }
+    static func phase(_ row:[String:Any]) -> String? {
+        let status=row["local_status"] as? String ?? ""
+        if status.hasPrefix("Didn't go through") { return "Failed" }
+        if row["height"] == nil, !status.isEmpty, !LocalPaymentHistory.settledOnPhone(status), !status.hasPrefix("Authorization expired") { return "Pending" }
+        return nil
+    }
+    static func summary(_ row:[String:Any],hideAmounts:Bool=false)->String {
+        if row["local_kind"] as? String == "NFT sent" {
+            return "Sent NFT" + ((row["serial"] as? String).map {" #"+$0} ?? "")
+        }
+        if row["local_kind"] as? String == "Token sent" {return "Sent native token"}
+        if row["local_kind"] as? String == "NOID transfer",let raw=row["local_amount"] as? String,let amount=Amounts.format(raw) {
+            // Build 231: a transfer to this same wallet is Combine coins, not a payment to someone.
+            if let to=row["recipient"] as? String,to == row["owner"] as? String {return hideAmounts ? "Combined coins" : "Combined coins · " + amount + " NOID"}
+            return hideAmounts ? "Sent NOID" : "Sent " + amount + " NOID"
+        }
+        if let received=UInt64(row["address_received_micronoid"] as? String ?? ""),
+           let spent=UInt64(row["address_spent_micronoid"] as? String ?? ""), spent==0,received>0,
+           row["coinbase"] as? Bool != true,let amount=Amounts.format(String(received)) {
+            return hideAmounts ? "Received NOID" : "Received " + amount + " NOID"
+        }
+        // Build 41/240: when the fee is known, the row shows what was sent; the fee is on its own line in the details.
+        if row["local_kind"] == nil,let parts=sendParts(row),let amount=Amounts.format(String(parts.amount)) {
+            return hideAmounts ? "Sent NOID" : "Sent " + amount + " NOID"
+        }
+        // Build 237: a send this phone has no saved details for still shows how much left the wallet.
+        if row["local_kind"] == nil,let received=UInt64(row["address_received_micronoid"] as? String ?? ""),
+           let spent=UInt64(row["address_spent_micronoid"] as? String ?? ""),spent>received,
+           let amount=Amounts.format(String(spent-received)) {
+            return hideAmounts ? "Sent NOID" : "Sent " + amount + " NOID (with fee)"
+        }
+        return title(row)
+    }
+    /// Build 41/240: the network fee of a row when it is known, in micronoid: saved by this phone when it signed the
+    /// payment, or reported by the node's index.
+    static func fee(_ row:[String:Any])->UInt64? {
+        if let raw=row["local_fee"] as? String,let value=UInt64(raw) {return value}
+        if let text=row["fee_micronoid"] as? String {return UInt64(text)}
+        if let number=row["fee_micronoid"] as? NSNumber,number.doubleValue>=0,number.doubleValue<9007199254740992 {return number.uint64Value}
+        return nil
+    }
+    /// True for a transaction this wallet paid for (its own record, or its coins were spent).
+    static func paidByThisWallet(_ row:[String:Any])->Bool {
+        if row["local_kind"] != nil {return true}
+        let spent:UInt64=UInt64(row["address_spent_micronoid"] as? String ?? "") ?? 0
+        return spent > 0
+    }
+    /// A NOID send split into what the recipient got, the fee and the total, when all three are known.
+    static func sendParts(_ row:[String:Any])->(amount:UInt64,fee:UInt64,total:UInt64)? {
+        guard let fee=fee(row) else{return nil}
+        if row["local_kind"] as? String == "NOID transfer",let amount=UInt64(row["local_amount"] as? String ?? "") {
+            let (total,overflow)=amount.addingReportingOverflow(fee)
+            return overflow ? nil : (amount,fee,total)
+        }
+        if row["local_kind"] == nil,row["coinbase"] as? Bool != true,
+           let received=UInt64(row["address_received_micronoid"] as? String ?? ""),
+           let spent=UInt64(row["address_spent_micronoid"] as? String ?? ""),spent>received,spent-received>fee {
+            return (spent-received-fee,fee,spent-received)
+        }
+        return nil
+    }
+    static func counterparty(_ row:[String:Any])->(String,String)? {
+        if let recipient=row["recipient"] as? String,AddressValidator.valid(recipient) {return ("To ",recipient)}
+        // Only display explicit valid addresses; never infer a sender from aggregate inputs.
+        if let sender=row["sender"] as? String,AddressValidator.valid(sender) {return ("From ",sender)}
+        return nil
+    }
+    static func title(_ row:[String:Any])->String {
+        if let kind=row["local_kind"] as? String {return kind}
+        if row["coinbase"] as? Bool == true {return "Mining reward"}
+        if let received=UInt64(row["address_received_micronoid"] as? String ?? ""),let spent=UInt64(row["address_spent_micronoid"] as? String ?? "") {
+            if received>spent {return "NOID received"}
+            if spent>received {return "NOID sent"}
+        }
+        return "Transaction"
+    }
+}

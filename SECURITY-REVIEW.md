@@ -1,0 +1,88 @@
+# Security review: Parano1d World Wallet 1.0.0 (build 55)
+
+**Date:** 4 December 2026 · **Scope:** the source in this repository (App Store edition) and the Parano1d World alert service it can optionally use.
+
+**What this is, and what it is not.** This is the publisher's own review, written by the team that builds the wallet. It is not an independent third-party audit, and it should not be read as one. It is published so that anyone can check the claims against the code. If you find something wrong, see `SECURITY.md`.
+
+## What was checked
+
+| Area | How it was checked | Result |
+| --- | --- | --- |
+| App behaviour | The full XCTest suite (`Scripts/test-public.sh`) | 230 tests, 0 failures |
+| Wallet core and on-device node | `cargo test --locked` for `Node/` and `Native/` | Node: 52 tests, 0 failures. The wallet core's tests run as part of every build |
+| Verifier additions | Verifier tests for the sealed verification record and the asset State guard | passed |
+| Live chain | A fresh sync from an empty folder, a second sync on saved data, and a peer-only balance check, all against mainnet | passed (see "What went wrong during this review") |
+| Edition rules | `Scripts/check-public-edition.py`: no exchange, token market, NFT sale, in-app website browser or key export to websites | passed |
+| Release bundle | `Scripts/check-release-bundle.sh`: no notes, documents or internal wording inside the app | passed |
+| Published source | A scan of every published file for names, personal paths, private keys and access tokens. Publishing stops if anything is found | clean |
+| Alert service | Unit tests for registration, signatures, replay, alert rules and removal, plus a live end-to-end check with a throwaway identity | passed |
+
+## Properties the wallet is built to keep
+
+1. **Keys stay on the device.** The master key is created on the device and kept in the Keychain, in an item that requires a device passcode and asks for Face ID, Touch ID or the passcode before use. It is never synced to iCloud, and no network request carries it.
+2. **Nothing is signed from unverified data.** A payment is planned and signed only against chain data this device verified itself: every block header and the chain's proof, checked on the device. A server answer is never enough on its own.
+3. **Nothing is shown as verified unless this device verified it.** Balances from an outside source are labelled as such, and Send waits for the verified balance.
+4. **Faster sources are never trusted sources.** The app asks the Parano1d World nodes first because they are quick. Their answers go through the same on-device checks, and the app cross-checks them against an independent public node. Parano1d mode skips them and talks to mainnet peers only.
+5. **A coin is never spent twice by this wallet.** Every unsettled payment reserves its exact coins in a ledger on the device. Reservations are released only when the device has verified that the payment's window is behind finality (18 blocks).
+6. **A signed payment is not lost.** It is recorded before it is sent, and the identical signed bytes are sent again automatically until the device verifies a receipt.
+7. **Speed-ups remove repeated work; they never skip a check.** A completed verification is remembered across restarts only as a sealed record: an HMAC over the exact files and result, with a key from the device Keychain that is different for every app build. If the files change, or the key is missing, the device verifies in full again.
+
+## Optional services and what each one sees
+
+All of these are off, or do nothing, in Offline mode. None of them receives keys.
+
+| Service | When it is used | What it can see |
+| --- | --- | --- |
+| Parano1d World nodes and explorer | Fast mode (the default) | The addresses you look up, and your IP address |
+| Public node, mainnet peers | Fallback, cross-check, and Parano1d mode | The same, for the requests sent to them |
+| Chat relay | Private chat and the public room | Encrypted private messages it cannot read; which chat identities exchange messages, and when |
+| Instant message alerts | Only if you turn them on | Your device's push address and chat identity; which identities message each other |
+| Instant wallet alerts | Only if you turn them on, after a prompt that explains the difference | Your device's push address and up to 8 wallet addresses, so the service can tell that those wallets belong to one device. The alert itself carries no address or amount. Turning the setting off removes them |
+
+Without instant wallet alerts, nothing about your wallets is sent to the alert service; alerts come only from checks the device makes itself.
+
+## What went wrong during this review, and what was done
+
+Problems found while preparing builds 36 to 55. Each was fixed before the build that carries it was released.
+
+| Finding | Fix |
+| --- | --- |
+| A cached payment plan could have started a second full verification beside the running chain check, risking the app being closed for memory | The cached path is allowed only when the saved chain is already verified in this process |
+| A saved boundary could be stale within a few blocks of a payment-epoch change | The saved boundary is refused when 8 or fewer blocks remain; the live check runs instead |
+| A late-confirming payment could raise a false "left your wallet" alert | That alert is held while a payment approved on this device is pending, and for 30 minutes after a send |
+| An expired token or NFT payment was retried and reported as a failed check on every launch | The node now answers "cannot be told from coins" once; the receipt check still decides |
+| Receipts for wallets other than the open one stayed unverified | Every saved ledger on the device is checked |
+| "Available" and Max treated the whole balance as held while one payment was pending | Available is counted coin by coin; only the coins a pending payment uses are held |
+| Token and NFT reads waited for a whole chain check | The node guards the asset State database only while it is open; a read may skip the wait only when the saved chain is already verified |
+| A payment that was already final could still show as pending and come off the available amount | Pending and confirming amounts are worked out in one pass from the block of the balance shown; a final payment's receipt check no longer waits out a pause |
+| One live-chain check failed on a peer that sent a block different from the one it announced | The node rejected it, as designed, and the check was run again in full before release |
+| Two stuck Bluetooth connection attempts could hold both connection slots, so one phone could receive but not send | An attempt that hasn't become a working link in 8 seconds is dropped and its slot freed |
+| After iOS restored the app's Bluetooth service, the phone could stop advertising itself | It advertises again whenever it isn't |
+| A "busy" Bluetooth answer ended the link | The same piece is resent half a second later on the same link |
+| Payment requests in chat waited for the next periodic check before going to nearby phones | They are queued for nearby phones at once, like messages |
+| An earlier build (45) briefly let Parano1d mode change chat and alert settings on its own | Removed. Parano1d mode changes the wallet route and pauses the public room, and blocks a mode change mid-payment |
+| A printed gift card came out at about a third of its intended size | The card picture is drawn at a fixed width and height on the page |
+| One line of new code did not compile on the first attempt | Fixed, and the whole test chain was run again from the start |
+| Chat had a Translate button that handed a message to the phone's default translation app, which can be a third-party service | Removed. Messages are translated only on the device with Apple's translator, or not at all |
+| A Bluetooth chat needed each phone to open its own connection to the other, so messages could arrive one way only | One connection now carries messages both ways; a message shows as Sent only after the other phone confirms it has it |
+| A packet another phone refused once was skipped for good, and only a broken packet should be refused | A refusal lasts two minutes; the receiving phone refuses only a packet that fails its own checks |
+| An offline payment could be signed from a chain check so old that its 144-block validity period had already ended, so it could never confirm | Before signing offline, the time left is estimated from the age of the last verified block; with under 10 minutes left nothing is signed |
+| A payment saved offline was sent only after other checks finished, so it could stay unsent after the connection came back | Saved payments are sent first, as soon as the phone is online, using the exact bytes already approved |
+
+## Known limits
+
+- **No independent audit yet.** Treat this document as a description to verify, not as proof.
+- **The first launch after each update verifies in full.** The sealed record is tied to the app build on purpose.
+- **Background checks depend on iOS.** iOS decides when an app may run in the background and stops it when the app is swiped closed. Alerts from the device's own checks can therefore be late. Instant wallet alerts exist for people who accept the privacy difference described above.
+- **Instant wallet alerts cover incoming NOID payments,** not tokens or NFTs, and they are a hint: the device still verifies everything when the app is opened.
+- **Under heavy network load the wallet is conservative.** A payment whose fee would be below what the network currently accepts stops before signing, rather than risk being stuck.
+- **One "final check before signing" failure and one slow chain check** were seen on an earlier build without a recorded cause. Later builds record the reason; neither has been reproduced.
+
+## Check it yourself
+
+```
+bash Scripts/validate-public.sh      # edition rules, build, Rust tests, XCTest
+shasum -a 256 -c <(python3 -c "import json;[print(v+'  '+k) for k,v in json.load(open('GITHUB-SOURCE-MANIFEST.json')).items()]")
+```
+
+`GITHUB-SOURCE-MANIFEST.json` lists the SHA-256 of every source file, and `Vendor/sources.json` pins the upstream code.
