@@ -28,7 +28,8 @@ import Foundation
     }
     /// Called once a second by the app; works at most every 30 s.
     static func tick(transport: NearbyTransport, offline: Bool, active: Bool) {
-        guard active, !offline, !running, transport.enabled, !transport.packets.isEmpty,
+        // Not in Parano1d mode (review, 6 Dec): that mode keeps server use to your own private chat.
+        guard active, !offline, !running, !NodeEndpoints.paranoid, transport.enabled, !transport.packets.isEmpty,
               UserDefaults.standard.bool(forKey: "chatOnlineDeliveryEnabled"),
               Date().timeIntervalSince(lastRun) >= 30 else { return }
         lastRun = Date()

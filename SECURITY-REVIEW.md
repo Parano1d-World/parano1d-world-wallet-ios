@@ -1,4 +1,4 @@
-# Security review: Parano1d World Wallet 1.0.0 (build 64)
+# Security review: Parano1d World Wallet 1.0.0 (build 65)
 
 **Date:** 6 December 2026 · **Scope:** the source in this repository (App Store edition) and the Parano1d World alert service it can optionally use.
 
@@ -43,7 +43,7 @@ Without instant wallet alerts, nothing about your wallets is sent to the alert s
 
 ## What went wrong during this review, and what was done
 
-Problems found while preparing builds 36 to 64. Each was fixed before the build that carries it was released.
+Problems found while preparing builds 36 to 65. Each was fixed before the build that carries it was released.
 
 | Finding | Fix |
 | --- | --- |
@@ -79,6 +79,15 @@ Problems found while preparing builds 36 to 64. Each was fixed before the build 
 | Pending swaps in peers' pools were unreadable to the wallet, so a coin used by someone's waiting swap was not treated as taken | The wallet reads pending swaps and treats their coins as in use when planning any payment |
 | A cold phone can't be updated without going online, so a later wallet build that changed the QR format could have left a cold phone unable to sign | The cold wallet QR format (version 1) is frozen. Every later build must keep reading and writing it, and a test fails the build if its bytes change. The cold phone announces which formats it reads |
 | After going offline and back online, the public room could wait several seconds or need a manual refresh | The room reloads as soon as the phone is back online, and a request left waiting from before the drop no longer holds it busy |
+| Sending the same amount to the same address within 10 minutes kept that recipient and amount in app settings until the next send | Entries older than 10 minutes are removed whenever the list is read |
+| A token name built from joined emoji was marked as having hidden characters | A joiner between two emoji is kept; one hidden between letters is still removed and marked |
+| Parano1d mode still passed strangers' encrypted Bluetooth packets on to the chat relay | The hand-off pauses in Parano1d mode |
+| The cold phone didn't say when it had already signed the same payment | It shows the date it signed it before; signing again can't pay twice |
+| The everyday phone could start a cold payment with under 10 minutes left in its period | It refuses and says to try after the period ends |
+| A phone set as the cold signer still showed chat, prices and other online features | Cold mode: only the cold signer screen, Offline mode forced on, network features off, a constant banner, and a full-screen warning while any network or Bluetooth is on |
+| If a cold phone had been online with its key, moving everything off it needed the exact balance typed in | Send everything on the everyday phone moves the whole balance minus the fee; the cold phone signs it once offline again |
+| After deleting and reinstalling the app, an app code kept by iOS from the earlier install blocked setup with nowhere to enter it (tester report) | With no wallet on the phone, the leftover code is removed after the phone's own passcode or Face ID, and setup continues |
+
 ## Known limits
 
 - **The cold wallet is new in build 61 and had not been tried on physical devices when this was written.** It signs only while the phone reports no network path and Bluetooth off, after the same payment review as an ordinary send. A phone's radios are switched off, not removed, so it is below a dedicated hardware wallet.

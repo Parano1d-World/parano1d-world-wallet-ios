@@ -2996,3 +2996,15 @@
 "Send this payment again?" = "要再次傳送這筆付款嗎?";
 "You approved this exact amount to this address %@ min ago. Check Activity before sending it again." = "你在 %@ 分鐘前已向此地址核准過相同金額。再次傳送前請先查看「活動」。";
 "This code is from a newer wallet version than this phone reads. Nothing was signed or sent. Update this phone's app to continue." = "此 QR 碼來自比本機更新的錢包版本。未簽署也未傳送任何內容。請更新本機的 App 後繼續。";
+"You already signed this exact payment on %@. Signing it again can't pay twice, but check your everyday phone before you do." = "你已於 %@ 簽署過這筆完全相同的付款。再次簽署不會重複付款，但請先在日常手機上確認。";
+"This payment period ends in under 10 minutes, too soon to sign on the cold phone. Try again after it ends." = "本付款週期將在 10 分鐘內結束，來不及在冷手機上簽署。請在週期結束後重試。";
+"COLD · offline" = "冷錢包 · 離線";
+"COLD · NOT OFFLINE" = "冷錢包 · 未離線";
+"This cold phone is not offline" = "這部冷手機未處於離線狀態";
+"The wallet stays on this phone and the full app returns. Offline mode stays on until you turn it off in Settings." = "錢包仍保留在這部手機上，並恢復完整 App。離線模式會保持開啟，直到你在設定中關閉。";
+"Update only for a security fix. Before any app or iOS update: check your paper backup, tap Stop above, remove the wallet from this phone (More, Your wallets), update, go offline again, then restore from paper." = "僅在有安全修復時更新。更新 App 或 iOS 前：核對紙本備份，點上方的「停止」，從這部手機移除錢包（更多 → 你的錢包），更新後重新離線，再從紙本備份還原。";
+"To leave cold mode, go offline first, then tap Stop at the bottom of the screen." = "要離開冷錢包模式，請先離線，然後點畫面底部的「停止」。";
+"Send everything" = "全部傳送";
+"Moves the whole balance, minus the network fee. Use this to move savings to a new cold wallet." = "轉出全部餘額（扣除網路費用）。用於把積蓄轉到新的冷錢包。";
+"Signing is off. Turn on Airplane Mode and turn off Wi-Fi and Bluetooth now. Signing works again as soon as this phone is offline." = "簽署已關閉。請立即開啟飛航模式並關閉 Wi-Fi 和藍牙。這部手機一離線，簽署即可恢復。";
+"If this phone was online with the key on it, move your funds: make a new cold wallet on another phone while it is offline, then go offline here and, on your everyday phone, use Send everything to the new address and sign it here. Your paper backup also works on any phone." = "如果這部手機在存有密鑰時連網過，請轉移資金：在另一部離線手機上建立新的冷錢包，然後讓這部手機離線，在日常手機上用「全部傳送」轉到新地址，並在這裡簽署。你的紙本備份在任何手機上也都能用。";

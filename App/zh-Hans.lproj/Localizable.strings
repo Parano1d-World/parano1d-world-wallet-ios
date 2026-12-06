@@ -2996,3 +2996,15 @@
 "Send this payment again?" = "要再次发送这笔付款吗?";
 "You approved this exact amount to this address %@ min ago. Check Activity before sending it again." = "你在 %@ 分钟前已向此地址批准过相同金额。再次发送前请先查看“活动”。";
 "This code is from a newer wallet version than this phone reads. Nothing was signed or sent. Update this phone's app to continue." = "此二维码来自比本机更新的钱包版本。未签名也未发送任何内容。请更新本机的应用后继续。";
+"You already signed this exact payment on %@. Signing it again can't pay twice, but check your everyday phone before you do." = "你已于 %@ 签署过这笔完全相同的付款。再次签署不会重复付款，但请先在日常手机上确认。";
+"This payment period ends in under 10 minutes, too soon to sign on the cold phone. Try again after it ends." = "本付款周期将在 10 分钟内结束，来不及在冷手机上签署。请在周期结束后重试。";
+"COLD · offline" = "冷钱包 · 离线";
+"COLD · NOT OFFLINE" = "冷钱包 · 未离线";
+"This cold phone is not offline" = "这部冷手机未处于离线状态";
+"The wallet stays on this phone and the full app returns. Offline mode stays on until you turn it off in Settings." = "钱包仍保留在这部手机上，并恢复完整应用。离线模式会保持开启，直到你在设置中关闭。";
+"Update only for a security fix. Before any app or iOS update: check your paper backup, tap Stop above, remove the wallet from this phone (More, Your wallets), update, go offline again, then restore from paper." = "仅在有安全修复时更新。更新应用或 iOS 前：核对纸质备份，点上方的“停止”，从这部手机移除钱包（更多 → 你的钱包），更新后重新离线，再从纸质备份恢复。";
+"To leave cold mode, go offline first, then tap Stop at the bottom of the screen." = "要退出冷钱包模式，请先离线，然后点屏幕底部的“停止”。";
+"Send everything" = "全部发送";
+"Moves the whole balance, minus the network fee. Use this to move savings to a new cold wallet." = "转出全部余额（扣除网络费用）。用于把积蓄转到新的冷钱包。";
+"Signing is off. Turn on Airplane Mode and turn off Wi-Fi and Bluetooth now. Signing works again as soon as this phone is offline." = "签名已关闭。请立即开启飞行模式并关闭 Wi-Fi 和蓝牙。这部手机一离线，签名即可恢复。";
+"If this phone was online with the key on it, move your funds: make a new cold wallet on another phone while it is offline, then go offline here and, on your everyday phone, use Send everything to the new address and sign it here. Your paper backup also works on any phone." = "如果这部手机在存有密钥时联网过，请转移资金：在另一部离线手机上创建新的冷钱包，然后让这部手机离线，在日常手机上用“全部发送”转到新地址，并在这里签名。你的纸质备份在任何手机上也都能用。";

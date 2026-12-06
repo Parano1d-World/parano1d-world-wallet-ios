@@ -21,8 +21,17 @@ enum TokenSafety {
     static func cleaned(_ name: String) -> (text: String, hadHidden: Bool) {
         var scalars = String.UnicodeScalarView()
         var had = false
-        for scalar in name.unicodeScalars { if hidden(scalar) { had = true } else { scalars.append(scalar) } }
+        let all = Array(name.unicodeScalars)
+        for (index, scalar) in all.enumerated() {
+            // A zero-width joiner between two emoji builds one emoji (family, profession, flag): keep it, unmarked.
+            if scalar.value == 0x200D, index > 0, index + 1 < all.count, emoji(all[index - 1]), emoji(all[index + 1]) { scalars.append(scalar); continue }
+            if hidden(scalar) { had = true } else { scalars.append(scalar) }
+        }
         return (String(scalars), had)
+    }
+    private static func emoji(_ scalar: Unicode.Scalar) -> Bool {
+        scalar.properties.isEmojiPresentation || (scalar.properties.isEmoji && scalar.value > 0x238C) || scalar.value == 0xFE0F
+            || (0x1F3FB...0x1F3FF).contains(scalar.value)
     }
     static func imitatesNOID(_ name: String) -> Bool {
         let folded = cleaned(name).text.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)
@@ -52,9 +61,14 @@ enum DuplicateSend {
     static let window: TimeInterval = 600
     @MainActor static var acknowledged: Set<String> = []
     static func key(to: String, amount: String) -> String { to + "|" + amount }
-    static func entries(_ defaults: UserDefaults = .standard) -> [Entry] {
+    /// Only entries from the last 10 minutes. Older ones are removed from storage when read (review, 6 Dec), so
+    /// recipients and amounts don't linger on the phone after the check no longer needs them.
+    static func entries(_ defaults: UserDefaults = .standard, now: Date = Date()) -> [Entry] {
         guard let data = defaults.data(forKey: storageKey), let list = try? JSONDecoder().decode([Entry].self, from: data) else { return [] }
-        return list
+        let fresh = list.filter { now.timeIntervalSince($0.at) < window && $0.at <= now.addingTimeInterval(60) }
+        if fresh.isEmpty { defaults.removeObject(forKey: storageKey) }
+        else if fresh.count != list.count, let kept = try? JSONEncoder().encode(fresh) { defaults.set(kept, forKey: storageKey) }
+        return fresh
     }
     static func record(to: String, amount: String, at: Date = Date(), defaults: UserDefaults = .standard) {
         guard !to.isEmpty, UInt64(amount) != nil else { return }

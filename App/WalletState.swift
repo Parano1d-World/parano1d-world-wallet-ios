@@ -109,6 +109,21 @@ struct AppFailure: LocalizedError {
             eraseOnTenFailures=enabled;notice=nil
         }catch{notice=error.localizedDescription}
     }
+    /// Removes an app code left behind by an earlier install when no wallet identity is on this phone (it protects
+    /// nothing then). Needs the phone's own passcode or Face ID, like "Forgot app code?". A stale PIN envelope that can
+    /// no longer be opened doesn't block it.
+    func resetLeftoverAppCode() async {
+        do {
+            guard !(await WalletVault.shared.hasRecordedIdentity) else { return }
+            let token=generation
+            let context=try await requireAuthentication("Remove the app code left from an earlier install",fresh:true,deviceOnly:true)
+            guard token==generation else{return}
+            try? await WalletVault.shared.revokePINAccess(context:context)
+            try await AppLockStore.shared.resetAfterDeviceAuthentication()
+            context.invalidate()
+            appCodeKind=nil;eraseOnTenFailures=false;notice=nil
+        }catch{notice=error.localizedDescription}
+    }
     func resetAppCode() async {
         do {
             let token=generation

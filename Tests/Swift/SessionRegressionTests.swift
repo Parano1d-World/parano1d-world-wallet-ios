@@ -201,6 +201,10 @@ final class SessionRegressionTests:XCTestCase {
         for real in ["Noidcat", "Moon Dog", "NOID Gang Pass", "Void"] { XCTAssertFalse(TokenSafety.imitatesNOID(real), real) }
         XCTAssertEqual(TokenSafety.displayName("Moon\u{202E}Dog"), "MoonDog · hidden characters removed")
         XCTAssertEqual(TokenSafety.displayName("Moon Dog"), "Moon Dog")
+        // An emoji family or profession keeps its joiners and isn't marked; a joiner hidden inside letters still is.
+        XCTAssertEqual(TokenSafety.displayName("Fam \u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}"), "Fam \u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}")
+        XCTAssertEqual(TokenSafety.displayName("Moon\u{200D}Dog"), "MoonDog · hidden characters removed")
+        XCTAssertTrue(TokenSafety.displayName("N\u{200D}OID").hasSuffix("· hidden characters removed · Not NOID"))
     }
     func testDuplicateSendAsksOnlyWithinTenMinutes() {
         let defaults = UserDefaults(suiteName: "dup-\(UUID().uuidString)")!
@@ -212,5 +216,8 @@ final class SessionRegressionTests:XCTestCase {
         XCTAssertNil(DuplicateSend.match(to: "addr2", amount: "1500000", now: now, in: list))
         XCTAssertNil(DuplicateSend.match(to: "addr1", amount: nil, now: now, in: list))
         XCTAssertNil(DuplicateSend.match(to: "addr1", amount: "1500000", now: now.addingTimeInterval(601), in: list))
+        // Expired entries are dropped from storage when read.
+        XCTAssertTrue(DuplicateSend.entries(defaults, now: now.addingTimeInterval(700)).isEmpty)
+        XCTAssertNil(defaults.data(forKey: DuplicateSend.storageKey))
     }
 }

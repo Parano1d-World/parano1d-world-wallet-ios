@@ -117,6 +117,45 @@ final class ColdConnection: NSObject, ObservableObject, CBCentralManagerDelegate
     }
 }
 
+/// The whole app on a cold signer: only the cold signer screen, a constant "COLD · offline" banner, and a full-screen
+/// warning that covers everything while any network or Bluetooth is on. App lock still comes first.
+struct ColdSignerHome: View {
+    @StateObject private var connection = ColdConnection()
+    private var exposed: Bool { connection.networkUp || connection.bluetooth == "on" }
+    var body: some View {
+        NavigationStack { ColdWalletView() }
+            .safeAreaInset(edge: .top, spacing: 0) {
+                HStack(spacing: 8) {
+                    Image(systemName: exposed ? "exclamationmark.triangle.fill" : "snowflake")
+                    Text(exposed ? L10n.t("COLD · NOT OFFLINE") : L10n.t("COLD · offline")).font(Theme.caption.weight(.bold))
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 16).padding(.vertical, 8)
+                .foregroundStyle(exposed ? Color.white : Theme.background)
+                .background(exposed ? Color.orange : Theme.mint)
+                .accessibilityElement(children: .combine)
+            }
+            .overlay {
+                if exposed {
+                    ZStack {
+                        Color.black.opacity(0.94).ignoresSafeArea()
+                        VStack(spacing: 16) {
+                            Image(systemName: "wifi.exclamationmark").font(.system(size: 52, weight: .semibold)).foregroundStyle(.orange)
+                            Text("This cold phone is not offline").font(Theme.editorial(28)).multilineTextAlignment(.center).foregroundStyle(.white)
+                            Text("Signing is off. Turn on Airplane Mode and turn off Wi-Fi and Bluetooth now. Signing works again as soon as this phone is offline.")
+                                .font(Theme.subheadline).multilineTextAlignment(.center).foregroundStyle(.white.opacity(0.85))
+                            Text("If this phone was online with the key on it, move your funds: make a new cold wallet on another phone while it is offline, then go offline here and, on your everyday phone, use Send everything to the new address and sign it here. Your paper backup also works on any phone.").font(Theme.caption).multilineTextAlignment(.center).foregroundStyle(.white.opacity(0.8))
+                            Text("To leave cold mode, go offline first, then tap Stop at the bottom of the screen.").font(Theme.caption).multilineTextAlignment(.center).foregroundStyle(.white.opacity(0.7))
+                            LabeledContent("Internet", value: L10n.t(connection.networkUp ? "On" : "Off")).foregroundStyle(.white)
+                            LabeledContent("Bluetooth", value: connection.bluetoothLabel).foregroundStyle(.white)
+                        }.padding(28).frame(maxWidth: 460)
+                    }.accessibilityAddTraits(.isModal)
+                }
+            }
+            .onAppear { connection.start() }.onDisappear { connection.stop() }
+    }
+}
+
 struct ColdWalletView: View {
     @AppStorage(DisplayStyle.storageKey) private var appDisplayStyle = "system"
     @AppStorage(ColdWallet.roleKey) private var role = ""
@@ -224,6 +263,10 @@ private struct ColdSignerView: View {
                     LabeledContent("Amount", value: ColdWallet.noid(review["amount_micronoid"] as? String ?? ""))
                     LabeledContent("Network fee", value: ColdWallet.noid(review["fee_micronoid"] as? String ?? ""))
                     Text("Change returns to this wallet. Compare the address with your everyday phone before you approve.").font(Theme.caption).foregroundStyle(Theme.secondary)
+                    if let earlier = signed.first(where: { $0.txid == review["txid"] as? String }) {
+                        Text(L10n.f("You already signed this exact payment on %@. Signing it again can't pay twice, but check your everyday phone before you do.", earlier.date.formatted(date: .abbreviated, time: .shortened)))
+                            .font(Theme.caption).foregroundStyle(.orange)
+                    }
                     Button { approve() } label: { Group { if working { ProgressView() } else { Label("Approve and sign", systemImage: "signature") } }.frame(maxWidth: .infinity) }
                         .buttonStyle(MintButtonStyle()).disabled(working || !connection.offline || wallet.locked)
                     Button("Cancel", role: .cancel) { self.review = nil; request = nil }.disabled(working)
@@ -254,14 +297,14 @@ private struct ColdSignerView: View {
             Section {
                 Button("Stop using this phone as a cold signer") { leaving = true }.foregroundStyle(.orange)
             } footer: {
-                Text("Before any app or iOS update: check your paper backup, remove the wallet from this phone (More, Your wallets), update, go offline again, then restore from paper.")
+                Text("Update only for a security fix. Before any app or iOS update: check your paper backup, tap Stop above, remove the wallet from this phone (More, Your wallets), update, go offline again, then restore from paper.")
             }.themedRow()
         }.scrollContentBackground(.hidden).background(AmbientBackground())
             .onAppear { connection.start() }.onDisappear { connection.stop() }
             .onChange(of: wallet.locked) { _, locked in if locked { review = nil; request = nil; answer = []; scanning = false } }
             .confirmationDialog("Stop using this phone as a cold signer?", isPresented: $leaving, titleVisibility: .visible) {
                 Button("Stop", role: .destructive) { role = "" }
-            } message: { Text("The wallet stays on this phone. Only the cold signer screen is turned off.") }
+            } message: { Text("The wallet stays on this phone and the full app returns. Offline mode stays on until you turn it off in Settings.") }
             .sheet(isPresented: $scanning) {
                 NavigationStack {
                     ZStack(alignment: .bottom) {
@@ -335,6 +378,9 @@ private struct ColdWatchView: View {
     @State private var recipient = ""
     @State private var amount = ""
     @State private var pickRecipient = false
+    /// Moves everything (owner, 6 Dec: "make sure if it does go online and funds need moved it can actually be done"):
+    /// the whole balance minus the fee, planned by this phone's node and checked by the cold phone like any payment.
+    @State private var sendAll = false
     @State private var frames: [String] = []
     @State private var session = ""
     @State private var expected = ""
@@ -347,6 +393,7 @@ private struct ColdWatchView: View {
     private var cold: String? { AddressValidator.valid(watched) ? watched : nil }
     private var canPrepare: Bool {
         guard !working, !wallet.locked, !wallet.offlineMode, AddressValidator.valid(recipient) else { return false }
+        if sendAll { return true }
         let raw: UInt64 = Amounts.parse(amount).flatMap { UInt64($0) } ?? 0
         return raw > 0
     }
@@ -368,7 +415,9 @@ private struct ColdWatchView: View {
                             TextField("Recipient address", text: $recipient).textInputAutocapitalization(.never).autocorrectionDisabled().font(.caption.monospaced())
                             Button { pickRecipient = true } label: { Image(systemName: "qrcode.viewfinder") }.buttonStyle(.borderless).accessibilityLabel("Scan address")
                         }
-                        TextField("Amount in NOID", text: $amount).keyboardType(.decimalPad)
+                        Toggle("Send everything", isOn: $sendAll)
+                        if sendAll { Text("Moves the whole balance, minus the network fee. Use this to move savings to a new cold wallet.").font(Theme.caption).foregroundStyle(Theme.secondary) }
+                        else { TextField("Amount in NOID", text: $amount).keyboardType(.decimalPad) }
                         Button { prepare(cold) } label: { Group { if working { ProgressView() } else { Label("Prepare payment", systemImage: "qrcode") } }.frame(maxWidth: .infinity) }
                             .buttonStyle(MintButtonStyle()).disabled(!canPrepare)
                         if wallet.offlineMode { Text("This phone is in Offline mode. Go online to prepare and send.").font(Theme.caption).foregroundStyle(.orange) }
@@ -433,28 +482,37 @@ private struct ColdWatchView: View {
         balance = (amount, height)
     }
     private func prepare(_ cold: String) {
-        guard !working, let requested = Amounts.parse(amount), let formatted = Amounts.format(requested) else { return }
+        let everything = sendAll
+        let typed = everything ? nil : Amounts.parse(amount)
+        guard !working, everything || typed.flatMap({ Amounts.format($0) }) != nil else { return }
         let to = recipient
         working = true; error = nil; status = nil
         Task { @MainActor in
             defer { working = false }
             do {
                 guard to != cold else { throw AppFailure("That's the cold wallet's own address.") }
-                let result = try await node.paymentOperation(["op": "payment_plan", "owner": cold, "address": to, "use_cached": false, "amount": formatted])
-                guard result["owner"] as? String == cold, result["to"] as? String == to, result["send_max"] as? Bool != true,
-                      let plannedAmount = result["amount"] as? String, Amounts.parse(plannedAmount) == requested,
+                var input: [String: Any] = ["op": "payment_plan", "owner": cold, "address": to, "use_cached": false]
+                if everything { input["send_max"] = true } else if let typed, let formatted = Amounts.format(typed) { input["amount"] = formatted }
+                let result = try await node.paymentOperation(input)
+                guard result["owner"] as? String == cold, result["to"] as? String == to, (result["send_max"] as? Bool == true) == everything,
+                      let plannedAmount = result["amount"] as? String, let requested = Amounts.parse(plannedAmount),
+                      everything || requested == typed, (UInt64(requested) ?? 0) > 0,
                       let fee = result["fee"] as? String, let feeRaw = Amounts.parse(fee),
                       let unsigned = result["unsigned_intent"] as? String, let digest = result["review_id"] as? String,
                       let chain = result["chain_id"] as? String else { throw AppFailure("Payment plan differs from your request.") }
                 let reviewRequest: [String: Any] = ["op": "payment_review", "unsigned_intent": unsigned, "review_id": digest, "owner": cold, "to": to,
                                                     "amount_micronoid": requested, "fee_micronoid": feeRaw, "maximum_fee_micronoid": ColdWallet.feeCap,
-                                                    "chain_id": chain, "send_max": false, "using_saved_state": false]
+                                                    "chain_id": chain, "send_max": everything, "using_saved_state": false]
                 let checked = try await NativeCore.shared.call(reviewRequest)
                 guard let txid = checked["txid"] as? String, txid.count == 64 else { throw AppFailure("The payment couldn't be reviewed.") }
                 let through = (result["valid_through_height"] as? NSNumber)?.uint64Value
+                // Design rule: the round trip to the cold phone needs time, so a period with under 10 minutes left isn't started.
+                if let left = minutesLeft(through), left < 10 {
+                    throw AppFailure("This payment period ends in under 10 minutes, too soon to sign on the cold phone. Try again after it ends.")
+                }
                 let id = ColdQR.newSession()
                 guard let message = ColdWallet.requestMessage(session: id, owner: cold, to: to, amountRaw: requested, feeRaw: feeRaw, unsignedHex: unsigned,
-                                                              reviewID: digest, chain: chain, sendMax: false, validThrough: through) else { throw AppFailure("The payment couldn't be prepared.") }
+                                                              reviewID: digest, chain: chain, sendMax: everything, validThrough: through) else { throw AppFailure("The payment couldn't be prepared.") }
                 let made = ColdQR.frames(json: message, session: id)
                 guard !made.isEmpty else { throw AppFailure("This payment is too large for a QR code. Try a smaller amount first.") }
                 session = id; expected = txid; planned = (to, requested, feeRaw, through); frames = made
@@ -496,7 +554,7 @@ private struct ColdWatchView: View {
                 }
                 let sent = try await node.paymentOperation(["op": "broadcast_send", "intent_hex": intent, "txid": id])
                 guard sent["txid"] as? String == id else { throw AppFailure("The network answered for a different payment. Check the explorer before trying again.") }
-                frames = []; planned = nil; expected = ""; recipient = ""; amount = ""
+                frames = []; planned = nil; expected = ""; recipient = ""; amount = ""; sendAll = false
                 status = "Sent to the network. It confirms in a few minutes; check the balance here."
             } catch { self.error = error.localizedDescription }
         }

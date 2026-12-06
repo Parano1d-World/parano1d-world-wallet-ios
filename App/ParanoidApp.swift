@@ -99,7 +99,7 @@ struct RootView: View {
             guard turn==autoOfflineTurn,NetworkReach.shared.online==online else{return}
             if !online && !wallet.offlineMode {
                 autoOfflineTarget=true; UserDefaults.standard.set(true,forKey:Self.offlineAutoKey); wallet.offlineMode=true
-            } else if online && wallet.offlineMode && UserDefaults.standard.bool(forKey:Self.offlineAutoKey) {
+            } else if online && wallet.offlineMode && UserDefaults.standard.bool(forKey:Self.offlineAutoKey) && UserDefaults.standard.string(forKey:ColdWallet.roleKey) != "signer" {
                 autoOfflineTarget=false; UserDefaults.standard.set(false,forKey:Self.offlineAutoKey); wallet.offlineMode=false
                 // Build 55/251: back online, so a payment saved while offline is sent right away.
                 if !wallet.locked,let root=wallet.accounts.first(where:{$0.index==0})?.address {
@@ -121,6 +121,7 @@ struct RootView: View {
     private func beginSetup(_ mode: WalletSetupMode) {
         Task {
             if wallet.locked { await wallet.unlock() }
+            if wallet.locked, await clearedLeftoverAppCode() { await wallet.unlock() }
             guard !wallet.locked else { showOnboardingError = true; return }
             setupMode = mode
         }
@@ -128,9 +129,20 @@ struct RootView: View {
     private func beginWatch() {
         Task {
             if wallet.locked { await wallet.unlock() }
+            if wallet.locked, await clearedLeftoverAppCode() { await wallet.unlock() }
             guard !wallet.locked else { showOnboardingError = true; return }
             watchEntry = true
         }
+    }
+    /// TestFlight feedback, 5 Dec (iPad 7th gen, after deleting and reinstalling): iOS keeps Keychain items when an
+    /// app is deleted, so an app code from the earlier install survived while its wallet did not. The welcome screen
+    /// then asked for that code but had nowhere to enter it, and setup could not continue. With no wallet identity on
+    /// this phone, that code protects nothing: after the phone's own passcode or Face ID (the same step as "Forgot app
+    /// code?"), it is removed and setup continues. Any phone that still holds a wallet is unaffected.
+    private func clearedLeftoverAppCode() async -> Bool {
+        guard wallet.appCodeLoaded, wallet.appCodeKind != nil, !(await WalletVault.shared.hasRecordedIdentity) else { return false }
+        await wallet.resetLeftoverAppCode()
+        return wallet.appCodeKind == nil
     }
     private func openNotifiedConversation() async {
         guard identityLoaded,!wallet.locked,let id=WalletRelayLifecycle.pendingChatContactID else{return}
@@ -159,6 +171,10 @@ struct RootView: View {
     @State private var biometricOffer = false
     private let clock = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
     @State private var lowMemoryTrimmed = false
+    /// Cold mode (owner, 6 Dec: "Yes built it"; design §7): a phone set as a cold signer shows only the cold signer
+    /// screen and keeps every network feature off, even if a network appears.
+    @AppStorage(ColdWallet.roleKey) private var coldRole = ""
+    private var coldSigner: Bool { coldRole == "signer" }
     private var rootLayout: some View {
         ZStack {
             Theme.background.ignoresSafeArea()
@@ -170,6 +186,8 @@ struct RootView: View {
                 AppLockView()
             } else if wallet.localWallet?.recoveryVerified == true && wallet.appCodeLoaded && wallet.appCodeKind == nil {
                 NavigationStack { AppCodeSetupView() }
+            } else if coldSigner {
+                ColdSignerHome()
             } else {
                 // Mac: navigation in a left sidebar. iPhone and iPad: the bottom tab bar.
                 let layout = AppSidebar.enabled ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
@@ -255,6 +273,12 @@ struct RootView: View {
         .onReceive(NotificationCenter.default.publisher(for: .privateMessageRead)) { _ in ChatUnread.shared.privateChanged(wallet: wallet) }
         .onReceive(clock) { date in
             wallet.tick()
+            if coldSigner {
+                // Offline mode stays on, and chat, Bluetooth relay and push enrollment stay off.
+                if !wallet.offlineMode { UserDefaults.standard.set(false, forKey: Self.offlineAutoKey); wallet.offlineMode = true }
+                if nearby.enabled { nearby.stop() }
+                return
+            }
             ChatUnread.shared.tick(wallet: wallet, active: scenePhase == .active)
             NearbyBridge.tick(transport: nearby, offline: wallet.offlineMode, active: scenePhase == .active)
             if !wallet.address.isEmpty {WalletRelayLifecycle.enrollWallet()}
@@ -271,7 +295,8 @@ struct RootView: View {
             // Speed pass: holdings refresh at once when this phone verifies new State (nativeStateHash below); the
             // timer is only a backstop, so the four State reads no longer hold the lock Review needs every 10 s.
         }
-        .onChange(of:meshRelayEnabled) {_,_ in WalletRelayLifecycle.configure()}
+        .onChange(of:meshRelayEnabled) {_,_ in if !coldSigner { WalletRelayLifecycle.configure() } }
+        .onChange(of:coldRole) {_,role in if role == "signer" { UserDefaults.standard.set(false, forKey: Self.offlineAutoKey); wallet.offlineMode = true; if nearby.enabled { nearby.stop() } } }
         .onChange(of:selectedTab) { _, index in visitedTabs.insert(index); websiteDisplay.expanded=false }
         .onChange(of:rawTabs) { _, _ in selectedTab=0;visitedTabs=[0] }
     }
@@ -287,7 +312,7 @@ struct RootView: View {
     private var rootLifecycle: some View {
         monitoredRoot
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active && !wallet.locked && !wallet.offlineMode && !node.transactionFlowActive {
+            if phase == .active && !wallet.locked && !wallet.offlineMode && !node.transactionFlowActive && !coldSigner {
                 // Immediate check on return, unless a failure backoff is still
                 // running: app switching must not restart a failing (possibly
                 // full-history) download every time. The periodic tick and
@@ -453,7 +478,7 @@ struct RootView: View {
             NavigationStack {MessagingView(initialInvitation:notificationConversation).sheetDone()}
         }
         .onChange(of: wallet.localWallet?.recoveryVerified) { _, verified in if verified == true { storedWallet = true } }
-        .task { storedWallet = await WalletVault.shared.hasRecordedIdentity; if storedWallet || !wallet.address.isEmpty {WalletRelayLifecycle.enrollWallet()}; await wallet.loadAppCode(); identityLoaded = true; await openNotifiedConversation() }
+        .task { storedWallet = await WalletVault.shared.hasRecordedIdentity; if (storedWallet || !wallet.address.isEmpty) && !coldSigner {WalletRelayLifecycle.enrollWallet()}; if coldSigner { UserDefaults.standard.set(false, forKey: Self.offlineAutoKey); wallet.offlineMode = true }; await wallet.loadAppCode(); identityLoaded = true; await openNotifiedConversation() }
         .fullScreenCover(item: $setupMode) { mode in NavigationStack { WalletSetupView(mode: mode) }.interactiveDismissDisabled(wallet.localWallet?.recoveryVerified == false) }
         .background(WindowActivityObserver { wallet.touch() }.frame(width: 0, height: 0))
         .sheet(isPresented: $settings) { SettingsView() }
