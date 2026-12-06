@@ -1185,12 +1185,16 @@ pub(crate) fn transaction_status(args: &Value, txid: &str) -> Result<Value> {
 /// Returns only slot claims and fees, never the intents themselves.
 pub(crate) fn mempool_snapshot(args: &Value) -> Result<Value> {
     use noid_tx::native_assets::wire::{NativeIntent, NATIVE_INTENT_MAGIC};
+    use noid_tx::native_assets::trade::wire::{TradeOwnerIntent, TRADE_OWNER_INTENT_MAGIC};
     let artifacts = path(args, "artifacts")?;
     crate::mobile::with_peers(&artifacts, |executor, network| {
         executor.block_on(async {
             let mut seen = BTreeSet::new();
             let (mut inputs, mut outputs, mut fees) = (BTreeSet::new(), BTreeSet::new(), Vec::new());
             let (mut answered, mut largest, mut bytes, mut unreadable) = (0usize, 0usize, 0usize, 0usize);
+            // Pending swaps (iOS 259): their funding coins are conflicts like any other pending input, and their
+            // policies let a phone quote a swap the way a miner will order it (bounded to 512).
+            let mut trades: Vec<String> = Vec::new();
             // Fast and bounded: ask two peers at once and stop after 4 s overall.
             // Planning treats this snapshot as best effort; consensus still rejects any double spend.
             let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(4);
@@ -1207,6 +1211,16 @@ pub(crate) fn mempool_snapshot(args: &Value) -> Result<Value> {
                 for tx in pool.txs.iter().take(20_000) {
                     if !seen.insert(Sha512::digest(tx).to_vec()) { continue; }
                     bytes = bytes.saturating_add(tx.len());
+                    if tx.starts_with(TRADE_OWNER_INTENT_MAGIC) {
+                        match TradeOwnerIntent::from_bytes(tx) {
+                            Ok(envelope) => {
+                                for claim in &envelope.intent.funding { inputs.insert((claim.input.slot_index, claim.input.creation_id)); }
+                                if trades.len() < 512 { if let Ok(policy) = envelope.intent.to_bytes() { trades.push(hex::encode(policy)); } }
+                            }
+                            Err(_) => unreadable += 1,
+                        }
+                        continue;
+                    }
                     let pages = if tx.starts_with(NATIVE_INTENT_MAGIC) {
                         NativeIntent::from_bytes(tx).map(|intent| intent.pages).ok()
                     } else {
@@ -1232,7 +1246,7 @@ pub(crate) fn mempool_snapshot(args: &Value) -> Result<Value> {
             } else { MIN_FEE_BASE };
             Ok(json!({"peers": answered, "pending": seen.len(), "unreadable": unreadable, "pressure": pressure, "floor": floor,
                       "inputs": inputs.into_iter().map(|(slot, creation)| json!([slot, creation])).collect::<Vec<_>>(),
-                      "outputs": outputs.into_iter().collect::<Vec<_>>()}))
+                      "outputs": outputs.into_iter().collect::<Vec<_>>(), "trades": trades}))
         })
     })
 }

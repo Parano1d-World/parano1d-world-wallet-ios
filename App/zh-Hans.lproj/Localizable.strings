@@ -2992,3 +2992,6 @@
 "The signed payment doesn't match what this phone prepared. Nothing was sent." = "已签名的付款与此手机准备的不一致。未发送任何内容。";
 "The network answered for a different payment. Check the explorer before trying again." = "网络返回的是另一笔付款。重试前请先查看浏览器。";
 "Sent to the network. It confirms in a few minutes; check the balance here." = "已发送到网络。几分钟内确认；可在此查看余额。";
+
+"Send this payment again?" = "要再次发送这笔付款吗?";
+"You approved this exact amount to this address %@ min ago. Check Activity before sending it again." = "你在 %@ 分钟前已向此地址批准过相同金额。再次发送前请先查看“活动”。";

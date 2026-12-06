@@ -2992,3 +2992,6 @@
 "The signed payment doesn't match what this phone prepared. Nothing was sent." = "El pago firmado no coincide con lo que preparó este teléfono. No se envió nada.";
 "The network answered for a different payment. Check the explorer before trying again." = "La red respondió por un pago distinto. Revisa el explorador antes de volver a intentarlo.";
 "Sent to the network. It confirms in a few minutes; check the balance here." = "Enviado a la red. Se confirma en unos minutos; revisa el saldo aquí.";
+
+"Send this payment again?" = "¿Enviar este pago otra vez?";
+"You approved this exact amount to this address %@ min ago. Check Activity before sending it again." = "Aprobaste esta misma cantidad a esta dirección hace %@ min. Revisa Actividad antes de enviarla otra vez.";

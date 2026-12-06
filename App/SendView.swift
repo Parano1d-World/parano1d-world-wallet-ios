@@ -89,6 +89,7 @@ struct SendView:View {
     @State private var ledgerEntries:[[String:Any]]=[]
     /// A recipient that looks like a known address: blocked until confirmed by retyping.
     @State private var lookalikeAlert:AddressSafety.Lookalike?
+    @State private var duplicateAlert:DuplicateSend.Hit?
     @State private var busy=false
     @State private var sentFormKey=""
     @State private var error:String?
@@ -290,6 +291,10 @@ struct SendView:View {
         stateObservedForm
         .safeAreaInset(edge:.top) { UnavailableNotice(needs:[.backup,.deviceNode]).padding(.horizontal,16).padding(.top,4) }
         .sheet(item:$lookalikeAlert) { LookalikeConfirmView(alert:$0) }
+        .alert("Send this payment again?",isPresented:Binding(get:{duplicateAlert != nil},set:{if !$0 {duplicateAlert=nil}}),presenting:duplicateAlert) {hit in
+            Button("Send again") {DuplicateSend.acknowledged.insert(hit.key);duplicateAlert=nil;prepare()}
+            Button("Don't send",role:.cancel) {duplicateAlert=nil}
+        } message: {hit in Text(L10n.f("You approved this exact amount to this address %@ min ago. Check Activity before sending it again.",String(hit.minutes)))}
         .onChange(of:phase){_,state in if state == .background{generation=UUID();plan=nil;review=nil;busy=false;status="Review again after returning to the app."} else if state == .active && tabActive {Task {await loadPending()}}}
         .onDisappear { handleDisappearance() }
         .task(id:live.holdings.map(\.id).joined()) {
@@ -1203,6 +1208,10 @@ struct SendView:View {
         perform {token in
             do { try await AddressSafety.check(to,wallet:wallet,retry:{prepare()}) }
             catch let alert as AddressSafety.Lookalike { lookalikeAlert=alert; return }
+            // Build 63/259: the same amount to the same address as a payment approved minutes ago asks once.
+            if !max,let hit=DuplicateSend.match(to:to,amount:requested,in:DuplicateSend.entries()),!DuplicateSend.acknowledged.contains(hit.key) {
+                duplicateAlert=hit; return
+            }
             // Build 230 (speed): a plan made in the background while typing, from the same verified data, with the same
             // inputs and the same pending list, under 20 s old, is shown at once. Nothing in it is signed or reserved;
             // approval still re-checks the block (payment_epoch_check) before signing.
@@ -1388,6 +1397,7 @@ struct SendView:View {
                 return
             }
             guard let intent=authorized["intent_hex"] as? String,!wallet.locked,wallet.address==owner else{return}
+            DuplicateSend.record(to:plan["to"] as? String ?? "",amount:plan["amount_micronoid"] as? String ?? "")
             // Build 236 (owner: "near immediate when sending"): the payment is signed and saved, so the screen finishes now
             // and the send carries on behind it. If it can't get out, it is resent automatically within a minute.
             let shownNow=Amounts.format(plan["amount_micronoid"] as? String ?? "").map {$0+" NOID"} ?? "Payment"

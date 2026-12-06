@@ -1,4 +1,4 @@
-# Security review: Parano1d World Wallet 1.0.0 (build 62)
+# Security review: Parano1d World Wallet 1.0.0 (build 63)
 
 **Date:** 5 December 2026 · **Scope:** the source in this repository (App Store edition) and the Parano1d World alert service it can optionally use.
 
@@ -43,7 +43,7 @@ Without instant wallet alerts, nothing about your wallets is sent to the alert s
 
 ## What went wrong during this review, and what was done
 
-Problems found while preparing builds 36 to 62. Each was fixed before the build that carries it was released.
+Problems found while preparing builds 36 to 63. Each was fixed before the build that carries it was released.
 
 | Finding | Fix |
 | --- | --- |
@@ -75,6 +75,9 @@ Problems found while preparing builds 36 to 62. Each was fixed before the build 
 | Two lines of the new cold wallet screen did not compile on the first attempt | Fixed, and the whole test chain was run again from the start |
 | Published dependencies carried known advisories (RustSec), several in networking code that talks to untrusted peers: QUIC (quinn-proto, quinn-udp) memory exhaustion and remote panics, Tokio, zstd, url, TLS root certificates, snow, crossbeam-epoch, rustix, anyhow | Updated to fixed patch releases in the wallet's own lock files (`Node/`, `Native/`) in build 62. The full test chain and the live mainnet node check were run again |
 
+| Tokens are anyone's to create, so a token could be named to look like NOID, or hide characters in its name | Names that read like NOID or Parano1d (case, spacing, accents and look-alike characters ignored) are marked "Not NOID"; invisible and direction-changing characters are removed from shown names and the name is marked |
+| Nothing stopped an accidental second payment of the same amount to the same address | Sending the same NOID amount to the same address as a payment approved in the last 10 minutes asks once first; it never blocks |
+| Pending swaps in peers' pools were unreadable to the wallet, so a coin used by someone's waiting swap was not treated as taken | The wallet reads pending swaps and treats their coins as in use when planning any payment |
 ## Known limits
 
 - **The cold wallet is new in build 61 and had not been tried on physical devices when this was written.** It signs only while the phone reports no network path and Bluetooth off, after the same payment review as an ordinary send. A phone's radios are switched off, not removed, so it is below a dedicated hardware wallet.

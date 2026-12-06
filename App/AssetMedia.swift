@@ -64,7 +64,7 @@ actor AssetMedia {
             let manifest = try JSONSerialization.jsonObject(with: bytes)
             let checked = try await NativeCore.shared.call(["op": "inspect_metadata", "manifest": manifest, "expected_hash": hash])
             guard let name = checked["name"] as? String, !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw AppFailure("Metadata name missing.") }
-            return name
+            return TokenSafety.displayName(name)
         } catch {
             await ArtworkDiskCache.shared.remove("metadata/\(hash).json")
             throw error
@@ -129,7 +129,7 @@ actor AssetMedia {
             image = UIImage(cgImage:thumbnail)
             verifiedImageResource[hash] = "images/\(imageHash).png"
         }
-        let display = AssetDisplay(name: name,image: image)
+        let display = AssetDisplay(name: TokenSafety.displayName(name),image: image)
         let cost = image?.cgImage.map { $0.bytesPerRow * $0.height } ?? 0
         while !order.isEmpty && (cache.count >= 64 || cacheBytes + cost > 32 * 1024 * 1024) {
             let key = order.removeFirst()

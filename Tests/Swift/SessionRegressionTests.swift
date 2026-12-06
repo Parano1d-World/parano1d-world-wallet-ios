@@ -165,4 +165,24 @@ final class SessionRegressionTests:XCTestCase {
         XCTAssertFalse(CommunitySelf.isOwn("abc123", own: nil))
         XCTAssertFalse(CommunitySelf.isOwn("abc123", own: ""))
     }
+    func testFakeNOIDTokensAreMarkedAndHiddenCharactersShown() {
+        for fake in ["NOID", "N0ID", "n o i d", "ＮＯＩＤ", "NОID", "Noid Coin", "wNOID", "Parano1d", "PARANOID", "N\u{200B}OID"] {
+            XCTAssertTrue(TokenSafety.imitatesNOID(fake), fake)
+            XCTAssertTrue(TokenSafety.displayName(fake).hasSuffix("· Not NOID"), fake)
+        }
+        for real in ["Noidcat", "Moon Dog", "NOID Gang Pass", "Void"] { XCTAssertFalse(TokenSafety.imitatesNOID(real), real) }
+        XCTAssertEqual(TokenSafety.displayName("Moon\u{202E}Dog"), "MoonDog · hidden characters removed")
+        XCTAssertEqual(TokenSafety.displayName("Moon Dog"), "Moon Dog")
+    }
+    func testDuplicateSendAsksOnlyWithinTenMinutes() {
+        let defaults = UserDefaults(suiteName: "dup-\(UUID().uuidString)")!
+        let now = Date()
+        DuplicateSend.record(to: "addr1", amount: "1500000", at: now.addingTimeInterval(-120), defaults: defaults)
+        let list = DuplicateSend.entries(defaults)
+        XCTAssertEqual(DuplicateSend.match(to: "addr1", amount: "1500000", now: now, in: list)?.minutes, 2)
+        XCTAssertNil(DuplicateSend.match(to: "addr1", amount: "1500001", now: now, in: list))
+        XCTAssertNil(DuplicateSend.match(to: "addr2", amount: "1500000", now: now, in: list))
+        XCTAssertNil(DuplicateSend.match(to: "addr1", amount: nil, now: now, in: list))
+        XCTAssertNil(DuplicateSend.match(to: "addr1", amount: "1500000", now: now.addingTimeInterval(601), in: list))
+    }
 }
