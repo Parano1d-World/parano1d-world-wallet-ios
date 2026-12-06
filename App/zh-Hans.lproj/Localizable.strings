@@ -2995,3 +2995,4 @@
 
 "Send this payment again?" = "要再次发送这笔付款吗?";
 "You approved this exact amount to this address %@ min ago. Check Activity before sending it again." = "你在 %@ 分钟前已向此地址批准过相同金额。再次发送前请先查看“活动”。";
+"This code is from a newer wallet version than this phone reads. Nothing was signed or sent. Update this phone's app to continue." = "此二维码来自比本机更新的钱包版本。未签名也未发送任何内容。请更新本机的应用后继续。";

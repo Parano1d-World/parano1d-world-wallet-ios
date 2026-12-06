@@ -7,6 +7,22 @@ import CryptoKit
 /// any order and accepts the message only when every frame is present and the whole message's SHA-256 matches.
 /// Nothing secret ever travels here: an address, an unsigned payment, or a signed payment.
 enum ColdQR {
+    /// FROZEN (owner, 6 Dec: "We would need to lock that in"): format 1 is the frame layout below plus messages with
+    /// "v": 1. It never changes. A cold phone can't update without going online, so every later everyday-phone build
+    /// must keep speaking format 1; anything new is a higher number added beside it, never a replacement.
+    /// `testColdQRFormatOneIsFrozen` pins the exact bytes, so an accidental change fails the build.
+    static let format = 1
+    /// Every format this build reads and writes. A signer announces this list in its address code.
+    static let speaks = [1]
+    /// The format to use with a cold phone that announced `theirs`. Signers from before 6 Dec announce nothing: format 1.
+    static func agreed(_ theirs: [Int]?) -> Int { (theirs ?? [format]).filter { speaks.contains($0) }.max() ?? format }
+    /// True when a complete message is from a newer format than this build reads.
+    static func newer(_ body: Data) -> Bool {
+        guard body.count <= 1_200_000, let object = try? JSONSerialization.jsonObject(with: body) as? [String: Any],
+              let version = (object["v"] as? NSNumber)?.intValue else { return false }
+        return version > format
+    }
+    static let newerNote = "This code is from a newer wallet version than this phone reads. Nothing was signed or sent. Update this phone's app to continue."
     static let tag = "P1C1"
     static let chunk = 420
     static let maxFrames = 900

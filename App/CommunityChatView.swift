@@ -216,9 +216,16 @@ struct CommunityChatView: View {
             })
         }
         .onAppear { visible = true }
-        .task(id:"\(root ?? "")-\(wallet.locked)-\(phase)") {
+        // Build 64/260 (owner, 6 Dec: "When i go offline then back on this is slow to refresh"): coming back online
+        // reloads the room at once. A request that was left waiting from before the drop is dropped, so it can't hold
+        // the room busy until its timeout.
+        .task(id:"\(root ?? "")-\(wallet.locked)-\(phase)-\(wallet.offlineMode)") {
             guard !wallet.locked,phase == .active else{return}
+            if busy && !wallet.offlineMode && posts.isEmpty { generation = UUID(); busy = false }
             loadBlocked();await loadProfile();refresh()
+            // The first request right after a reconnect can fail while the network settles: one quiet second try.
+            try? await Task.sleep(nanoseconds: 2_500_000_000)
+            if !Task.isCancelled, posts.isEmpty, !busy { refresh(automatic: true) }
         }
         .task(id: "moderation-\(wallet.offlineMode)-\(wallet.locked)-\(paranoidMode)-\(tabActive)-\(phase)") {
             if !wallet.locked && !paranoidMode && tabActive && phase == .active { await moderation.refresh(online: !wallet.offlineMode) }

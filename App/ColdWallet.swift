@@ -15,6 +15,7 @@ import LocalAuthentication
 enum ColdWallet {
     static let roleKey = "cold.role.v1"          // "", "watch" or "signer"
     static let watchKey = "cold.watch.v1"        // the watched cold address
+    static let speaksKey = "cold.speaks.v1"      // the format agreed with the watched cold phone (1 when it announced none)
     static let signedKey = "cold.signed.v1"      // what this signer has signed (display only)
     static let feeCap = "100000"                 // 0.1 NOID, the same cap as Send
     static var watched: String? {
@@ -22,7 +23,7 @@ enum ColdWallet {
         return AddressValidator.valid(saved) ? saved : nil
     }
     /// The address message a signer shows for pairing.
-    static func addressMessage(_ address: String) -> [String: Any] { ["v": 1, "kind": "address", "address": address] }
+    static func addressMessage(_ address: String) -> [String: Any] { ["v": 1, "kind": "address", "address": address, "speaks": ColdQR.speaks] }
     /// The request the everyday phone shows: exactly the fields the wallet core reviews, nothing else.
     static func requestMessage(session: String, owner: String, to: String, amountRaw: String, feeRaw: String, unsignedHex: String,
                                reviewID: String, chain: String, sendMax: Bool, validThrough: UInt64?) -> [String: Any]? {
@@ -280,6 +281,7 @@ private struct ColdSignerView: View {
         case .failed(let reason): scanNote = L10n.t(reason)
         case .done(let body):
             scanning = false
+            if ColdQR.newer(body) { error = ColdQR.newerNote; return }
             guard let message = ColdQR.message(body, kind: "request"), let made = ColdWallet.reviewRequest(message, owner: wallet.address),
                   let id = message["session"] as? String else {
                 error = "This isn't a payment request for this cold wallet. Nothing was signed."; return
@@ -467,11 +469,13 @@ private struct ColdWatchView: View {
         case .failed(let reason): scanNote = L10n.t(reason)
         case .done(let body):
             let kind = scanning; scanning = ""
+            if ColdQR.newer(body) { error = ColdQR.newerNote; return }
             if kind == "address" {
                 guard let message = ColdQR.message(body, kind: "address"), let address = message["address"] as? String, AddressValidator.valid(address) else {
                     error = "That isn't a cold wallet address code."; return
                 }
                 guard !wallet.accounts.contains(where: { $0.address == address }) else { error = "That's a wallet on this phone, not a cold wallet."; return }
+                UserDefaults.standard.set(ColdQR.agreed(message["speaks"] as? [Int]), forKey: ColdWallet.speaksKey)
                 watched = address; error = nil; status = "Cold wallet added. This phone only watches it."
             } else { send(body) }
         }

@@ -1,4 +1,5 @@
 import XCTest
+import CryptoKit
 @testable import Paranoid
 
 final class SessionRegressionTests:XCTestCase {
@@ -38,6 +39,33 @@ final class SessionRegressionTests:XCTestCase {
         XCTAssertEqual(GiftCardMessage.subject(card), "Grant te envió una tarjeta de regalo de Parano1d")
         XCTAssertTrue(GiftCardMessage.text(card, link: "https://x").contains("¡Hola, Ana!"))
         XCTAssertEqual(L10n.t("Card language", lang: "zh-Hans"), "卡片语言")
+    }
+    /// Owner, 6 Dec: "We would need to lock that in". A cold phone can't update without going online, so format 1 must
+    /// never change. If this test fails, do NOT edit the expected values: the change belongs in a new format number.
+    func testColdQRFormatOneIsFrozen() {
+        let body = Data((0..<1000).map { UInt8(($0 * 7 + 3) % 256) })
+        let frames = ColdQR.frames(body, session: "0a1b2c3d")
+        XCTAssertEqual(frames.count, 3)
+        XCTAssertTrue(frames[0].hasPrefix("P1C1/0a1b2c3d/1/3/HpvDjL+GC57DGRiwZfm1JHbFSaeC4OeZC+2M44aNI3"))
+        XCTAssertEqual(ColdQR.hex(Data(SHA256.hash(data: Data(frames.joined(separator: "\n").utf8)))), "1d942532ab2bcbb33d013853bab5e7c17bd9f1bb1c929c22c375a9f7e49eeb35")
+        // A frame written by any format-1 build, as text, must always read back.
+        var reader = ColdQR.Assembler()
+        XCTAssertEqual(reader.add("P1C1/11111111/1/1/kH0ykBbfG2NC878oeuy/IAbE3y4BrJ6AIrmL7Wl+dadjb2xkLXYx"), .done(Data("cold-v1".utf8)))
+        XCTAssertEqual(ColdQR.tag, "P1C1"); XCTAssertEqual(ColdQR.chunk, 420); XCTAssertEqual(ColdQR.format, 1)
+        XCTAssertTrue(ColdQR.speaks.contains(1), "every build must keep speaking format 1")
+        // Format-1 messages, exactly as an older phone writes them, with and without fields added later.
+        let address = Data(#"{"v":1,"kind":"address","address":"x"}"#.utf8)
+        XCTAssertEqual(ColdQR.message(address, kind: "address")?["address"] as? String, "x")
+        let later = Data(#"{"v":1,"kind":"address","address":"x","speaks":[1,2],"extra":true}"#.utf8)
+        XCTAssertNotNil(ColdQR.message(later, kind: "address"))
+        XCTAssertNotNil(ColdQR.message(Data(#"{"v":1,"kind":"signed","session":"0a1b2c3d","txid":"t","intent":"AA=="}"#.utf8), kind: "signed"))
+        XCTAssertFalse(ColdQR.newer(address))
+        let future = Data(#"{"v":2,"kind":"address","address":"x"}"#.utf8)
+        XCTAssertNil(ColdQR.message(future, kind: "address")); XCTAssertTrue(ColdQR.newer(future))
+        // Version choice: an older signer announces nothing; an unknown newer format is never chosen.
+        XCTAssertEqual(ColdQR.agreed(nil), 1); XCTAssertEqual(ColdQR.agreed([1, 2]), 1); XCTAssertEqual(ColdQR.agreed([2]), 1)
+        let shown = ColdWallet.addressMessage("x")
+        XCTAssertEqual((shown["v"] as? Int), 1); XCTAssertEqual(shown["speaks"] as? [Int], ColdQR.speaks)
     }
     func testColdQRFramesRoundTripInAnyOrderAndRejectDamage() {
         let body = Data((0..<3000).map { UInt8($0 % 251) })

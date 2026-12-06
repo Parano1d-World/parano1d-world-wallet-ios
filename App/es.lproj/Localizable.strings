@@ -2995,3 +2995,4 @@
 
 "Send this payment again?" = "¿Enviar este pago otra vez?";
 "You approved this exact amount to this address %@ min ago. Check Activity before sending it again." = "Aprobaste esta misma cantidad a esta dirección hace %@ min. Revisa Actividad antes de enviarla otra vez.";
+"This code is from a newer wallet version than this phone reads. Nothing was signed or sent. Update this phone's app to continue." = "Este código es de una versión de la billetera más nueva de la que lee este teléfono. No se firmó ni se envió nada. Actualiza la app de este teléfono para continuar.";
