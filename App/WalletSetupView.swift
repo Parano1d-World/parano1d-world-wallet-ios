@@ -317,7 +317,7 @@ struct WalletSetupView: View {
     private func guidance(_ title: String, detail: String, icon: String) -> some View {
         HStack(alignment: .top, spacing: 15) {
             Image(systemName: icon).font(.system(size: 21, weight: .light)).foregroundStyle(Theme.mint).frame(width: 26)
-            VStack(alignment: .leading, spacing: 6) { Text(L10n.t(title)).font(.system(size: 16, weight: .medium)); Text(L10n.t(detail)).font(Theme.subheadline).foregroundStyle(Theme.secondary).fixedSize(horizontal: false, vertical: true) }
+            VStack(alignment: .leading, spacing: 6) { Text(L10n.t(title)).font(.system(size: 16, weight: .medium)); Text(Device.say(detail)).font(Theme.subheadline).foregroundStyle(Theme.secondary).fixedSize(horizontal: false, vertical: true) }
         }
     }
     private func revealKey() {

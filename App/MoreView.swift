@@ -18,6 +18,8 @@ struct MoreView: View {
                 NavigationLink { ConnectedContactsView() } label: { SettingsLabel(title:"Connected contacts",icon:"person.crop.circle.badge.checkmark",tint:SettingsTint.color("chat")) }
                 NavigationLink { GiftCardsView() } label: { SettingsLabel(title:"Gift cards",icon:"gift",tint:SettingsTint.color("wallet")) }
                 NavigationLink { ColdWalletView() } label: { SettingsLabel(title:"Cold wallet",subtitle:"Air-gapped signing by QR code",icon:"snowflake",tint:SettingsTint.color("wallet")) }
+                NavigationLink { TapPayView() } label: { SettingsLabel(title:"Tap to pay",subtitle:"Pay a phone held next to yours, over Bluetooth",icon:"wave.3.right",tint:SettingsTint.color("wallet")) }
+                NavigationLink { TapReceiveView() } label: { SettingsLabel(title:"Get paid by tap",subtitle:"Works without internet",icon:"wave.3.left",tint:SettingsTint.color("wallet")) }
                 // Build 43/242 (owner, 3 Dec): claiming a gift card lives here, not on the Receive screen.
                 Button { claimGiftCard = true } label: { SettingsLabel(title:"Claim a gift card",subtitle:"Move a gift card into this wallet",icon:"gift",tint:SettingsTint.color("wallet")) }
                     .disabled(wallet.localWallet?.recoveryVerified != true)

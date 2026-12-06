@@ -90,7 +90,17 @@ protocol WalletRecordStorage {
 }
 struct KeychainWalletStorage: WalletRecordStorage {
     private var identity: [String: Any] { [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "com.koajent.parano1d.wallet.v1", kSecAttrAccount as String: "primary", kSecAttrSynchronizable as String: false] }
+    /// The wallet record as the rest of the app sees it: opened with the key passphrase when it is sealed (build 68).
     func read(context: LAContext) throws -> Data? {
+        guard let raw = try readRaw(context: context) else { return nil }
+        guard KeySeal.isSealed(raw) else { return raw }
+        if !KeySeal.enabled { UserDefaults.standard.set(true, forKey: KeySeal.enabledKey) }
+        let header = try KeySeal.header(raw)
+        guard let key = KeySeal.current(for: header) else { throw AppFailure(KeySeal.requiredMessage) }
+        return try KeySeal.open(raw, key: key)
+    }
+    /// The stored bytes exactly as kept in the Keychain (sealed or not).
+    func readRaw(context: LAContext) throws -> Data? {
         if let record = try AlternateWalletProtection.envelope() { return try AlternateWalletProtection.open(record,context:context) }
         return try readLegacy(context:context)
     }
@@ -120,8 +130,20 @@ struct KeychainWalletStorage: WalletRecordStorage {
         query[kSecUseAuthenticationContext as String] = context
         let status = SecItemAdd(query as CFDictionary, nil)
         guard status == errSecSuccess else { throw AppFailure(status == errSecDuplicateItem ? "A wallet already exists. Unlock it instead of creating another." : "Wallet could not be saved (\(status)).") }
+        // A new wallet starts without a key passphrase; clear any leftover flag so later saves aren't refused.
+        KeySeal.forget(); UserDefaults.standard.removeObject(forKey: KeySeal.enabledKey)
     }
+    /// Every change to a sealed wallet is sealed again; nothing is ever written back in the clear while the passphrase is on.
     func update(_ bytes: Data, context: LAContext) throws {
+        if let sealing = KeySeal.sealing() {
+            var sealed = try KeySeal.seal(bytes, key: sealing.key, header: sealing.header)
+            defer { sealed.resetBytes(in: 0..<sealed.count) }
+            try updateRaw(sealed, context: context); return
+        }
+        guard !KeySeal.enabled else { throw AppFailure(KeySeal.requiredMessage) }
+        try updateRaw(bytes, context: context)
+    }
+    func updateRaw(_ bytes: Data, context: LAContext) throws {
         if try AlternateWalletProtection.envelope() != nil { try AlternateWalletProtection.update(bytes,context:context); return }
         var query = identity; query[kSecUseAuthenticationContext as String] = context
         let status = SecItemUpdate(query as CFDictionary, [kSecValueData as String: bytes] as CFDictionary)
@@ -130,6 +152,7 @@ struct KeychainWalletStorage: WalletRecordStorage {
     func delete() throws {
         try deleteLegacy()
         try AlternateWalletProtection.delete()
+        KeySeal.forget(); UserDefaults.standard.removeObject(forKey: KeySeal.enabledKey)
     }
     func deleteLegacy() throws {
         let status = SecItemDelete(identity as CFDictionary)
@@ -211,6 +234,61 @@ actor WalletVault {
         try enter(); defer { busy = false }
         try storage.delete()
     }
+    // MARK: key passphrase (build 68)
+    /// Unlock: derives the passphrase key for this record and keeps it in memory until the wallet locks.
+    func openKeySeal(_ passphrase: String, context: LAContext) async throws {
+        guard let keychain = storage as? KeychainWalletStorage, let raw = try keychain.readRaw(context: context) else { return }
+        guard KeySeal.isSealed(raw) else { return }
+        try await KeySeal.start(passphrase, sealed: raw)
+    }
+    /// Turns the key passphrase on, or changes it. Writes the sealed record, reads it back and checks it opens to the
+    /// exact same bytes before keeping it; on any mismatch the previous record is put back.
+    func setKeyPassphrase(_ passphrase: String, context: LAContext) async throws {
+        try enter(); defer { busy = false }
+        guard let keychain = storage as? KeychainWalletStorage else { throw AppFailure("The key passphrase is unavailable for this wallet storage.") }
+        guard let before = try keychain.readRaw(context: context) else { throw AppFailure("Create or restore a wallet first.") }
+        if KeySeal.isSealed(before) { guard KeySeal.recentlyConfirmed else { throw AppFailure("Enter your current key passphrase first.") } }
+        guard var plain = try keychain.read(context: context) else { throw AppFailure("Create or restore a wallet first.") }
+        defer { plain.resetBytes(in: 0..<plain.count) }
+        _ = try readPortfolio(context)
+        if let root = identity.expectedAddress { try await ensureNoUnresolvedPayment(root: root) }
+        let header = KeySeal.newHeader()
+        let key = try await KeySeal.derive(passphrase, header: header)
+        let sealed = try KeySeal.seal(plain, key: key, header: header)
+        try keychain.updateRaw(sealed, context: context)
+        guard let back = try? keychain.readRaw(context: context), back == sealed, (try? KeySeal.open(back, key: key)) == plain else {
+            try? keychain.updateRaw(before, context: context)
+            throw AppFailure("The key passphrase couldn't be saved. Your wallet was left as it was.")
+        }
+        KeySeal.remember(key, header: header); KeySeal.spendConfirmation()
+        UserDefaults.standard.set(true, forKey: KeySeal.enabledKey)
+    }
+    /// Turns it off (never on a cold signer). Same write, read-back and restore as turning it on.
+    func removeKeyPassphrase(context: LAContext) async throws {
+        try enter(); defer { busy = false }
+        guard UserDefaults.standard.string(forKey: ColdWallet.roleKey) != "signer" else { throw AppFailure("A cold signer always keeps its key passphrase.") }
+        guard KeySeal.recentlyConfirmed else { throw AppFailure("Enter your current key passphrase first.") }
+        guard let keychain = storage as? KeychainWalletStorage, let before = try keychain.readRaw(context: context), KeySeal.isSealed(before),
+              var plain = try keychain.read(context: context) else { throw AppFailure("The key passphrase isn't on.") }
+        defer { plain.resetBytes(in: 0..<plain.count) }
+        if let root = identity.expectedAddress { try await ensureNoUnresolvedPayment(root: root) }
+        try keychain.updateRaw(plain, context: context)
+        guard let back = try? keychain.readRaw(context: context), back == plain else {
+            try? keychain.updateRaw(before, context: context)
+            throw AppFailure("The key passphrase couldn't be turned off. Your wallet was left as it was.")
+        }
+        KeySeal.forget(); UserDefaults.standard.set(false, forKey: KeySeal.enabledKey)
+    }
+    /// Forgotten key passphrase: removes only this phone's sealed copy after device authentication, so the wallet can
+    /// be restored from its recovery key. The recorded identity stays, so only the same wallet can be restored.
+    func eraseForForgottenPassphrase(context: LAContext) async throws {
+        try enter(); defer { busy = false }
+        guard let keychain = storage as? KeychainWalletStorage, let raw = try keychain.readRaw(context: context), KeySeal.isSealed(raw) else {
+            throw AppFailure("This wallet has no key passphrase.")
+        }
+        if let root = identity.expectedAddress { try await ensureNoUnresolvedPayment(root: root) }
+        try storage.delete()
+    }
     func message(_ request:[String:Any],context:LAContext) async throws -> [String:Any] {
         try enter();defer { busy=false }
         guard let op=request["op"] as? String,["chat_profile","chat_group_seal","chat_seal","chat_seal_invoice","chat_seal_payment","chat_seal_receipt","chat_open","chat_open_archived","chat_open_saved","chat_inbox_auth","chat_push_auth"].contains(op) else {throw AppFailure("Unsupported messaging operation.")}
@@ -278,6 +356,9 @@ actor WalletVault {
         guard let record=try read(context),record.recoveryVerified else{throw AppFailure("Complete recovery verification first.")}
         let selected=try await accountSummary(record)
         guard request["owner"] as? String==selected.address,let review=request["review_id"] as? String else{throw AppFailure("Selected account changed; review again.")}
+        // Build 68: a cold signer signs only with its key passphrase, typed again for this signature.
+        guard KeySeal.enabled,KeySeal.recentlyConfirmed else{throw AppFailure("Enter your key passphrase to sign. Nothing was signed.")}
+        KeySeal.spendConfirmation()
         var input=request;input["op"]="payment_authorize";input["approval_source"]=ApprovalSource.phone.rawValue;input["account_index"]=selected.selectedIndex
         input["journal_directory"]=try ColdWallet.signingDirectory(reviewID:review).path
         return try await core.call(input,master:record.master)

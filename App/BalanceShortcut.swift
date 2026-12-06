@@ -17,7 +17,7 @@ struct CheckBalanceIntent: AppIntent {
         guard let owner = try? await LastBalanceStore.shared.current(),
               let snapshot = try? await LastBalanceStore.shared.load(for: owner),
               let amount = Amounts.format(snapshot.micronoid) else {
-            return .result(dialog: "There's no verified balance on this iPhone yet. Open Parano1d and let it check the chain first.")
+            return .result(dialog: IntentDialog(stringLiteral: Device.say("There's no verified balance on this iPhone yet. Open Parano1d and let it check the chain first.")))
         }
         let age = Date().timeIntervalSince(snapshot.verifiedAt)
         let when = RelativeDateTimeFormatter().localizedString(for: snapshot.verifiedAt, relativeTo: Date())

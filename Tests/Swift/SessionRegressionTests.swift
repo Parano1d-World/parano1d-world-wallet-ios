@@ -67,6 +67,117 @@ final class SessionRegressionTests:XCTestCase {
         let shown = ColdWallet.addressMessage("x")
         XCTAssertEqual((shown["v"] as? Int), 1); XCTAssertEqual(shown["speaks"] as? [Int], ColdQR.speaks)
     }
+    func testTapToPayRequestCodeClosestPhoneAndPaymentCheck() throws {
+        let address = "o1hk70wqcqkxjx7stha3xaz8g0mz7akz2wzf49z2dwce3wxmy2jveqqnx9sy"
+        let now = Date()
+        let made = try XCTUnwrap(TapPay.newRequest(address: address, amount: "5", name: "Ana", now: now))
+        XCTAssertLessThanOrEqual(made.bytes.count, 512)
+        XCTAssertEqual(try TapPay.parse(made.bytes, now: now), made.request)
+        XCTAssertThrowsError(try TapPay.parse(made.bytes, now: now.addingTimeInterval(601)), "a request lasts 10 minutes")
+        XCTAssertEqual(TapPay.code(made.bytes).count, 4)
+        XCTAssertEqual(TapPay.code(Data("abc".utf8)), String(format: "%04d", UInt32(0xba7816bf) % 10000))
+        XCTAssertNil(TapPay.newRequest(address: address, amount: "0", name: ""))
+        let a = UUID(), b = UUID()
+        XCTAssertEqual(TapPay.closest([a: [-50, -48], b: [-70, -71]]), a)
+        XCTAssertNil(TapPay.closest([a: [-50], b: [-80]]), "seen twice first")
+        XCTAssertNil(TapPay.closest([a: [-50, -50], b: [-56, -55]]), "8 dB stronger than any other")
+        XCTAssertNil(TapPay.closest([a: [-60, -58]]), "-55 or stronger")
+        let paid: [String: Any] = ["authorized": true, "outputs": [["address": address, "amount_micronoid": "5000000"], ["address": "o1other", "amount_micronoid": "7"]]]
+        XCTAssertNil(TapPay.problem(paid, request: made.request))
+        let short: [String: Any] = ["authorized": true, "outputs": [["address": address, "amount_micronoid": "4999999"]]]
+        XCTAssertNotNil(TapPay.problem(short, request: made.request))
+        XCTAssertNotNil(TapPay.problem(["authorized": false], request: made.request))
+        let message = try XCTUnwrap(TapPay.paymentMessage(requestID: made.request.request_id, intentHex: "ab"))
+        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: message) as? [String: Any])
+        XCTAssertEqual(object["type"] as? String, "tap_payment"); XCTAssertEqual(object["intent_hex"] as? String, "ab")
+    }
+    /// Build 68: the key passphrase seal opens only with the right key, and its header can't be changed.
+    func testKeySealRoundTripHeaderAndTamper() async throws {
+        let header = KeySeal.newHeader()
+        XCTAssertEqual(header.memoryKiB, 65_536); XCTAssertEqual(header.passes, 3); XCTAssertEqual(header.salt.count, 32)
+        let key = try await KeySeal.derive("correct horse battery", header: header)
+        let plain = Data("{\"wallets\":[]}".utf8)
+        let sealed = try KeySeal.seal(plain, key: key, header: header)
+        XCTAssertTrue(KeySeal.isSealed(sealed)); XCTAssertFalse(KeySeal.isSealed(plain))
+        XCTAssertEqual(try KeySeal.header(sealed), header)
+        XCTAssertEqual(try KeySeal.open(sealed, key: key), plain)
+        let wrong = try await KeySeal.derive("correct horse battery!", header: header)
+        XCTAssertThrowsError(try KeySeal.open(sealed, key: wrong))
+        var changed = sealed; changed[9] = 2   // passes in the header
+        XCTAssertThrowsError(try KeySeal.open(changed, key: key), "the header is authenticated")
+        var flipped = sealed; flipped[flipped.count - 1] ^= 1
+        XCTAssertThrowsError(try KeySeal.open(flipped, key: key))
+        let again = try await KeySeal.derive("correct horse battery", header: header)
+        XCTAssertEqual(again.withUnsafeBytes { Data($0) }, key.withUnsafeBytes { Data($0) }, "same passphrase and salt give the same key")
+        do { _ = try await KeySeal.derive("short", header: header); XCTFail("too short") } catch {}
+        KeySeal.remember(key, header: header)
+        XCTAssertNotNil(KeySeal.current(for: header)); XCTAssertNotNil(KeySeal.sealing())
+        KeySeal.forget()
+        XCTAssertNil(KeySeal.current(for: header)); XCTAssertNil(KeySeal.sealing()); XCTAssertFalse(KeySeal.recentlyConfirmed)
+    }
+    /// Build 68: new installs start Private; existing installs keep Fast (or Parano1d) and their own switches.
+    func testPrivacyLevelDefaultsAndMigration() throws {
+        let fresh = UserDefaults(suiteName: "privacy-new-\(UUID().uuidString)")!
+        PrivacyLevel.migrate(fresh)
+        XCTAssertEqual(fresh.string(forKey: PrivacyLevel.key), "private")
+        XCTAssertEqual(fresh.object(forKey: PrivacyLevel.walletViaNodesKey) as? Bool, false)
+        XCTAssertEqual(fresh.object(forKey: PrivacyLevel.serverLookupsKey) as? Bool, false)
+        XCTAssertEqual(fresh.object(forKey: "externalMedia") as? Bool, false)
+        let old = UserDefaults(suiteName: "privacy-old-\(UUID().uuidString)")!
+        old.set("o1example", forKey: "localWalletExpectedAddress.v1"); old.set(false, forKey: "livePrices")
+        PrivacyLevel.migrate(old)
+        XCTAssertEqual(old.string(forKey: PrivacyLevel.key), "fast")
+        XCTAssertEqual(old.object(forKey: PrivacyLevel.walletViaNodesKey) as? Bool, true)
+        XCTAssertEqual(old.object(forKey: "livePrices") as? Bool, false, "their own switches are kept")
+        old.set("private", forKey: PrivacyLevel.key); PrivacyLevel.migrate(old)
+        XCTAssertEqual(old.string(forKey: PrivacyLevel.key), "private", "runs once")
+        XCTAssertNotEqual(PrivacyLevel.privateLevel.preset, PrivacyLevel.fast.preset)
+        XCTAssertFalse(PrivacyLevel.privateLevel.preset.walletViaNodes); XCTAssertFalse(PrivacyLevel.paranoid.preset.serverLookups)
+        XCTAssertNotNil(PrivacyLevel.fast.vpnLine)
+    }
+    /// Build 68: mesh refresh request, framing and the helper's rate limit.
+    func testMeshRefreshRequestFramingAndRateLimit() throws {
+        let now = Date()
+        let request = MeshRefresh.Request(v: 1, type: "mesh_request", request_id: String(repeating: "a", count: 32),
+            owner: "o1hk70wqcqkxjx7stha3xaz8g0mz7akz2wzf49z2dwce3wxmy2jveqqnx9sy", have_height: 322_000,
+            have_hash: String(repeating: "b", count: 64), origin_key: String(repeating: "c", count: 64), created_ms: UInt64(now.timeIntervalSince1970 * 1000))
+        let bytes = try XCTUnwrap(MeshRefresh.encode(request))
+        XCTAssertLessThanOrEqual(bytes.count, 512)
+        XCTAssertEqual(try MeshRefresh.parse(bytes, now: now), request)
+        XCTAssertThrowsError(try MeshRefresh.parse(bytes, now: now.addingTimeInterval(601)), "a request lasts 10 minutes")
+        var bad = request; bad = MeshRefresh.Request(v: 1, type: "mesh_request", request_id: "x", owner: request.owner, have_height: 1, have_hash: request.have_hash, origin_key: "", created_ms: request.created_ms)
+        XCTAssertThrowsError(try MeshRefresh.parse(MeshRefresh.encode(bad)!, now: now))
+        let body = Data(repeating: 7, count: 100)
+        let framed = MeshRefresh.frame(body)
+        XCTAssertEqual(framed.count, 104)
+        XCTAssertEqual(MeshRefresh.expectedLength(framed), 100)
+        XCTAssertNil(MeshRefresh.expectedLength(Data([0, 0])))
+        XCTAssertEqual(MeshRefresh.expectedLength(MeshRefresh.frame(Data(count: 5))), -1, "too small to be an update")
+        var huge = UInt32(MeshRefresh.maxBytes + 1).bigEndian
+        XCTAssertEqual(MeshRefresh.expectedLength(Data(bytes: &huge, count: 4)), -1, "over the limit")
+        XCTAssertTrue(MeshRefresh.allowed([now, now], now: now))
+        XCTAssertFalse(MeshRefresh.allowed([now, now, now], now: now))
+        XCTAssertTrue(MeshRefresh.allowed([now.addingTimeInterval(-700), now.addingTimeInterval(-650), now.addingTimeInterval(-601)], now: now))
+        XCTAssertTrue(MeshRefresh.offers("This phone's saved balance is from an earlier payment period, so this payment can't be signed offline yet."))
+        XCTAssertFalse(MeshRefresh.offers(nil))
+    }
+    func testProtectedStoreKeepsDataInACompleteProtectionFile() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("protected-\(UUID().uuidString)", isDirectory: true)
+        let file = folder.appendingPathComponent("store.json")
+        let store = ProtectedStore(url: file)
+        XCTAssertNil(store.data(forKey: "send.recent.v1"))
+        store.set(Data("x".utf8), forKey: "a")
+        XCTAssertEqual(ProtectedStore(url: file).data(forKey: "a"), Data("x".utf8))
+        store.removeObject(forKey: "a")
+        XCTAssertNil(ProtectedStore(url: file).data(forKey: "a"))
+        DuplicateSend.record(to: "addr1", amount: "5", defaults: store)
+        XCTAssertEqual(DuplicateSend.entries(store).first?.to, "addr1")
+        // A file that can't be read leaves the store unloaded; nothing is overwritten.
+        try Data("not json".utf8).write(to: file)
+        let broken = ProtectedStore(url: file)
+        broken.set(Data("y".utf8), forKey: "b")
+        XCTAssertEqual(try Data(contentsOf: file), Data("not json".utf8))
+    }
     func testColdReviewShowsAddressPartsAndTotal() {
         let parts = ColdWallet.addressParts("o1hk70wqcqkxjx7stha3xaz8g0mz7akz2wzf49z2dwce3wxmy2jveqqnx9sy")
         XCTAssertEqual(parts.head, "o1hk70w"); XCTAssertEqual(parts.tail, "nx9sy")

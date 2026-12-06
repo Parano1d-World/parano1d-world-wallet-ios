@@ -19,7 +19,7 @@ struct GatewayConfiguration: Codable, Equatable {
     // A bundled URL never opts the wallet into a gateway connection.
     static var enabled:Bool {UserDefaults.standard.object(forKey:"gatewayEnabled") as? Bool ?? false}
     /// Never in Parano1d mode: a gateway would see this wallet's holdings requests (build 61/257).
-    static var saved: GatewayConfiguration? {enabled && !NodeEndpoints.paranoid ? stored : nil}
+    static var saved: GatewayConfiguration? {enabled && !PrivacyLevel.peerWallet ? stored : nil}
     static var stored: GatewayConfiguration? {
         guard let bytes = UserDefaults.standard.data(forKey: "gatewayConfiguration") else { return nil }
         return try? JSONDecoder().decode(Self.self, from: bytes)

@@ -84,13 +84,13 @@ enum ColdWallet {
     }
     struct Signed: Codable, Identifiable { let txid: String; let to: String; let amount: String; let fee: String; let date: Date; var id: String { txid } }
     static func signedList() -> [Signed] {
-        guard let data = UserDefaults.standard.data(forKey: signedKey) else { return [] }
+        guard let data = ProtectedStore.shared.data(forKey: signedKey) else { return [] }
         return (try? JSONDecoder().decode([Signed].self, from: data)) ?? []
     }
     static func remember(_ entry: Signed) {
         var list = signedList().filter { $0.txid != entry.txid }; list.insert(entry, at: 0)
         if list.count > 50 { list.removeLast(list.count - 50) }
-        if let data = try? JSONEncoder().encode(list) { UserDefaults.standard.set(data, forKey: signedKey) }
+        if let data = try? JSONEncoder().encode(list) { ProtectedStore.shared.set(data, forKey: signedKey) }
     }
 }
 
@@ -178,7 +178,7 @@ struct ColdWalletView: View {
         Group {
             if role == "signer" { ColdSignerView() }
             else if role == "watch" { ColdWatchView() }
-            else { ColdIntroView() }
+            else { ColdSetupFlow() }
         }.navigationTitle("Cold wallet").navigationBarTitleDisplayMode(.inline)
     }
 }
@@ -251,8 +251,10 @@ private struct ColdSignerView: View {
     @State private var error: String?
     @State private var signed = ColdWallet.signedList()
     @State private var leaving = false
+    @State private var signPassphrase = ""
+    @AppStorage(KeySeal.enabledKey) private var sealed = false
     private var backedUp: Bool { wallet.localWallet?.recoveryVerified == true }
-    private var canScan: Bool { connection.offline && !wallet.locked && backedUp }
+    private var canScan: Bool { connection.offline && !wallet.locked && backedUp && sealed }
     private var usedOnline: Bool {
         let base = try? FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: false)
         return base.map { FileManager.default.fileExists(atPath: $0.appendingPathComponent("VerifiedNode/accepted.json").path) } ?? false
@@ -260,10 +262,7 @@ private struct ColdSignerView: View {
     var body: some View {
         List {
             Section {
-                Label(connection.offline ? L10n.t("Offline. Ready to sign.") : L10n.t("Not offline. Signing is off."), systemImage: connection.offline ? "checkmark.shield" : "exclamationmark.triangle.fill")
-                    .font(Theme.headline).foregroundStyle(connection.offline ? Theme.mint : .orange)
-                LabeledContent("Internet", value: L10n.t(connection.networkUp ? "On" : "Off"))
-                LabeledContent("Bluetooth", value: connection.bluetoothLabel)
+                ColdStatusHero(offline: connection.offline, internetOff: !connection.networkUp, bluetoothOff: connection.bluetooth == "off", bluetoothLabel: connection.bluetoothLabel)
                 if !connection.offline { Text("Turn on Airplane Mode and turn off Wi-Fi and Bluetooth. This phone signs only while fully offline.").font(Theme.caption).foregroundStyle(.orange) }
                 if usedOnline { Text("This phone has checked the chain online before. For a true cold wallet, erase the phone and create a new wallet while offline.").font(Theme.caption).foregroundStyle(.orange) }
             }.themedRow()
@@ -291,8 +290,9 @@ private struct ColdSignerView: View {
                         Text(L10n.f("You already signed this exact payment on %@. Signing it again can't pay twice, but check your everyday phone before you do.", earlier.date.formatted(date: .abbreviated, time: .shortened)))
                             .font(Theme.caption).foregroundStyle(.orange)
                     }
+                    SecureField("Key passphrase", text: $signPassphrase).textContentType(.password).autocorrectionDisabled().textInputAutocapitalization(.never).privacySensitive()
                     Button { approve() } label: { Group { if working { ProgressView() } else { Label("Approve and sign", systemImage: "signature") } }.frame(maxWidth: .infinity) }
-                        .buttonStyle(MintButtonStyle()).disabled(working || !connection.offline || wallet.locked)
+                        .buttonStyle(MintButtonStyle()).disabled(working || !connection.offline || wallet.locked || signPassphrase.isEmpty)
                     Button("Cancel", role: .cancel) { self.review = nil; request = nil }.disabled(working)
                 }.themedRow()
             } else {
@@ -300,6 +300,10 @@ private struct ColdSignerView: View {
                     Button { assembler.reset(); scanNote = nil; error = nil; scanning = true } label: { Label("Sign a payment", systemImage: "qrcode.viewfinder").frame(maxWidth: .infinity) }
                         .buttonStyle(MintButtonStyle()).disabled(!canScan)
                     if !backedUp { Text("Confirm your paper backup first.").font(Theme.caption).foregroundStyle(.orange) }
+                    if !sealed {
+                        NavigationLink { KeyPassphraseView() } label: { Label("Set a key passphrase (required to sign)", systemImage: "lock.shield") }
+                        Text("A cold signer seals its key a second time with a passphrase. You'll type it to unlock and before every signature.").font(Theme.caption).foregroundStyle(.orange)
+                    }
                 }.themedRow()
                 Section("This cold wallet's address") {
                     ColdQRLoop(frames: ColdQR.frames(json: ColdWallet.addressMessage(wallet.address), session: "00000000"))
@@ -370,6 +374,8 @@ private struct ColdSignerView: View {
             defer { working = false }
             do {
                 guard connection.offline else { throw AppFailure("This phone isn't offline. Nothing was signed.") }
+                let phrase = signPassphrase; signPassphrase = ""
+                try await KeySeal.confirm(phrase)
                 let context = try await wallet.requireAuthentication("Approve this cold wallet payment", fresh: true)
                 // Checked again after Face ID or the PIN, right before the key is used.
                 guard connection.offline, !wallet.locked, request["owner"] as? String == wallet.address else { throw AppFailure("This phone isn't offline. Nothing was signed.") }
@@ -423,12 +429,9 @@ private struct ColdWatchView: View {
     var body: some View {
         List {
             if let cold {
-                Section("Cold wallet") {
-                    if let balance {
-                        Text(ColdWallet.noid(balance.amount)).font(.system(size: 30, weight: .semibold, design: .rounded)).privacySensitive()
-                        Text(L10n.f("Verified · block %@", balance.height.formatted())).font(Theme.caption).foregroundStyle(Theme.secondary)
-                    }
-                    Text(cold).font(.caption.monospaced()).textSelection(.enabled)
+                Section {
+                    ColdBalanceCard(address: cold, amount: balance.map { ColdWallet.noid($0.amount) }, height: balance?.height)
+                    Text(cold).font(.caption2.monospaced()).foregroundStyle(Theme.secondary).textSelection(.enabled)
                     Button { Task { await loadBalance() } } label: { Label("Check balance", systemImage: "arrow.clockwise") }.disabled(working)
                     DisclosureGroup("Receive to the cold wallet") { if let image = ReceiveView.qr(cold) { Image(uiImage: image).interpolation(.none).resizable().scaledToFit().padding(12).background(Color.white, in: RoundedRectangle(cornerRadius: 12)).frame(maxWidth: 260) } }
                 }.themedRow()
@@ -493,7 +496,7 @@ private struct ColdWatchView: View {
         return Int((through - height) * 30 / 60)
     }
     private func loadBalance() async {
-        guard let cold, node.enabled, !wallet.offlineMode, !wallet.locked, !NodeEndpoints.paranoid,
+        guard let cold, node.enabled, !wallet.offlineMode, !wallet.locked, !PrivacyLevel.peerWallet,
               let artifacts = Bundle.main.url(forResource: "NodeParameters", withExtension: nil),
               let base = try? FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true).appendingPathComponent("VerifiedNode", isDirectory: true) else { return }
         let request: [String: Any] = ["op": "wallet_balance_light", "artifacts": artifacts.path, "data_dir": base.path, "owner": cold]

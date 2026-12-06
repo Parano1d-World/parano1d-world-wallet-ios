@@ -801,7 +801,7 @@ struct MessagingView:View {
                         paymentCards[packet.id]=preview
                         if let preview,let root=messagingRoot {
                             try? await ChatReceiptIndex.shared.observe(root:root,preview:preview,date:packet.date)
-                            autoCheckChatPayment(preview)
+                            autoCheckChatPayment(preview,intent:packet.received && result["payment"] != nil ? result["intent_hex"] as? String : nil)
                         }
                         if packet.received,let text=result["text"] as? String,let avatar=SharedAvatar.parse(text),let root=messagingRoot,
                            let object=envelope as? [String:Any],let payload=object["data"] as? [String:Any],
@@ -1275,7 +1275,7 @@ struct MessagingView:View {
                         paymentCards[packet.id] = preview
                         if let preview {
                             try? await ChatReceiptIndex.shared.observe(root:root,preview:preview,date:packet.date)
-                            autoCheckChatPayment(preview)
+                            autoCheckChatPayment(preview,intent:opened["payment"] != nil ? opened["intent_hex"] as? String : nil)
                         }
                         if let text=opened["text"] as? String,let avatar = SharedAvatar.parse(text), let object = envelope as? [String:Any], let payload = object["data"] as? [String:Any],let created = payload["created_ms"] as? NSNumber {
                             try await PeerAvatarStore.shared.accept(avatar,identity:peer,createdMS:created.uint64Value,messageID:packet.id,scope:"private:" + root)
@@ -1516,7 +1516,7 @@ struct MessagingView:View {
             paymentCards[id] = preview
             if let preview,let root=messagingRoot {
                 try? await ChatReceiptIndex.shared.observe(root:root,preview:preview,date:Date())
-                autoCheckChatPayment(preview)
+                autoCheckChatPayment(preview,intent:response["payment"] != nil ? response["intent_hex"] as? String : nil)
             }
             if save {try await archive.append(.init(id:id,contactID:peer,received:true,date:Date(),envelope:Data(packet.utf8)),identity:own)}
             try await archive.markRead(identity:own,contactID:peer,packetIDs:[id])
@@ -1524,7 +1524,11 @@ struct MessagingView:View {
             guard valid(token) else{return};packets=saved;visibleText[id]=display;opened=preview == nil ? display : "";incoming="";receivedPayment=response["payment"] as? [String:Any];receivedInvoice=response["invoice"] as? [String:Any];receivedIntent=response["intent_hex"] as? String;receivedUpdate=response["relay_update"] as? [String:Any];checkedReceipt=nil
         }
     }
-    private func autoCheckChatPayment(_ preview:ChatPaymentPreview) {
+    /// Owner, 6 Dec ("make sure the mesh … is fully wired and functional and reliable"): a payment written offline and
+    /// carried here over Bluetooth or the relay used to wait for "Forward exact payment to network". If the network
+    /// doesn't have it yet, this phone now submits the exact signed bytes at once (it can't change them; the sender's
+    /// own phone also resends them when it is back online). A payment only counts once it is in a block either way.
+    private func autoCheckChatPayment(_ preview:ChatPaymentPreview,intent:String?=nil) {
         guard let id=preview.transactionID else{return}
         let token=generation
         Task { @MainActor in
@@ -1535,7 +1539,14 @@ struct MessagingView:View {
                     guard valid(token) else{return}
                     try ReceiptStore.device().save(ReceiptInput(hex:hex,transactionID:id))
                 } else {
-                    _=try await node.fetchSettlement(transactionID:id)
+                    do { _=try await node.fetchSettlement(transactionID:id) }
+                    catch {
+                        if let intent,intent.count<=800_000,intent.allSatisfy(\.isHexDigit),valid(token),!wallet.offlineMode,
+                           let sent=try? await node.paymentOperation(["op":"broadcast_send","intent_hex":intent,"txid":id]),sent["txid"] as? String==id,valid(token) {
+                            relayStatus="Payment sent to the network for you. It counts once it's in a block."
+                        }
+                        throw error
+                    }
                 }
             } catch {
                 // Peer reports are never displayed as verified. Receipts retries on later blocks.

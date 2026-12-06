@@ -63,14 +63,14 @@ enum DuplicateSend {
     static func key(to: String, amount: String) -> String { to + "|" + amount }
     /// Only entries from the last 10 minutes. Older ones are removed from storage when read (review, 6 Dec), so
     /// recipients and amounts don't linger on the phone after the check no longer needs them.
-    static func entries(_ defaults: UserDefaults = .standard, now: Date = Date()) -> [Entry] {
+    static func entries(_ defaults: KeyValueStore = ProtectedStore.shared, now: Date = Date()) -> [Entry] {
         guard let data = defaults.data(forKey: storageKey), let list = try? JSONDecoder().decode([Entry].self, from: data) else { return [] }
         let fresh = list.filter { now.timeIntervalSince($0.at) < window && $0.at <= now.addingTimeInterval(60) }
         if fresh.isEmpty { defaults.removeObject(forKey: storageKey) }
         else if fresh.count != list.count, let kept = try? JSONEncoder().encode(fresh) { defaults.set(kept, forKey: storageKey) }
         return fresh
     }
-    static func record(to: String, amount: String, at: Date = Date(), defaults: UserDefaults = .standard) {
+    static func record(to: String, amount: String, at: Date = Date(), defaults: KeyValueStore = ProtectedStore.shared) {
         guard !to.isEmpty, UInt64(amount) != nil else { return }
         var list = entries(defaults).filter { at.timeIntervalSince($0.at) < window && $0.at <= at }
         list.insert(.init(to: to, amount: amount, at: at), at: 0)

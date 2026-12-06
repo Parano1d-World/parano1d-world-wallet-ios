@@ -48,6 +48,9 @@ struct SendView:View {
     var returnsHome=true
     /// Called once the payment is broadcast (gift card funding uses it to return to the card).
     var onSent:((String)->Void)?=nil
+    /// Called once the payment is signed, with its id and exact signed bytes (tap to pay hands them over Bluetooth).
+    var onAuthorized:((String,String)->Void)?=nil
+    @State private var meshRefresh=false
     @Environment(\.dismiss) private var dismissSend
     @EnvironmentObject private var wallet:WalletState
     @EnvironmentObject private var node:DeviceNode
@@ -291,6 +294,7 @@ struct SendView:View {
         stateObservedForm
         .safeAreaInset(edge:.top) { UnavailableNotice(needs:[.backup,.deviceNode]).padding(.horizontal,16).padding(.top,4) }
         .sheet(item:$lookalikeAlert) { LookalikeConfirmView(alert:$0) }
+        .sheet(isPresented:$meshRefresh) { NavigationStack { MeshRefreshView().sheetDone() } }
         .alert("Send this payment again?",isPresented:Binding(get:{duplicateAlert != nil},set:{if !$0 {duplicateAlert=nil}}),presenting:duplicateAlert) {hit in
             Button("Send again") {DuplicateSend.acknowledged.insert(hit.key);duplicateAlert=nil;prepare()}
             Button("Don't send",role:.cancel) {duplicateAlert=nil}
@@ -454,6 +458,7 @@ struct SendView:View {
                 }.themedRow()
             }
             if let error {Text(L10n.t(error)).foregroundStyle(.orange).id("payment-error")}
+            if MeshRefresh.offers(error) {Button("Refresh through a nearby phone",systemImage:"antenna.radiowaves.left.and.right") {meshRefresh=true}}
             if offlineHint && !wallet.offlineMode {
                 Button("Turn on Offline mode") {wallet.offlineMode=true;offlineHint=false;error=nil;status="Offline mode is on. Approve and save the payment, then send it over Bluetooth from Chat."}
                     .font(Theme.subheadline.weight(.semibold)).foregroundStyle(Theme.mint)
@@ -487,6 +492,7 @@ struct SendView:View {
                 if busy {ProgressView("Preparing payment…").id("payment-progress")}
                 if let status {Panel {Text(L10n.t(status)).font(Theme.caption);if let id=pending?["txid"] as? String {NavigationLink("View receipt") {ReceiptVerificationView(transactionID:id)}}}}
                 if let error {Text(L10n.t(error)).foregroundStyle(.orange).font(Theme.caption).id("payment-error")}
+                if MeshRefresh.offers(error) {Button("Refresh through a nearby phone",systemImage:"antenna.radiowaves.left.and.right") {meshRefresh=true}}
             if offlineHint && !wallet.offlineMode {
                 Button("Turn on Offline mode") {wallet.offlineMode=true;offlineHint=false;error=nil;status="Offline mode is on. Approve and save the payment, then send it over Bluetooth from Chat."}
                     .font(Theme.subheadline.weight(.semibold)).foregroundStyle(Theme.mint)
@@ -1242,7 +1248,7 @@ struct SendView:View {
             // last two minutes, plan straight from that verified data instead of re-syncing first. Same checks, same
             // approval; if those saved proofs can't be used, it plans live as before. The network rejects any coin
             // already spent, and this wallet's own pending payments are still planned around.
-            let fresh = !offlineSend && node.savedPlanningUsable && !NodeEndpoints.paranoid
+            let fresh = !offlineSend && node.savedPlanningUsable && !PrivacyLevel.peerWallet
             guard live || fresh || offlineSend else{throw AppFailure("No recent verified data to plan from.")}
             var input:[String:Any]=["op":"payment_plan","owner":owner,"address":to,"use_cached":offlineSend || fresh]
             // The node reads pending reservations from this wallet's ledger and plans around them.
@@ -1296,7 +1302,7 @@ struct SendView:View {
     private func preplanQuietly() async {
         try? await Task.sleep(nanoseconds:700_000_000)
         guard !Task.isCancelled,!busy,plan==nil,readyForReview,standardKind == .noid,!wallet.offlineMode,
-              !wallet.locked,!NodeEndpoints.paranoid,node.savedPlanningUsable,
+              !wallet.locked,!PrivacyLevel.peerWallet,node.savedPlanningUsable,
               wallet.localWallet?.recoveryVerified == true,
               AddressValidator.valid(recipient),recipient != wallet.address || combineCoins else{return}
         let requested=sendMax ? nil : Amounts.parse(amount)
@@ -1340,7 +1346,7 @@ struct SendView:View {
             guard valid(token) else{return}
             checkReach()
             if !offlineSend {
-                let fresh = !node.boundaryStale && !NodeEndpoints.paranoid
+                let fresh = !node.boundaryStale && !PrivacyLevel.peerWallet
                 var check:[String:Any]=["op":"payment_epoch_check","fresh_boundary":fresh,"owner":wallet.address,"unsigned_intent":plan["unsigned_intent"] ?? "","review_id":plan["review_id"] ?? ""]
                 var epoch:[String:Any]=[:]
                 var moved=false
@@ -1389,6 +1395,7 @@ struct SendView:View {
             // always recorded and sent, even if you leave this screen. Only the on-screen messages need the screen.
             let owner=plan["owner"] as? String ?? wallet.address
             guard authorized["txid"] as? String==expected,!wallet.locked,wallet.address==owner else{return}
+            if let intent=authorized["intent_hex"] as? String {onAuthorized?(expected,intent)}
             if let root {try? await LocalPaymentHistory.shared.record(root:root,owner:owner,id:expected,kind:"NOID transfer",amount:plan["amount_micronoid"] as? String,recipient:plan["to"] as? String,status:"Authorized locally · settlement not verified")}
             NotificationCenter.default.post(name:LocalPaymentHistory.changed,object:nil)
             if valid(token) {await loadPending()}

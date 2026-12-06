@@ -62,11 +62,15 @@ struct AppLockView:View {
     @EnvironmentObject private var wallet:WalletState
     @Environment(\.scenePhase) private var phase
     @State private var code=""
+    @State private var passphrase=""
     @State private var working=false
+    @State private var confirmForgot=false
+    private var needsPassphrase: Bool { wallet.keyPassphraseNeeded && passphrase.isEmpty }
     private func unlockWithCode() {
         guard !working,wallet.appCodeLoaded else{return}
-        working=true;let entered=code;code=""
-        Task {await wallet.unlock(code:entered);working=false}
+        if needsPassphrase { wallet.notice = "Enter your key passphrase first."; code=""; return }
+        working=true;let entered=code;code="";let phrase=passphrase
+        Task {await wallet.unlock(code:entered,passphrase:phrase);passphrase="";working=false}
     }
     var body:some View {
         ScrollView {
@@ -79,6 +83,14 @@ struct AppLockView:View {
                 }
                 Text("Welcome back.").font(Theme.editorial(Theme.terminal ? 26 : 34))
                 Text(wallet.appCodeKind.map{"Enter your \($0.label.lowercased())."} ?? "Unlock with your device authentication.").font(Theme.subheadline).foregroundStyle(Theme.secondary)
+                // Build 68: the key passphrase, a second seal on the stored wallet (asked every unlock when it is on).
+                if wallet.keyPassphraseNeeded {
+                    HStack(spacing:12) {
+                        Image(systemName:"lock.shield").foregroundStyle(Theme.mint)
+                        SecureField("Key passphrase",text:$passphrase).textContentType(.password)
+                            .autocorrectionDisabled().textInputAutocapitalization(.never).privacySensitive()
+                    }.padding(16).themedCard(18).themedOutline(18, Theme.line, 1).frame(maxWidth:360)
+                }
                 if let kind=wallet.appCodeKind {AppCodeEntry(kind:kind,value:$code,keySize:Theme.terminal ? 64 : 72)}
                 // A PIN unlocks as soon as its last digit is entered (build 48/245); a password still uses the button.
                 if wallet.appCodeKind?.digits == nil || working {
@@ -87,8 +99,9 @@ struct AppLockView:View {
                 }
                 if wallet.biometricEnabled {
                     Button("Unlock with \(wallet.biometricName)",systemImage:wallet.biometricName == "Face ID" ? "faceid" : "touchid") {
-                        working=true;code=""
-                        Task {await wallet.unlock(usingBiometrics:true);working=false}
+                        if needsPassphrase { wallet.notice = "Enter your key passphrase first."; return }
+                        working=true;code="";let phrase=passphrase
+                        Task {await wallet.unlock(usingBiometrics:true,passphrase:phrase);passphrase="";working=false}
                     }.disabled(working)
                 }
                 // With an app code set, Face ID is only offered when "Unlock with Face ID" is on.
@@ -96,12 +109,16 @@ struct AppLockView:View {
                 // under "Forgot app code?", and as the unlock when no app code exists.
                 if wallet.appCodeKind == nil {
                     Button("Use device authentication") {
-                        working=true;code=""
-                        Task {await wallet.unlock(usingDevice:true);working=false}
+                        if needsPassphrase { wallet.notice = "Enter your key passphrase first."; return }
+                        working=true;code="";let phrase=passphrase
+                        Task {await wallet.unlock(usingDevice:true,passphrase:phrase);passphrase="";working=false}
                     }.disabled(working)
                 }
                 if let notice=wallet.notice {Text(L10n.t(notice)).font(Theme.footnote).foregroundStyle(.orange)}
                 Button("Forgot app code?") {Task{await wallet.resetAppCode();code=""}}.font(Theme.footnote).disabled(working || wallet.authenticating)
+                if wallet.keyPassphraseNeeded {
+                    Button("Forgot key passphrase?") {confirmForgot=true}.font(Theme.footnote).disabled(working || wallet.authenticating)
+                }
                 if !Theme.terminal {
                     Text("Keep your recovery key safe. The app code can't recover a lost wallet.").font(Theme.caption).foregroundStyle(Theme.secondary).multilineTextAlignment(.center)
                 }
@@ -114,7 +131,11 @@ struct AppLockView:View {
         .task {await wallet.loadAppCode()}
         .onReceive(NotificationCenter.default.publisher(for:UIApplication.protectedDataDidBecomeAvailableNotification)) {_ in if !wallet.appCodeLoaded {Task {await wallet.loadAppCode()}}}
         .onReceive(NotificationCenter.default.publisher(for:UIApplication.didBecomeActiveNotification)) {_ in if !wallet.appCodeLoaded {Task {await wallet.loadAppCode()}}}
-        .onChange(of:phase){_,value in if value == .background {code=""}}
+        .onChange(of:phase){_,value in if value == .background {code="";passphrase=""}}
+        .confirmationDialog("Forgot your key passphrase?",isPresented:$confirmForgot,titleVisibility:.visible) {
+            Button("Remove this phone's copy",role:.destructive) {Task{await wallet.forgotKeyPassphrase()}}
+            Button("Keep trying",role:.cancel) {}
+        } message: {Text("A key passphrase can't be recovered. This removes the sealed wallet from this phone so you can restore it with your recovery key. Your funds stay on the blockchain. Without the recovery key they can't be restored.")}
         .onChange(of:code){_,value in if let digits=wallet.appCodeKind?.digits,value.count==digits {unlockWithCode()}}
         .onChange(of:wallet.appCodeLoaded){_,loaded in if loaded,let digits=wallet.appCodeKind?.digits,code.count==digits {unlockWithCode()}}
         .onDisappear {code=""}
@@ -136,7 +157,7 @@ struct AppCodeSetupView:View {
             VStack(spacing:24) {
                 Brand().frame(maxWidth:.infinity,alignment:.leading)
                 Text(confirming ? "Confirm your code." : "Make it personal.").font(Theme.editorial(32)).padding(.top,20)
-                Text(confirming ? "Enter the same code again." : "Create an app lock. This is separate from your iPhone passcode.").font(Theme.subheadline).foregroundStyle(Theme.secondary)
+                Text(confirming ? L10n.t("Enter the same code again.") : Device.say("Create an app lock. This is separate from your iPhone passcode.")).font(Theme.subheadline).foregroundStyle(Theme.secondary)
                 if let error {
                     Label(L10n.t(error),systemImage:"exclamationmark.circle")
                         .font(Theme.subheadline).foregroundStyle(.orange)

@@ -50,6 +50,13 @@ import Combine
     private var inboundBusy=Set<UUID>()
     private func updateLinks() {links=Set(writers.keys).union(subscribers.keys).count}
     private var connections:[UUID:CBPeripheral]=[:]
+    /// Link check (owner's test on 58, 5 Dec: one phone said "connected" while the other had no link at all). A link
+    /// counts as alive only while the other phone answers. After 10 s of silence this phone writes `ping` to the
+    /// acknowledgement characteristic (every iOS 55+ and Android phone answers it); no answer within 5 s drops the link,
+    /// which reconnects within seconds. Same timings as Android (`NearbyBle.checkLink`).
+    private var heardAt:[UUID:Date]=[:]
+    private var pingAt:[UUID:Date]=[:]
+    static let linkQuiet:TimeInterval=10, linkAnswer:TimeInterval=5
     private var writers:[UUID:CBCharacteristic]=[:]
     private var streams:[UUID:NearbyFrameDecoder]=[:]
     private var seenAt:[UUID:Date]=[:]
@@ -199,6 +206,17 @@ import Combine
         for (id,transfer) in transfers where now.timeIntervalSince(transfer.lastProgress)>5 {
             if let device=connections[id] {central?.cancelPeripheralConnection(device)}
         }
+        for (id,device) in connections where writers[id] != nil {
+            if let asked=pingAt[id] {
+                if now.timeIntervalSince(asked)>Self.linkAnswer {
+                    pingAt.removeValue(forKey:id);status="A nearby phone stopped answering. Reconnecting…"
+                    central?.cancelPeripheralConnection(device)
+                }
+            } else if transfers[id]==nil,now.timeIntervalSince(heardAt[id] ?? .distantPast)>Self.linkQuiet,let ack=ackWriters[id] {
+                pingAt[id]=now
+                device.writeValue(Data("ping".utf8),for:ack,type:.withResponse)
+            }
+        }
         if let peripheral,peripheral.state == .poweredOn,serviceAdded,!peripheral.isAdvertising {
             peripheral.startAdvertising([CBAdvertisementDataServiceUUIDsKey:[Self.serviceID]])
         }
@@ -319,6 +337,7 @@ import Combine
         guard connections[device.identifier] != nil || writers[device.identifier] != nil else{return}
         connections.removeValue(forKey:device.identifier);writers.removeValue(forKey:device.identifier);transfers.removeValue(forKey:device.identifier);sent.removeValue(forKey:device.identifier)
         ackWriters.removeValue(forKey:device.identifier);inbound.removeValue(forKey:device.identifier);inboundQueue.removeValue(forKey:device.identifier);inboundBusy.remove(device.identifier)
+        heardAt.removeValue(forKey:device.identifier);pingAt.removeValue(forKey:device.identifier)
         updateLinks()
         guard enabled else{return}
         // Re-discover after a bounded backoff; never treat a broken ATT write as
@@ -348,7 +367,8 @@ import Combine
     }
     func peripheral(_ device:CBPeripheral,didDiscoverCharacteristicsFor service:CBService,error:Error?) {
         guard enabled,error==nil,let value=service.characteristics?.first(where:{$0.uuid==Self.packetID && $0.properties.contains(.write)}) else{central?.cancelPeripheralConnection(device);return}
-        writers[device.identifier]=value;updateLinks();retryAfter.removeValue(forKey:device.identifier);failures.removeValue(forKey:device.identifier)
+        writers[device.identifier]=value;heardAt[device.identifier]=Date();pingAt.removeValue(forKey:device.identifier)
+        updateLinks();retryAfter.removeValue(forKey:device.identifier);failures.removeValue(forKey:device.identifier)
         // Both-ways link (build 55/251): also listen on this connection, so the other phone can send without its own link.
         if let out=service.characteristics?.first(where:{$0.uuid==Self.notifyID && $0.properties.contains(.notify)}),
            let ack=service.characteristics?.first(where:{$0.uuid==Self.ackID}) {
@@ -371,6 +391,7 @@ import Combine
     func peripheral(_ device:CBPeripheral,didUpdateValueFor characteristic:CBCharacteristic,error:Error?) {
         guard enabled,error==nil,characteristic.uuid==Self.notifyID,let data=characteristic.value,!data.isEmpty else{return}
         let id=device.identifier
+        heardAt[id]=Date();pingAt.removeValue(forKey:id)
         do {
             var decoder=inbound[id] ?? NearbyFrameDecoder();let frames=try decoder.feed(data);inbound[id]=decoder
             guard !frames.isEmpty else{return}
@@ -430,6 +451,8 @@ import Combine
         device.writeValue(transfer.bytes.subdata(in:transfer.offset..<transfer.offset+length),for:value,type:.withResponse)
     }
     func peripheral(_ device:CBPeripheral,didWriteValueFor characteristic:CBCharacteristic,error:Error?) {
+        // Any answered write means the other phone is there (link check).
+        if enabled,error==nil {heardAt[device.identifier]=Date();pingAt.removeValue(forKey:device.identifier)}
         guard enabled,characteristic.uuid==Self.packetID,var transfer=transfers[device.identifier] else{return}
         if (error as? CBATTError)?.code == .insufficientResources {
             // Build 48/245: "busy, still checking your last packet" — send the same piece again shortly, keep the link.

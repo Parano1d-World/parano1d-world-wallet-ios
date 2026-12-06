@@ -19,7 +19,7 @@ struct SettingsView: View {
         Binding(get: { paranoidMode }, set: { value in
             guard value != paranoidMode else { return }
             if node.paymentStage != nil { modeBlocked = true; return }
-            paranoidMode = value
+            PrivacyLevel.setParanoid(value)
             UIImpactFeedbackGenerator(style: .medium).impactOccurred()
         })
     }
@@ -58,17 +58,16 @@ struct SettingsView: View {
                     Toggle(isOn: paranoidChoice) {
                         Label {VStack(alignment:.leading,spacing:4){Text("Parano1d mode").foregroundStyle(Theme.text);Text(paranoidMode ? "On: blockchain peers only" : "Most private. Blockchain peers only.").font(Theme.caption).foregroundStyle(Theme.secondary)}} icon:{SettingsIcon(systemName:paranoidMode ? "checkmark.shield.fill" : "shield")}.padding(.vertical,4)
                     }.accessibilityHint("Sends wallet traffic only to mainnet peers and turns the app orange")
+                    NavigationLink { PrivacyLevelView() } label: { category("Privacy level", levelSubtitle, PrivacyLevel.current.icon, "network") }
                 }.themedRow(standard: Theme.panel)
                 Section {SettingsWalletCard()}.themedRow(standard: Theme.panel)
+                // Build 68/264 (owner, 6 Dec: "organize these the best way… consistent"): five groups.
                 Section {
-                    NavigationLink { walletSettings } label: { category("Wallet", "Lock, backup, accounts", "wallet.pass", "wallet") }
-                    NavigationLink { chatSettings } label: { category("Chat", "Contacts and delivery", "bubble.left.and.bubble.right", "chat") }
-                    NavigationLink { notificationSettings } label: { category("Notifications", "What you're alerted about", "bell.badge", "alerts") }
-                    NavigationLink { SiriVoiceSettingsView() } label: { category("Siri & voice", "Off until you allow it", "waveform", "alerts") }
-                    NavigationLink { nftSettings } label: { category("NFTs", "NFT pictures", "square.stack", "nft") }
-                    NavigationLink { networkSettings } label: { category("Network", "Connection and offline mode", "network", "network") }
-                    NavigationLink { appearanceSettings } label: { category("Appearance", "Looks and hidden balances", "paintpalette", "look") }
-                    NavigationLink { aboutSettings } label: { category("About", "Version, privacy and help", "info.circle", "about") }
+                    NavigationLink { securitySettings } label: { category("Security", "Lock, Face ID, key passphrase, backup", "lock.shield", "wallet") }
+                    NavigationLink { networkSettings } label: { category("Privacy and network", "Privacy level, VPN, offline, node", "network", "network") }
+                    NavigationLink { walletSettings } label: { category("Wallet", "Accounts, send, Watch, alerts, NFTs", "wallet.pass", "wallet") }
+                    NavigationLink { chatSettings } label: { category("Chat", "Requests, delivery, translation, mesh", "bubble.left.and.bubble.right", "chat") }
+                    NavigationLink { lookSettings } label: { category("Look and device", "Appearance, Siri, about", "paintpalette", "look") }
                 }.themedRow(standard: Theme.panel)
                 SupportSection().themedRow(standard: Theme.panel)
             }.modifier(WalletSettingsSurface())
@@ -79,10 +78,25 @@ struct SettingsView: View {
                 .alert("Finish the current payment first", isPresented: $modeBlocked) { Button("OK", role: .cancel) {} } message: { Text("Parano1d mode can be changed once this payment has been prepared or sent.") }
         }.modifier(AppearanceScheme())
     }
+    private var levelSubtitle: String {
+        let level = PrivacyLevel.current
+        return L10n.t(level.name) + (PrivacyLevel.custom ? " · " + L10n.t("Custom") : (level == .privateLevel ? " · " + L10n.t("Recommended") : ""))
+    }
+    private var lookSettings:some View {
+        Form {
+            SettingsSection("Look") {
+                NavigationLink { appearanceSettings } label: { SettingsLabel(title:"Appearance",subtitle:"Looks and hidden balances",icon:"paintpalette",tint:SettingsTint.color("look")) }
+            }.themedRow()
+            SettingsSection("Device") {
+                NavigationLink { SiriVoiceSettingsView() } label: { SettingsLabel(title:"Siri & voice",subtitle:"Off until you allow it",icon:"waveform",tint:SettingsTint.color("alerts")) }
+                NavigationLink { aboutSettings } label: { SettingsLabel(title:"About",subtitle:"Version, privacy and help",icon:"info.circle",tint:SettingsTint.color("about")) }
+            }.themedRow()
+        }.modifier(WalletSettingsSurface()).navigationTitle("Look and device")
+    }
     private func category(_ title:String,_ subtitle:String,_ icon:String,_ area:String="")->some View {
         SettingsLabel(title:title,subtitle:subtitle,icon:icon,tint:SettingsTint.color(area))
     }
-    private var walletSettings:some View {
+    private var securitySettings:some View {
         Form {
                 SettingsSection("Wallet access") {
                     Button { dismiss(); wallet.lock() } label: { SettingsLabel(title:"Lock wallet now",icon:"lock") }
@@ -92,11 +106,14 @@ struct SettingsView: View {
                         Text("Your app PIN or password stays available when biometric unlock is on. iOS device authentication still protects the wallet key when it is used.").font(Theme.caption).foregroundStyle(Theme.secondary)
                     }
                     NavigationLink {WalletSetupView()} label: {SettingsLabel(title:"Master key and backup",icon:"key.horizontal",tint:SettingsTint.color("wallet"))}.disabled(wallet.localWallet == nil)
+                    NavigationLink {KeyPassphraseView()} label: {SettingsLabel(title:"Key passphrase",subtitle:KeySeal.enabled ? "On: a second seal on your key" : "Off: optional second seal on your key",icon:"lock.shield",tint:SettingsTint.color("wallet"))}.disabled(wallet.localWallet == nil)
                     UnavailableNotice(needs:[.backup])
                 }.themedRow()
                 Section {NavigationLink {AutoLockSettingsView()} label: {SettingsLabel(title:"Auto-lock",icon:"timer",tint:SettingsTint.color("wallet"))}}.themedRow()
-                SettingsSection("Wallet management") {
-                    NavigationLink {AccountsView()} label: {SettingsLabel(title:"Wallets and accounts",icon:"person.2.crop.square.stack",tint:SettingsTint.color("wallet"))}.disabled(wallet.localWallet == nil)
+                SettingsSection("Large payments") {
+                    LargePaymentSafeguardSettings()
+                }.themedRow()
+                SettingsSection("If the phone is lost") {
                     Toggle(isOn:Binding(
                         get:{wallet.eraseOnTenFailures},
                         set:{enabled in if enabled {confirmLocalErase=true} else {Task {await wallet.setErasureOnTenFailures(false)}}}
@@ -106,6 +123,19 @@ struct SettingsView: View {
                     }
                     if let notice=wallet.notice {Text(L10n.t(notice)).font(Theme.caption).foregroundStyle(.orange)}
                 }.themedRow()
+        }.modifier(WalletSettingsSurface()).navigationTitle("Security")
+        .confirmationDialog("Enable local-key erase?",isPresented:$confirmLocalErase,titleVisibility:.visible) {
+            Button("Enable erase after 10 wrong entries",role:.destructive){Task{await wallet.setErasureOnTenFailures(true)}}
+            Button("Keep it off",role:.cancel){}
+        } message: {
+            Text("The tenth confirmed wrong app PIN/password entry deletes the local wallet Keychain secret. This cannot be undone without the original master key. Anyone holding the phone can deliberately trigger it. Face ID and device-passcode failures do not count.")
+        }
+    }
+    private var walletSettings:some View {
+        Form {
+                SettingsSection("Wallets") {
+                    NavigationLink {AccountsView()} label: {SettingsLabel(title:"Wallets and accounts",icon:"person.2.crop.square.stack",tint:SettingsTint.color("wallet"))}.disabled(wallet.localWallet == nil)
+                }.themedRow()
                 SettingsSection("Send screen") {
                     Picker("Preferred layout",selection:$sendLayout) {
                         Text("Standard Send").tag(SendLayout.standard)
@@ -114,8 +144,9 @@ struct SettingsView: View {
                     Text("Same review either way.")
                         .font(Theme.caption).foregroundStyle(Theme.secondary)
                 }.themedRow()
-                SettingsSection("Large payments") {
-                    LargePaymentSafeguardSettings()
+                SettingsSection("Alerts and NFTs") {
+                    NavigationLink { notificationSettings } label: { SettingsLabel(title:"Notifications",subtitle:"What you're alerted about",icon:"bell.badge",tint:SettingsTint.color("alerts")) }
+                    NavigationLink { nftSettings } label: { SettingsLabel(title:"NFTs",subtitle:"NFT pictures",icon:"square.stack",tint:SettingsTint.color("nft")) }
                 }.themedRow()
                 SettingsSection("Apple Watch") {
                     NavigationLink {WatchSendSettingsView()} label: {SettingsLabel(title:"Sends from Apple Watch",icon:"applewatch",tint:SettingsTint.color("wallet"))}.disabled(wallet.localWallet?.recoveryVerified != true)
@@ -132,12 +163,6 @@ struct SettingsView: View {
                     }.themedRow()
                 }
         }.modifier(WalletSettingsSurface()).navigationTitle("Wallet").onAppear{watchAddress=wallet.address}
-        .confirmationDialog("Enable local-key erase?",isPresented:$confirmLocalErase,titleVisibility:.visible) {
-            Button("Enable erase after 10 wrong entries",role:.destructive){Task{await wallet.setErasureOnTenFailures(true)}}
-            Button("Keep it off",role:.cancel){}
-        } message: {
-            Text("The tenth confirmed wrong app PIN/password entry deletes the local wallet Keychain secret. This cannot be undone without the original master key. Anyone holding the phone can deliberately trigger it. Face ID and device-passcode failures do not count.")
-        }
     }
     private var chatAvatarRoot: String {
         wallet.accounts.first(where: { $0.index == 0 })?.address ?? ""
@@ -245,7 +270,7 @@ struct SettingsView: View {
                 Toggle(isOn:$allowRequests){SettingsLabel(title:"Allow chat requests",subtitle:"From people who aren't contacts",icon:"person.crop.circle.badge.questionmark",tint:SettingsTint.color("chat"))}
                 if ChatTranslation.autoAvailable {
                     Toggle(isOn:$autoTranslate){SettingsLabel(title:"Auto-translate messages",icon:"translate",tint:SettingsTint.color("chat"))}
-                    Text("Into your iPhone's language, on this iPhone with Apple's translator. Messages never leave the phone.").font(Theme.caption).foregroundStyle(Theme.secondary)
+                    Text(Device.say("Into your iPhone's language, on this iPhone with Apple's translator. Messages never leave the phone.")).font(Theme.caption).foregroundStyle(Theme.secondary)
                     NavigationLink {ChatLanguagesView()} label: {SettingsLabel(title:"Chat languages",subtitle:"Download the languages you see in chat",icon:"arrow.down.circle",tint:SettingsTint.color("chat"))}
                 }
             }.themedRow()
@@ -261,6 +286,8 @@ struct SettingsView: View {
         Form {
                 SettingsSection("Mesh relay") {
                     Toggle(isOn:$meshRelayEnabled){SettingsLabel(title:"Relay signed nearby messages",icon:"dot.radiowaves.left.and.right",tint:Theme.mint)}
+                    Toggle(isOn:Binding(get:{UserDefaults.standard.bool(forKey:MeshRefresh.helpKey)},set:{UserDefaults.standard.set($0,forKey:MeshRefresh.helpKey)})){SettingsLabel(title:"Help nearby phones refresh",subtitle:"Off by default. Carries chain data to an offline phone; it looks up that phone's coins through Parano1d World nodes.",icon:"arrow.triangle.2.circlepath",tint:Theme.mint)}
+                    NavigationLink {MeshRefreshView()} label: {SettingsLabel(title:"Refresh through a nearby phone",subtitle:"When this phone is offline",icon:"antenna.radiowaves.left.and.right",tint:Theme.mint)}
                     Text(L10n.t(nearby.status)).font(Theme.caption).foregroundStyle(Theme.secondary)
                     LabeledContent("Nearby links",value:String(nearby.links))
                     LabeledContent("Carried packets",value:String(nearby.packets.count))
@@ -281,15 +308,9 @@ struct SettingsView: View {
     private var networkSettings:some View {
         Form {
             // One choice for how the wallet connects. Same setting as Parano1d mode at the top of Settings.
-            Section {
-                Picker("Connection", selection: paranoidChoice) {
-                    Text("Fast").tag(false)
-                    Text("Parano1d").tag(true)
-                }.pickerStyle(.segmented).accessibilityLabel("Wallet connection")
-            } header: { Text("Connection") } footer: {
-                Text(paranoidMode
-                    ? "Parano1d: blockchain peers only. Most private, slower."
-                    : "Fast (recommended): Parano1d World nodes supply the data and this phone checks it. Uses peers if the nodes don't answer.")
+            SettingsSection("Privacy") {
+                NavigationLink { PrivacyLevelView() } label: { SettingsLabel(title:"Privacy level",subtitle:levelSubtitle,icon:PrivacyLevel.current.icon,tint:SettingsTint.color("network")) }
+                NavigationLink { VPNGuideView() } label: { SettingsLabel(title:"Use a VPN",subtitle:"Hides your IP address",icon:"network.badge.shield.half.filled",tint:SettingsTint.color("network")) }
             }.themedRow()
             SettingsSection("Internet") {
                 Toggle(isOn:$wallet.offlineMode){SettingsLabel(title:"Offline mode",icon:"airplane",tint:Theme.mint)}

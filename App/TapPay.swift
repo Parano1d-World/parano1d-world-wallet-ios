@@ -1,0 +1,358 @@
+import SwiftUI
+import CoreBluetooth
+import CryptoKit
+
+/// Tap to pay over Bluetooth (owner, 5 Dec: "just through Bluetooth… no applying or dues"; 6 Dec: "build out tap").
+/// Same protocol as the Android app, so an iPhone and an Android phone can pay each other:
+/// - service …E120, active only while the "Get paid by tap" screen is open;
+/// - …E121 (read): the request, JSON ≤ 512 bytes, valid 10 minutes;
+/// - …E122 (write): the signed payment in nearby frames (4-byte length + JSON).
+/// The receiver checks the payment pays its own address at least the amount before it says "Received". Nothing here
+/// can move money by itself: the payer approves the normal review with Face ID or the PIN, and a payment counts only
+/// once it is in a block.
+enum TapPay {
+    static let serviceID = CBUUID(string: "65D68A2D-F65A-4A18-AC79-D9DC654AE120")
+    static let requestCharID = CBUUID(string: "65D68A2D-F65A-4A18-AC79-D9DC654AE121")
+    static let paymentCharID = CBUUID(string: "65D68A2D-F65A-4A18-AC79-D9DC654AE122")
+    static let lifetimeMS: UInt64 = 600_000
+    /// Closest-phone rule (same as Android): seen twice at −55 dBm or stronger, and 8 dB stronger than any other.
+    static let nearRSSI = -55, margin = 8
+
+    struct Request: Codable, Equatable {
+        let v: Int
+        let type: String
+        let request_id: String
+        let address: String
+        let amount: String
+        let name: String
+        let created_ms: UInt64
+    }
+
+    static func newRequest(address: String, amount: String, name: String, now: Date = Date()) -> (request: Request, bytes: Data)? {
+        guard AddressValidator.valid(address), let raw = Amounts.parse(amount), (UInt64(raw) ?? 0) > 0, let shown = Amounts.format(raw) else { return nil }
+        let id = Data((0..<16).map { _ in UInt8.random(in: 0...255) }).map { String(format: "%02x", $0) }.joined()
+        let clean = String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(40))
+        let request = Request(v: 1, type: "tap_request", request_id: id, address: address, amount: shown, name: clean,
+                              created_ms: UInt64(now.timeIntervalSince1970 * 1000))
+        let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys]
+        guard let bytes = try? encoder.encode(request), bytes.count <= 512 else { return nil }
+        return (request, bytes)
+    }
+
+    /// The 4-digit code both screens show: the first 4 bytes of SHA-256 of the request bytes (big-endian), mod 10000.
+    static func code(_ bytes: Data) -> String {
+        let digest = Array(SHA256.hash(data: bytes))
+        let value = digest.prefix(4).reduce(UInt32(0)) { ($0 << 8) | UInt32($1) }
+        return String(format: "%04d", value % 10000)
+    }
+
+    static func parse(_ bytes: Data, now: Date = Date()) throws -> Request {
+        guard bytes.count <= 512, let request = try? JSONDecoder().decode(Request.self, from: bytes) else { throw AppFailure("That phone's payment request couldn't be read.") }
+        let nowMS = UInt64(now.timeIntervalSince1970 * 1000)
+        guard request.v == 1, request.type == "tap_request", request.request_id.count == 32, request.request_id.allSatisfy(\.isHexDigit),
+              AddressValidator.valid(request.address), let raw = Amounts.parse(request.amount), (UInt64(raw) ?? 0) > 0,
+              request.name.count <= 40 else { throw AppFailure("That phone's payment request isn't valid.") }
+        guard request.created_ms <= nowMS + 60_000, nowMS < request.created_ms + lifetimeMS else {
+            throw AppFailure("That payment request has expired. Ask them to start a new one.")
+        }
+        return request
+    }
+
+    static func paymentMessage(requestID: String, intentHex: String) -> Data? {
+        let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys]
+        struct Payment: Codable { let v: Int; let type: String; let request_id: String; let intent_hex: String }
+        return try? encoder.encode(Payment(v: 1, type: "tap_payment", request_id: requestID, intent_hex: intentHex))
+    }
+
+    /// The phone held against this one, or nil ("move closer").
+    static func closest(_ readings: [UUID: [Int]]) -> UUID? {
+        let near = readings.filter { $0.value.count >= 2 && $0.value.suffix(2).allSatisfy { $0 >= nearRSSI && $0 < 0 } }
+        guard let best = near.max(by: { ($0.value.last ?? -127) < ($1.value.last ?? -127) }) else { return nil }
+        let bestRSSI = best.value.last ?? -127
+        for (id, values) in readings where id != best.key {
+            if let other = values.last, bestRSSI - other < margin { return nil }
+        }
+        return best.key
+    }
+
+    /// Why a received payment doesn't pay this request, or nil when it does.
+    static func problem(_ inspected: [String: Any], request: Request) -> String? {
+        guard inspected["authorized"] as? Bool == true else { return "The payment isn't signed." }
+        guard let wanted = Amounts.parse(request.amount).flatMap({ UInt64($0) }) else { return "The request amount is invalid." }
+        let outputs = inspected["outputs"] as? [[String: Any]] ?? []
+        var paid: UInt64 = 0
+        for output in outputs where output["address"] as? String == request.address {
+            guard let amount = (output["amount_micronoid"] as? String).flatMap({ UInt64($0) }) else { continue }
+            let (sum, over) = paid.addingReportingOverflow(amount); if over { return "The payment amount is invalid." }
+            paid = sum
+        }
+        if paid == 0 { return "This payment doesn't pay this wallet." }
+        if paid < wanted { return "This payment is less than the amount asked." }
+        return nil
+    }
+
+    /// Received payments waiting to reach the network (kept under complete file protection).
+    struct Incoming: Codable, Identifiable { let txid: String; let intent: String; let amount: String; let date: Date; var id: String { txid } }
+    static let incomingKey = "tap.incoming.v1"
+    static func incoming(_ store: KeyValueStore = ProtectedStore.shared) -> [Incoming] {
+        guard let data = store.data(forKey: incomingKey) else { return [] }
+        return (try? JSONDecoder().decode([Incoming].self, from: data)) ?? []
+    }
+    static func saveIncoming(_ list: [Incoming], store: KeyValueStore = ProtectedStore.shared) {
+        if list.isEmpty { store.removeObject(forKey: incomingKey); return }
+        if let data = try? JSONEncoder().encode(Array(list.prefix(50))) { store.set(data, forKey: incomingKey) }
+    }
+    /// Sends any received tap payment to the network once this phone is online. Same bytes; it can't pay twice.
+    @MainActor static func sendWaiting(node: DeviceNode, offline: Bool) async {
+        guard !offline else { return }
+        var list = incoming(); guard !list.isEmpty else { return }
+        for item in list {
+            if let sent = try? await node.paymentOperation(["op": "broadcast_send", "intent_hex": item.intent, "txid": item.txid]),
+               sent["txid"] as? String == item.txid { list.removeAll { $0.txid == item.txid } }
+            else if Date().timeIntervalSince(item.date) > 3 * 3600 { list.removeAll { $0.txid == item.txid } }
+        }
+        saveIncoming(list)
+    }
+}
+
+// MARK: - Receiver: "Get paid by tap"
+
+final class TapReceiver: NSObject, ObservableObject, CBPeripheralManagerDelegate {
+    @Published private(set) var state = "Starting Bluetooth…"
+    @Published private(set) var code = ""
+    @Published private(set) var received: TapPay.Incoming?
+    @Published private(set) var failure: String?
+    private var manager: CBPeripheralManager?
+    private var requestBytes = Data()
+    private var request: TapPay.Request?
+    private var decoders: [UUID: NearbyFrameDecoder] = [:]
+    private var checking = false
+    func start(_ request: TapPay.Request, bytes: Data) {
+        stop(); self.request = request; requestBytes = bytes; code = TapPay.code(bytes); received = nil; failure = nil
+        manager = CBPeripheralManager(delegate: self, queue: .main, options: [CBPeripheralManagerOptionShowPowerAlertKey: true])
+    }
+    func stop() {
+        manager?.stopAdvertising(); manager?.removeAllServices(); manager = nil; decoders = [:]; checking = false
+    }
+    func peripheralManagerDidUpdateState(_ manager: CBPeripheralManager) {
+        guard manager.state == .poweredOn else { state = manager.state == .poweredOff ? "Turn on Bluetooth to get paid by tap." : "Bluetooth isn't available."; return }
+        let read = CBMutableCharacteristic(type: TapPay.requestCharID, properties: [.read], value: requestBytes, permissions: [.readable])
+        let write = CBMutableCharacteristic(type: TapPay.paymentCharID, properties: [.write], value: nil, permissions: [.writeable])
+        let service = CBMutableService(type: TapPay.serviceID, primary: true); service.characteristics = [read, write]
+        manager.removeAllServices(); manager.add(service)
+    }
+    func peripheralManager(_ manager: CBPeripheralManager, didAdd service: CBService, error: Error?) {
+        guard error == nil else { state = "Bluetooth couldn't start. Try again."; return }
+        manager.startAdvertising([CBAdvertisementDataServiceUUIDsKey: [TapPay.serviceID]])
+        state = "Hold the other phone next to this one."
+    }
+    func peripheralManager(_ manager: CBPeripheralManager, didReceiveRead request: CBATTRequest) {
+        guard request.characteristic.uuid == TapPay.requestCharID, request.offset <= requestBytes.count else { manager.respond(to: request, withResult: .invalidOffset); return }
+        request.value = requestBytes.subdata(in: request.offset..<requestBytes.count); manager.respond(to: request, withResult: .success)
+    }
+    func peripheralManager(_ manager: CBPeripheralManager, didReceiveWrite requests: [CBATTRequest]) {
+        guard let first = requests.first, requests.count == 1, first.offset == 0, first.characteristic.uuid == TapPay.paymentCharID,
+              let data = first.value, let request else { if let first = requests.first { manager.respond(to: first, withResult: .unlikelyError) }; return }
+        guard received == nil, !checking else { manager.respond(to: first, withResult: received == nil ? .insufficientResources : .success); return }
+        let id = first.central.identifier
+        do {
+            var decoder = decoders[id] ?? NearbyFrameDecoder(); let frames = try decoder.feed(data); decoders[id] = decoder
+            guard let frame = frames.first else { manager.respond(to: first, withResult: .success); return }
+            checking = true; state = "Checking the payment…"
+            Task { @MainActor in
+                let outcome = await Self.check(frame, request: request)
+                self.checking = false; self.decoders[id] = nil
+                switch outcome {
+                case .success(let incoming):
+                    var list = TapPay.incoming().filter { $0.txid != incoming.txid }; list.insert(incoming, at: 0); TapPay.saveIncoming(list)
+                    self.received = incoming; self.state = "Received · not confirmed yet"
+                    manager.respond(to: first, withResult: .success)
+                    UINotificationFeedbackGenerator().notificationOccurred(.success)
+                case .failure(let error):
+                    self.failure = error.localizedDescription; self.state = "Payment refused"
+                    manager.respond(to: first, withResult: .unlikelyError)
+                    UINotificationFeedbackGenerator().notificationOccurred(.error)
+                }
+            }
+        } catch { decoders[id] = nil; manager.respond(to: first, withResult: .invalidAttributeValueLength) }
+    }
+    private static func check(_ frame: Data, request: TapPay.Request) async -> Result<TapPay.Incoming, AppFailure> {
+        guard let object = try? JSONSerialization.jsonObject(with: frame) as? [String: Any], object["v"] as? Int == 1,
+              object["type"] as? String == "tap_payment", object["request_id"] as? String == request.request_id,
+              let intent = object["intent_hex"] as? String, !intent.isEmpty, intent.count <= 1_600_000, intent.allSatisfy(\.isHexDigit) else {
+            return .failure(AppFailure("That payment isn't for this request."))
+        }
+        guard let inspected = try? await NativeCore.shared.call(["op": "payment_inspect", "intent_hex": intent]),
+              let txid = inspected["txid"] as? String, txid.count == 64 else { return .failure(AppFailure("That payment couldn't be checked.")) }
+        if let problem = TapPay.problem(inspected, request: request) { return .failure(AppFailure(problem)) }
+        return .success(TapPay.Incoming(txid: txid, intent: intent, amount: request.amount, date: Date()))
+    }
+}
+
+struct TapReceiveView: View {
+    @EnvironmentObject private var wallet: WalletState
+    @EnvironmentObject private var node: DeviceNode
+    @StateObject private var receiver = TapReceiver()
+    @State private var amount = ""
+    @State private var name = ""
+    @State private var active: TapPay.Request?
+    @State private var error: String?
+    var body: some View {
+        List {
+            if let active {
+                Section {
+                    VStack(spacing: 10) {
+                        Text(active.amount + " NOID").font(.system(size: 40, weight: .semibold, design: .rounded)).minimumScaleFactor(0.5).lineLimit(1)
+                        Text("Code").font(Theme.caption).foregroundStyle(Theme.secondary)
+                        Text(receiver.code).font(.system(size: 44, weight: .bold, design: .monospaced)).foregroundStyle(Theme.mint)
+                        Text(L10n.t(receiver.state)).font(Theme.subheadline).multilineTextAlignment(.center)
+                        if let failure = receiver.failure { Text(L10n.t(failure)).font(Theme.caption).foregroundStyle(.orange).multilineTextAlignment(.center) }
+                        if receiver.received != nil {
+                            Text("Not in your balance until the network confirms it. This phone sends it to the network when it's online.")
+                                .font(Theme.caption).foregroundStyle(Theme.secondary).multilineTextAlignment(.center)
+                        }
+                    }.frame(maxWidth: .infinity).padding(.vertical, 8)
+                } footer: { Text("Ask the other person to check that this code matches their screen before they approve.") }.themedRow()
+                Section { Button(receiver.received == nil ? "Cancel" : "Done") { receiver.stop(); self.active = nil } }.themedRow()
+            } else {
+                Section {
+                    TextField("Amount in NOID", text: $amount).keyboardType(.decimalPad)
+                    TextField("Your name (optional)", text: $name).textInputAutocapitalization(.words)
+                    Button { start() } label: { Label("Get paid by tap", systemImage: "wave.3.right").frame(maxWidth: .infinity) }
+                        .buttonStyle(MintButtonStyle()).disabled(Amounts.parse(amount).flatMap { UInt64($0) }.map { $0 == 0 } ?? true || wallet.address.isEmpty)
+                } footer: { Text("Works without internet. The other phone pays over Bluetooth; the payment counts once it's in a block.") }.themedRow()
+                if let error { Section { Text(L10n.t(error)).foregroundStyle(.orange) }.themedRow() }
+            }
+        }.scrollContentBackground(.hidden).background(AmbientBackground()).navigationTitle("Get paid by tap")
+            .onDisappear { receiver.stop() }
+            .onChange(of: receiver.received?.txid) { _, id in if id != nil { Task { await TapPay.sendWaiting(node: node, offline: wallet.offlineMode) } } }
+    }
+    private func start() {
+        guard let made = TapPay.newRequest(address: wallet.address, amount: amount, name: name) else { error = "Enter an amount above zero."; return }
+        error = nil; active = made.request; receiver.start(made.request, bytes: made.bytes)
+    }
+}
+
+// MARK: - Payer: "Tap to pay"
+
+final class TapScanner: NSObject, ObservableObject, CBCentralManagerDelegate, CBPeripheralDelegate {
+    @Published private(set) var state = "Starting Bluetooth…"
+    @Published private(set) var request: TapPay.Request?
+    @Published private(set) var code = ""
+    @Published private(set) var delivered = false
+    @Published private(set) var failure: String?
+    private var manager: CBCentralManager?
+    private var readings: [UUID: [Int]] = [:]
+    private var devices: [UUID: CBPeripheral] = [:]
+    private var target: CBPeripheral?
+    private var paymentChar: CBCharacteristic?
+    private var outgoing: Data?
+    private var offset = 0
+    func start() { stop(); manager = CBCentralManager(delegate: self, queue: .main, options: [CBCentralManagerOptionShowPowerAlertKey: true]) }
+    func stop() { manager?.stopScan(); if let target { manager?.cancelPeripheralConnection(target) }; manager = nil; target = nil; readings = [:]; devices = [:] }
+    func centralManagerDidUpdateState(_ manager: CBCentralManager) {
+        guard manager.state == .poweredOn else { state = manager.state == .poweredOff ? "Turn on Bluetooth to tap to pay." : "Bluetooth isn't available."; return }
+        state = "Hold your phone next to theirs."
+        manager.scanForPeripherals(withServices: [TapPay.serviceID], options: [CBCentralManagerScanOptionAllowDuplicatesKey: true])
+    }
+    func centralManager(_ manager: CBCentralManager, didDiscover device: CBPeripheral, advertisementData: [String: Any], rssi: NSNumber) {
+        guard target == nil else { return }
+        let value = rssi.intValue; guard value < 0 else { return }
+        readings[device.identifier, default: []].append(value); readings[device.identifier] = Array(readings[device.identifier]!.suffix(4))
+        devices[device.identifier] = device
+        if let chosen = TapPay.closest(readings), let found = devices[chosen] {
+            manager.stopScan(); target = found; found.delegate = self; state = "Connecting…"; manager.connect(found)
+        } else if readings.values.contains(where: { ($0.last ?? -127) >= -70 }) { state = "Move closer to their phone." }
+    }
+    func centralManager(_ manager: CBCentralManager, didConnect device: CBPeripheral) { device.discoverServices([TapPay.serviceID]) }
+    func centralManager(_ manager: CBCentralManager, didFailToConnect device: CBPeripheral, error: Error?) { lost() }
+    func centralManager(_ manager: CBCentralManager, didDisconnectPeripheral device: CBPeripheral, error: Error?) { if !delivered { lost() } }
+    private func lost() {
+        target = nil; paymentChar = nil; readings = [:]
+        state = request == nil ? "Hold your phone next to theirs." : "Connection lost. Hold the phones together again."
+        manager?.scanForPeripherals(withServices: [TapPay.serviceID], options: [CBCentralManagerScanOptionAllowDuplicatesKey: true])
+    }
+    func peripheral(_ device: CBPeripheral, didDiscoverServices error: Error?) {
+        guard let service = device.services?.first(where: { $0.uuid == TapPay.serviceID }) else { manager?.cancelPeripheralConnection(device); return }
+        device.discoverCharacteristics([TapPay.requestCharID, TapPay.paymentCharID], for: service)
+    }
+    func peripheral(_ device: CBPeripheral, didDiscoverCharacteristicsFor service: CBService, error: Error?) {
+        guard let read = service.characteristics?.first(where: { $0.uuid == TapPay.requestCharID }),
+              let write = service.characteristics?.first(where: { $0.uuid == TapPay.paymentCharID }) else { manager?.cancelPeripheralConnection(device); return }
+        paymentChar = write; device.readValue(for: read)
+    }
+    func peripheral(_ device: CBPeripheral, didUpdateValueFor characteristic: CBCharacteristic, error: Error?) {
+        guard characteristic.uuid == TapPay.requestCharID, let bytes = characteristic.value else { return }
+        do {
+            let parsed = try TapPay.parse(bytes)
+            // After a dropped link, only the same request may continue.
+            if let request, request.request_id != parsed.request_id { manager?.cancelPeripheralConnection(device); return }
+            request = parsed; code = TapPay.code(bytes); state = "Check the code matches their screen, then review."
+            if outgoing != nil { offset = 0; sendNext() }
+        } catch { failure = error.localizedDescription; manager?.cancelPeripheralConnection(device) }
+    }
+    /// Called once the payment is signed (normal review, Face ID or PIN).
+    func deliver(intentHex: String) {
+        guard let request, let message = TapPay.paymentMessage(requestID: request.request_id, intentHex: intentHex),
+              let framed = try? NearbyFrameDecoder.encode(message) else { failure = "The payment couldn't be prepared for Bluetooth."; return }
+        outgoing = framed; offset = 0; delivered = false; failure = nil; state = "Sending over Bluetooth…"
+        if target != nil, paymentChar != nil { sendNext() } else { lost() }
+    }
+    private func sendNext() {
+        guard let target, let paymentChar, let outgoing, offset < outgoing.count else { return }
+        let size = min(512, target.maximumWriteValueLength(for: .withResponse))
+        let piece = outgoing.subdata(in: offset..<min(outgoing.count, offset + size))
+        target.writeValue(piece, for: paymentChar, type: .withResponse)
+    }
+    func peripheral(_ device: CBPeripheral, didWriteValueFor characteristic: CBCharacteristic, error: Error?) {
+        guard characteristic.uuid == TapPay.paymentCharID, let outgoing else { return }
+        if let error = error as? CBATTError {
+            if error.code == .insufficientResources { DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in self?.sendNext() }; return }
+            failure = error.code == .unlikelyError ? "Their phone refused the payment. Check the amount and try again." : "Bluetooth stopped. Hold the phones together again."
+            if error.code != .unlikelyError { lost() }
+            return
+        }
+        guard error == nil else { lost(); return }
+        let size = min(512, device.maximumWriteValueLength(for: .withResponse))
+        offset += min(size, outgoing.count - offset)
+        if offset >= outgoing.count {
+            delivered = true; self.outgoing = nil; state = "Handed to their phone · not confirmed until it reaches the network"
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
+            manager?.cancelPeripheralConnection(device)
+        } else { sendNext() }
+    }
+}
+
+struct TapPayView: View {
+    @StateObject private var scanner = TapScanner()
+    @State private var reviewing = false
+    var body: some View {
+        List {
+            Section {
+                VStack(spacing: 10) {
+                    Image(systemName: "wave.3.right.circle").font(.system(size: 48)).foregroundStyle(Theme.mint)
+                    Text(L10n.t(scanner.state)).font(Theme.headline).multilineTextAlignment(.center)
+                    if let failure = scanner.failure { Text(L10n.t(failure)).font(Theme.caption).foregroundStyle(.orange).multilineTextAlignment(.center) }
+                }.frame(maxWidth: .infinity).padding(.vertical, 8)
+            }.themedRow()
+            if let request = scanner.request, !scanner.delivered {
+                Section {
+                    if !request.name.isEmpty { LabeledContent("To", value: request.name) }
+                    LabeledContent("Amount", value: request.amount + " NOID")
+                    LabeledContent("Code") { Text(scanner.code).font(.system(.title2, design: .monospaced).weight(.bold)).foregroundStyle(Theme.mint) }
+                    Text(request.address).font(.caption.monospaced()).textSelection(.enabled)
+                    Button { reviewing = true } label: { Label("Review payment", systemImage: "arrow.right").frame(maxWidth: .infinity) }.buttonStyle(MintButtonStyle())
+                } header: { Text("Payment request") } footer: { Text("Check the code matches their screen. You'll see the fee and approve with Face ID or your PIN.") }.themedRow()
+            }
+        }.scrollContentBackground(.hidden).background(AmbientBackground()).navigationTitle("Tap to pay")
+            .onAppear { scanner.start() }.onDisappear { scanner.stop() }
+            .sheet(isPresented: $reviewing) {
+                if let request = scanner.request {
+                    NavigationStack {
+                        SendView(initialRecipient: request.address, initialAmount: request.amount, returnsHome: false,
+                                 onAuthorized: { _, intent in reviewing = false; scanner.deliver(intentHex: intent) }).sheetDone()
+                    }
+                }
+            }
+    }
+}

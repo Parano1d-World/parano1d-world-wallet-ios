@@ -1,4 +1,4 @@
-# Security review: Parano1d World Wallet 1.0.0 (build 66)
+# Security review: Parano1d World Wallet 1.0.0 (build 68)
 
 **Date:** 6 December 2026 · **Scope:** the source in this repository (App Store edition) and the Parano1d World alert service it can optionally use.
 
@@ -8,7 +8,7 @@
 
 | Area | How it was checked | Result |
 | --- | --- | --- |
-| App behaviour | The full XCTest suite (`Scripts/test-public.sh`) | 250 tests, 0 failures |
+| App behaviour | The full XCTest suite (`Scripts/test-public.sh`) | 255 tests, 0 failures |
 | Wallet core and on-device node | `cargo test --locked` for `Node/` and `Native/` | Node: 52 tests, 0 failures. The wallet core's tests run as part of every build |
 | Verifier additions | Verifier tests for the sealed verification record and the asset State guard | passed |
 | Live chain | A fresh sync from an empty folder, a second sync on saved data, and a peer-only balance check, all against mainnet | passed (see "What went wrong during this review") |
@@ -43,7 +43,7 @@ Without instant wallet alerts, nothing about your wallets is sent to the alert s
 
 ## What went wrong during this review, and what was done
 
-Problems found while preparing builds 36 to 66. Each was fixed before the build that carries it was released.
+Problems found while preparing builds 36 to 68. Each was fixed before the build that carries it was released.
 
 | Finding | Fix |
 | --- | --- |
@@ -90,6 +90,14 @@ Problems found while preparing builds 36 to 66. Each was fixed before the build 
 | Moving QR codes could be slow to read at arm's length or in bright light | Codes are drawn with larger modules, the screen goes to full brightness and stays awake while a code shows, and a Slower option halves the frame rate. The frame contents (format 1) are unchanged |
 | The scanner showed only a line of text while reading | A viewfinder, a ring that fills as parts arrive, and a tap when the message is complete or damaged |
 | The cold phone showed the recipient as one long line | The first 7 and last 5 characters stand out for comparison, with the amount large and the total leaving the wallet shown |
+| Records of payments made on this phone (the duplicate-send check and the cold signer's list) were kept in app settings, which iOS keeps readable after the first unlock since the phone started | They are kept in one file under Apple's strongest file protection, readable only while the phone is unlocked and never backed up |
+| A background chain check could move the verified chain forward without refreshing the open wallet's saved coins, so a payment period later the phone refused to sign offline with a technical message | The background check refreshes the open wallet too (its public address only), and the message now says plainly to go online for a moment |
+| A payment written offline and carried to its recipient over Bluetooth or the relay waited for the recipient to tap Forward before it reached the network | When the recipient's phone opens it online and the network doesn't have it yet, it submits the exact signed bytes at once; the sender's phone still resends them when it is back online |
+| A Bluetooth link could stay counted as connected after the other phone stopped answering, so one phone showed Connected while the other had no link (tester report) | Each link is checked after 10 seconds of silence and dropped if the other phone doesn't answer within 5 seconds, then reconnects. Packets that arrived while the wallet was locked are shown on unlock |
+| Tap to pay (new): a payment handed over Bluetooth could be accepted without checking it | The receiving phone checks the signed payment pays its own address at least the amount asked before showing Received; it never adds it to the balance until it is in a block. Both screens show the same 4-digit code, and the paying phone picks only the phone held against it |
+| The wallet record was protected by the device Keychain (Face ID, passcode or app PIN) only; anyone able to read that Keychain item could use the key | Optional key passphrase: the record is sealed again with ChaCha20-Poly1305 under an Argon2id key (64 MiB, 3 passes) from a passphrase that is never stored. Required on a cold signer, typed at unlock and again before every signature. The derived key is wiped when the wallet locks. Every write is sealed; the sealed copy is read back and checked before it is kept |
+| New installs asked our nodes for wallet data by default, so those nodes saw the addresses looked up | Privacy levels: Private is the default for new installs (blockchain peers only for wallet data, no address or asset lookups, no external pictures). Fast is opt-in with a disclosure. Parano1d is the strictest and locked. Existing installs keep their mode |
+| An offline phone whose saved data was from an earlier payment period could not sign until it went online itself | Mesh chain refresh (new): a nearby online phone, only if its owner turned helping on, carries a newer chain point and coin proofs. The offline phone appends the headers to its own finalized chain, verifies everything with the same verifier as a mainnet peer download, checks each coin proof against that chain, and installs only by atomic rename; anything wrong is discarded and the old data stays. Off in Parano1d mode |
 
 ## Known limits
 

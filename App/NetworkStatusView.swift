@@ -24,7 +24,7 @@ struct NetworkStatusView: View {
                     if let height = node.verifiedHeight { LabeledContent("Verified block", value: String(height)).font(Theme.subheadline) }
                     if let height = node.nativeStateHeight { LabeledContent("Token and NFT data block", value: String(height)).font(Theme.subheadline) }
                     if let height = data.holdingsHeight { LabeledContent("Holdings checked at block", value: String(height)).font(Theme.subheadline) }
-                    LabeledContent("Wallet route", value: NodeEndpoints.paranoid ? "Peers only" : "Endpoint, then peers").font(Theme.subheadline)
+                    LabeledContent("Wallet route", value: PrivacyLevel.peerWallet ? "Peers only" : "Endpoint, then peers").font(Theme.subheadline)
                     if let issue = node.nativeStateIssue { Text(L10n.t(issue)).font(Theme.caption).foregroundStyle(.orange) }
                     if let error = node.error { Text(L10n.t(error)).font(Theme.caption).foregroundStyle(.orange) }
                     NavigationLink("Node controls") { DeviceNodeView() }.font(Theme.subheadline)

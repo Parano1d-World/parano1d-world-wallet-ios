@@ -159,7 +159,7 @@ struct ChatLanguagesRunner: View {
                     }
                 }
             } footer: {
-                Text("Messages in these languages are translated on this iPhone. Downloaded languages are shared with Apple's Translate app and can be removed in iOS Settings → Apps → Translate.")
+                Text(Device.say("Messages in these languages are translated on this iPhone. Downloaded languages are shared with Apple's Translate app and can be removed in iOS Settings → Apps → Translate."))
             }.themedRow()
         }
         .modifier(WalletSettingsSurface()).navigationTitle("Chat languages")

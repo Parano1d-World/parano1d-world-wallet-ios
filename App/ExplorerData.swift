@@ -68,8 +68,8 @@ actor ExplorerClient {
     /// Parano1d mode). Before, a slow own node meant waiting up to 12 s before NOID Scan was even asked.
     private func addressOnce(_ address: String) async throws -> [String: Any] {
         guard AddressValidator.valid(address) else { throw AppFailure("Invalid explorer address.") }
-        if NodeEndpoints.paranoid {
-            throw AppFailure("Explorer history is off in Parano1d mode. Saved history and payments from this phone are shown.")
+        if !PrivacyLevel.serverLookups {
+            throw AppFailure(NodeEndpoints.paranoid ? "Explorer history is off in Parano1d mode. Saved history and payments from this phone are shown." : "Explorer history is off: it would show a server this address. Turn on Address and asset lookups in Privacy level. Saved history and payments from this phone are shown.")
         }
         let found: [String: Any]? = await withTaskGroup(of: Answer?.self) { group in
             group.addTask { (try? await self.ownAddress(address)).map(Answer.init(value:)) }

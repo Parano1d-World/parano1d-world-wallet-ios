@@ -28,6 +28,7 @@ import WebKit
         PixelFont.register()
         ThemeChrome.apply()
         WalletActivityNotifications.migrateToggles()
+        PrivacyLevel.migrate()
         // Build 162 switched public chat off whenever Paranoid mode (now "Peers") was on.
         // The wallet route no longer changes chat, so undo that once for those users.
         let defaults=UserDefaults.standard
@@ -279,6 +280,10 @@ struct RootView: View {
                 if nearby.enabled { nearby.stop() }
                 return
             }
+            nearbyTick(date)
+            if !wallet.address.isEmpty, UserDefaults.standard.string(forKey: BackgroundNodeSync.ownerKey) != wallet.address {
+                UserDefaults.standard.set(wallet.address, forKey: BackgroundNodeSync.ownerKey)
+            }
             ChatUnread.shared.tick(wallet: wallet, active: scenePhase == .active)
             NearbyBridge.tick(transport: nearby, offline: wallet.offlineMode, active: scenePhase == .active)
             if !wallet.address.isEmpty {WalletRelayLifecycle.enrollWallet()}
@@ -305,6 +310,20 @@ struct RootView: View {
         let addresses: String = wallet.accounts.map(\.address).joined(separator: ",")
         let flags: [String] = [wallet.canRefreshMessages ? "1" : "0", paranoidForAlerts ? "1" : "0", wallet.offlineMode ? "1" : "0"]
         return addresses + "|" + flags.joined(separator: "|")
+    }
+    /// Every 30 s: tap-to-pay payments waiting to go out, and the mesh refresh helper (kept out of the clock closure so it
+    /// type-checks quickly).
+    private func nearbyTick(_ date: Date) {
+        guard Int(date.timeIntervalSince1970) % 30 == 0 else { return }
+        let offline: Bool = wallet.offlineMode
+        let locked: Bool = wallet.locked
+        // Tap to pay: a payment received over Bluetooth goes to the network as soon as this phone is online.
+        if !offline && !locked { Task { await TapPay.sendWaiting(node: node, offline: offline) } }
+        // Mesh refresh: help nearby offline phones only while the owner allows it and this phone is online.
+        let allowedByOwner: Bool = UserDefaults.standard.bool(forKey: MeshRefresh.helpKey)
+        let notColdSigner: Bool = UserDefaults.standard.string(forKey: ColdWallet.roleKey) != "signer"
+        let canHelp: Bool = allowedByOwner && !offline && !locked && !NodeEndpoints.paranoid && node.enabled && notColdSigner
+        MeshHelper.shared.update(allowed: canHelp)
     }
     private func syncWalletAlerts() async {
         await InstantAlerts.syncWallets(addresses: wallet.accounts.map(\.address), context: try? wallet.messagingRefreshContext())
@@ -395,6 +414,11 @@ struct RootView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for:WatchBridge.handoffOpened)) {_ in openWatchHandoff()}
         .onReceive(NotificationCenter.default.publisher(for:NearbyTransport.packetArrived)) {_ in Task {await importNearbyMessages()}}
+        // Owner's test on 58 (5 Dec): a packet that arrived while the wallet was locked was never shown. Import again on
+        // unlock, on coming to the front, and every 30 s while Nearby is on (importing the same packet twice is harmless).
+        .onChange(of:wallet.locked) {_,locked in if !locked && nearby.enabled {Task {await importNearbyMessages()}}}
+        .onChange(of:scenePhase) {_,phase in if phase == .active && !wallet.locked && nearby.enabled {Task {await importNearbyMessages()}}}
+        .onReceive(Timer.publish(every:30,on:.main,in:.common).autoconnect()) {_ in if !wallet.locked && nearby.enabled && !nearby.packets.isEmpty {Task {await importNearbyMessages()}}}
         .onChange(of:wallet.locked) {_,locked in if !locked {openWatchHandoff(); if let link=pendingPayLink {pendingPayLink=nil;watchHandoff=link}}}
     }
     /// A tapped mining alert opens Mining: its tab when it's in the tab bar, otherwise a sheet (after unlock).

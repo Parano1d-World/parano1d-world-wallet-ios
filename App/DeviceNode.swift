@@ -55,7 +55,7 @@ enum DeviceNodeBridge {
         var request=request
         request["rpc_endpoints_extra"]=NodeEndpoints.extra
         if request["op"] as? String == "broadcast_send" {request["direct_peers"]=NodeEndpoints.directPeers}
-        if NodeEndpoints.paranoid,let op=request["op"] as? String,NodeEndpoints.paranoidOperations.contains(op) {request["paranoid_mode"]=true}
+        if PrivacyLevel.peerWallet,let op=request["op"] as? String,NodeEndpoints.paranoidOperations.contains(op) {request["paranoid_mode"]=true}
         let bytes=try JSONSerialization.data(withJSONObject:request)
         let pointer=bytes.withUnsafeBytes { raw in paranoid_node_call(raw.bindMemory(to:UInt8.self).baseAddress,bytes.count) }
         guard let pointer else { throw AppFailure("No node response.") };defer{paranoid_node_free(pointer)}
@@ -377,7 +377,7 @@ enum NodeWork {
         try FileManager.default.createDirectory(at:directory,withIntermediateDirectories:true,attributes:[.protectionKey:FileProtectionType.completeUntilFirstUserAuthentication])
         var request=input;request["artifacts"]=artifacts.path;request["data_dir"]=directory.path
         switch op {
-        case "verify_parent": paymentStage=NodeEndpoints.paranoid ? "Checking the latest block with mainnet peers…" : "Checking the latest block…"
+        case "verify_parent": paymentStage=PrivacyLevel.peerWallet ? "Checking the latest block with mainnet peers…" : "Checking the latest block…"
         case "native_prepare","payment_plan": paymentStage="Preparing the exact terms…"
         case "broadcast_send","native_submit": paymentStage="Sending…"
         case "transaction_status","settle_payment","payment_outcome": paymentStage="Checking the transaction…"
@@ -414,7 +414,7 @@ enum NodeWork {
     @Published private(set) var sourceCheck:SourceCheck?
     private var sourceCheckRunning=false
     func crossCheckIfDue(owner:String) {
-        guard enabled,DeviceNodeBridge.available,!NodeEndpoints.paranoid,!sourceCheckRunning,AddressValidator.valid(owner),
+        guard enabled,DeviceNodeBridge.available,!PrivacyLevel.peerWallet,!sourceCheckRunning,AddressValidator.valid(owner),
               Date().timeIntervalSince(sourceCheck?.at ?? .distantPast)>600 || sourceCheck?.agree == false else{return}
         if let last=sourceCheck,!last.agree,Date().timeIntervalSince(last.at)<120 {return}
         sourceCheckRunning=true
@@ -440,7 +440,7 @@ enum NodeWork {
     /// only (in Parano1d mode each wallet is read on its own, so peers don't see your wallets together); at most once a
     /// minute per wallet; paused while a payment is being made.
     private func refreshOtherWallets(after main:String) {
-        guard enabled,DeviceNodeBridge.available,!NodeEndpoints.paranoid,!otherWalletsRunning else{return}
+        guard enabled,DeviceNodeBridge.available,!PrivacyLevel.peerWallet,!otherWalletsRunning else{return}
         let due=otherWallets.filter { $0 != main && AddressValidator.valid($0) && Date().timeIntervalSince(otherWalletsCheckedAt[$0] ?? .distantPast)>60 }
         guard !due.isEmpty else{return}
         Task { await lightCheck(due) }
@@ -449,7 +449,7 @@ enum NodeWork {
     /// wallet (the open one too) gets the same light verified balance check, so a deposit can alert without the app
     /// being opened. iOS decides when background refresh runs; it never runs after the app is force-quit.
     func checkWalletsInBackground() async {
-        guard enabled,DeviceNodeBridge.available,!NodeEndpoints.paranoid,!otherWalletsRunning else{return}
+        guard enabled,DeviceNodeBridge.available,!PrivacyLevel.peerWallet,!otherWalletsRunning else{return}
         await lightCheck(otherWallets.filter { AddressValidator.valid($0) })
     }
     private func lightCheck(_ due:[String]) async {
@@ -461,7 +461,7 @@ enum NodeWork {
         do {
             defer{otherWalletsRunning=false}
             for address in due.prefix(8) {
-                guard token==session,WalletState.paymentStepsRunning==0,!userTransactionFirst,!NodeEndpoints.paranoid else{return}
+                guard token==session,WalletState.paymentStepsRunning==0,!userTransactionFirst,!PrivacyLevel.peerWallet else{return}
                 let request:[String:Any]=["op":"wallet_balance_light","artifacts":artifacts.path,"data_dir":base.path,"owner":address]
                 let result=await NodeWork.detached(priority:.utility){try? DeviceNodeBridge.call(request)}.value
                 otherWalletsCheckedAt[address]=Date()
@@ -714,7 +714,7 @@ struct DeviceNodeView:View {
                 LabeledContent("Status",value:L10n.t(status.rawValue))
                 if let height=node.verifiedHeight { LabeledContent("Verified block",value:height.formatted()) }
                 if let time=node.verifiedAt { LabeledContent("Last verified") { Text(time,style:.relative) + Text(" ago") } }
-                if !NodeEndpoints.paranoid {
+                if !PrivacyLevel.peerWallet {
                     LabeledContent("Data from",value:"Parano1d World node · checked here")
                     if let check=node.sourceCheck {
                         LabeledContent("Cross-check") {

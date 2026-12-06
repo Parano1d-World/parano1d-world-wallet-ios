@@ -94,6 +94,22 @@ enum L10n {
     }
 }
 
+/// The device the app is running on, named the way people say it (owner, 6 Dec: "make them all right" for tablets).
+/// `say` translates a sentence written for iPhone, then names this device instead: iPad on an iPad, Mac on a Mac.
+enum Device {
+    static var name: String {
+        #if targetEnvironment(macCatalyst)
+        return "Mac"
+        #else
+        switch UIDevice.current.userInterfaceIdiom { case .pad: return "iPad"; case .mac: return "Mac"; default: return "iPhone" }
+        #endif
+    }
+    static func say(_ text: String) -> String {
+        let translated = L10n.t(text)
+        return name == "iPhone" ? translated : translated.replacingOccurrences(of: "iPhone", with: name)
+    }
+}
+
 /// A row label: icon tile, title and an optional one-line explanation.
 struct SettingsLabel: View {
     let title: String
@@ -104,8 +120,8 @@ struct SettingsLabel: View {
         HStack(spacing: 12) {
             SettingsIcon(systemName: icon, tint: tint)
             VStack(alignment: .leading, spacing: 2) {
-                Text(L10n.t(title)).font(Theme.body).foregroundStyle(Theme.text)
-                if let subtitle { Text(L10n.t(subtitle)).font(Theme.caption).foregroundStyle(Theme.secondary) }
+                Text(Device.say(title)).font(Theme.body).foregroundStyle(Theme.text)
+                if let subtitle { Text(Device.say(subtitle)).font(Theme.caption).foregroundStyle(Theme.secondary) }
             }
         }.padding(.vertical, 3)
     }
@@ -163,7 +179,7 @@ struct SettingsWalletCard: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(name).font(Theme.editorial(22)).foregroundStyle(Theme.text).lineLimit(1)
                 Text(shortAddress).font(.system(.caption, design: .monospaced)).foregroundStyle(Theme.secondary).lineLimit(1)
-                Text(wallet.localWallet == nil ? "Watch-only" : (wallet.locked ? "Locked" : "Unlocked on this iPhone"))
+                Text(wallet.localWallet == nil ? "Watch-only" : (wallet.locked ? "Locked" : Device.say("Unlocked on this iPhone")))
                     .font(Theme.caption2).foregroundStyle(Theme.mint)
             }
             Spacer(minLength: 0)

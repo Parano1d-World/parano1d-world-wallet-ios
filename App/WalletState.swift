@@ -46,7 +46,7 @@ struct AppFailure: LocalizedError {
         }catch{notice=error.localizedDescription}
     }
     private var unlocking=false
-    static let waitingForPhoneUnlock="Unlock your iPhone to continue."
+    static let waitingForPhoneUnlock=Device.say("Unlock your iPhone to continue.")
     private var appCodeLoading=false
     func loadAppCode() async {
         guard !appCodeLoading else{return}
@@ -282,7 +282,8 @@ struct AppFailure: LocalizedError {
         address = clean
         UserDefaults.standard.set(clean, forKey: "watchAddress")
     }
-    func unlock(code:String?=nil,usingBiometrics:Bool=false,usingDevice:Bool=false) async {
+    @Published var keyPassphraseNeeded = KeySeal.enabled
+    func unlock(code:String?=nil,usingBiometrics:Bool=false,usingDevice:Bool=false,passphrase:String?=nil) async {
         guard !unlocking else{return};unlocking=true;defer{unlocking=false}
         do {
             try await AppLockStore.shared.completePendingErasure()
@@ -321,7 +322,14 @@ struct AppFailure: LocalizedError {
             guard start==generation else{return}
             let token = generation
             if NativeCore.available {
-                let summary = try await WalletVault.shared.summary(context: context)
+                if KeySeal.enabled {
+                    guard let passphrase, !passphrase.isEmpty else { keyPassphraseNeeded = true; throw AppFailure("Enter your key passphrase first.") }
+                    try await WalletVault.shared.openKeySeal(passphrase, context: context)
+                    guard start == generation else { KeySeal.forget(); return }
+                }
+                let summary: WalletSummary?
+                do { summary = try await WalletVault.shared.summary(context: context) }
+                catch let failure as AppFailure where failure.localizedDescription == KeySeal.requiredMessage { keyPassphraseNeeded = true; throw failure }
                 if context.isCredentialSet(.applicationPassword) { try await WalletVault.shared.finishPINAccess(context:context) }
                 guard token == generation else { return }
                 localWallet = summary
@@ -342,12 +350,24 @@ struct AppFailure: LocalizedError {
             touch()
         } catch { notice = error.localizedDescription }
     }
+    /// Lock screen › "Forgot key passphrase?": removes this phone's sealed copy so the wallet can be restored from its
+    /// recovery key. Needs fresh device authentication; refuses while a payment is unsettled.
+    func forgotKeyPassphrase() async {
+        do {
+            let context = try await requireAuthentication("Remove this phone's sealed wallet copy", fresh: true, deviceOnly: true)
+            try await WalletVault.shared.eraseForForgottenPassphrase(context: context)
+            keyPassphraseNeeded = false
+            notice = "This phone's copy was removed. Restore the wallet with its recovery key."
+            await unlock(usingDevice: true)
+        } catch { notice = error.localizedDescription }
+    }
     func lock() {
         recoveryKeyVisible = false
         generation &+= 1
         cancelAuthentication()
         authenticatedContext?.setCredential(nil,type:.applicationPassword)
         authenticatedContext?.invalidate(); authenticatedContext = nil; authenticatedAt = .distantPast
+        KeySeal.forget(); keyPassphraseNeeded = KeySeal.enabled
         locked = true; localWallet = nil; accounts = []
     }
 }

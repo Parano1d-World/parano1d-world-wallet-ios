@@ -7,6 +7,8 @@ import BackgroundTasks
 /// this runs, usually while the phone is idle on Wi-Fi or charging. It downloads and checks
 /// public chain data only: no keys are used, nothing is signed or sent.
 @MainActor enum BackgroundNodeSync {
+    /// The open wallet's public address, refreshed by the background chain check (see `run`).
+    static let ownerKey = "background.syncOwner.v1"
     static let identifier = "com.koajent.parano1d.wallet.node-sync"
     private static weak var node: DeviceNode?
     private static var registered = false
@@ -44,7 +46,12 @@ import BackgroundTasks
         guard let node, node.enabled, !UserDefaults.standard.bool(forKey: "offlineMode") else { task.setTaskCompleted(success: true); return }
         let completion = Completion(task)
         let work = Task { @MainActor in
-            node.synchronize(unlocked: true, offline: false, force: true, owner: nil)
+            // Owner's report, 6 Dec (offline send refused: "saved wallet data is from another epoch"): a background
+            // check moved the verified chain forward without refreshing the open wallet's saved coins, so a payment
+            // period later the phone could no longer sign offline. The background check now refreshes that wallet too
+            // (its public address only; no keys).
+            let owner = UserDefaults.standard.string(forKey: Self.ownerKey).flatMap { AddressValidator.valid($0) ? $0 : nil }
+            node.synchronize(unlocked: true, offline: false, force: true, owner: owner)
             // Wait for this pass to finish (the node publishes a new verified boundary and State).
             for _ in 0..<(25 * 60) where node.running {
                 try? await Task.sleep(for: .seconds(1))
@@ -70,6 +77,7 @@ import BackgroundTasks
 }
 #else
 @MainActor enum BackgroundNodeSync {
+    static let ownerKey = "background.syncOwner.v1"
     static func register() {}
     static func attach(_ node: DeviceNode) {}
     static func schedule() {}

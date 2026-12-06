@@ -1,5 +1,6 @@
 //! Minimal on-device node bridge. No secrets and no web-accessible dispatcher.
 mod balance;
+mod mesh_refresh;
 mod payment_plan;
 mod payment_epoch;
 mod payment_expiry;
@@ -34,7 +35,7 @@ fn execute(bytes:&[u8])->Value {
     let result=(||->Result<Value,String>{
         let mut request:Value=serde_json::from_slice(bytes).map_err(|_|"Invalid node request")?;
         match request["op"].as_str() {
-            Some("node_status"|"node_active"|"node_trim_memory"|"native_state_ready"|"sync_once"|"native_holdings"|"native_planning_probe"|"native_prepare"|"native_listings"|"native_collections"|"native_markets"|"receipt_check"|"wallet_balance"|"wallet_balance_light"|"transaction_status"|"transaction_evidence"|"payment_plan"|"payment_prefetch"|"payment_epoch_check"|"broadcast_send"|"native_submit"|"settle_payment"|"verify_parent"|"expire_payment"|"payment_outcome"|"market_history"|"chain_identity"|"source_crosscheck"|"verified_seal_key"|"block_times")=>{},
+            Some("node_status"|"node_active"|"node_trim_memory"|"native_state_ready"|"sync_once"|"native_holdings"|"native_planning_probe"|"native_prepare"|"native_listings"|"native_collections"|"native_markets"|"receipt_check"|"wallet_balance"|"wallet_balance_light"|"transaction_status"|"transaction_evidence"|"payment_plan"|"payment_prefetch"|"payment_epoch_check"|"broadcast_send"|"native_submit"|"settle_payment"|"verify_parent"|"expire_payment"|"payment_outcome"|"market_history"|"chain_identity"|"source_crosscheck"|"verified_seal_key"|"block_times"|"mesh_request_info"|"mesh_export"|"mesh_import")=>{},
             _=>return Err("Unsupported node operation".into())
         }
         // Optional extra node endpoints from Settings → Network (failover only).
@@ -238,6 +239,18 @@ fn execute(bytes:&[u8])->Value {
         if request["op"]=="source_crosscheck" {
             return balance::crosscheck(&request).map(|result|json!({"ok":true,"result":result})).map_err(|e|e.to_string());
         }
+        // Mesh refresh (iOS 68 / 264): public chain data only; the import is checked by the same verifier as a peer download.
+        if request["op"]=="mesh_request_info" {
+            return mesh_refresh::request_info(&request).map(|result|json!({"ok":true,"result":result})).map_err(|e|format!("{e:#}"));
+        }
+        if request["op"]=="mesh_export" {
+            paramo1d::ensure_verification_hardware().map_err(|e|e.to_string())?;
+            return mesh_refresh::export(&request).map(|result|json!({"ok":true,"result":result})).map_err(|e|format!("{e:#}"));
+        }
+        if request["op"]=="mesh_import" {
+            paramo1d::ensure_verification_hardware().map_err(|e|e.to_string())?;
+            return mesh_refresh::import(&request).map(|result|json!({"ok":true,"result":result})).map_err(|e|format!("{e:#}"));
+        }
         if request["op"]=="wallet_balance_light" {
             return balance::light(&request).map(|result|json!({"ok":true,"result":result})).map_err(|e|e.to_string());
         }
@@ -302,6 +315,7 @@ fn step_words(op:&str)->&'static str {
         "transaction_status"|"transaction_evidence"|"settle_payment"|"expire_payment"|"payment_outcome"=>"checking the transaction",
         "source_crosscheck"=>"cross-checking your coins",
         "wallet_balance"|"wallet_balance_light"|"sync_once"=>"checking the chain",
+        "mesh_export"|"mesh_import"=>"refreshing through a nearby phone",
         _=>"talking to the network",
     }
 }
@@ -311,7 +325,7 @@ fn network_deadline(op:&str)->std::time::Duration {
         // Build 58/254 (owner's iPad, 5 Dec 09:35: "Chain check 90.1 s" failing again and again): wallet_balance runs
         // the whole chain sync first, so on a device's first sync (several minutes on an iPad) a 90 s limit stopped it
         // every time and it never finished. It now has the same budget as the sync itself.
-        "sync_once"|"wallet_balance"=>900,
+        "sync_once"|"wallet_balance"|"mesh_export"|"mesh_import"=>900,
         "broadcast_send"|"native_submit"=>45,
         "payment_plan"|"native_prepare"|"native_planning_probe"|"verify_parent"|"payment_epoch_check"=>60,
         "payment_prefetch"=>15,

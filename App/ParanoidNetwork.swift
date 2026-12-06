@@ -7,9 +7,9 @@ import Foundation
 /// name the exact assets you hold), and a custom data gateway. Private chat keeps working (end-to-end encrypted,
 /// as in upstream Paramo1d's Paranoid mode); the public room stays paused; the NOID price stays (it names nothing).
 enum ParanoidNetwork {
-    static let message = "Off in Parano1d mode: it would tell a server which wallet or assets are yours."
-    /// True when Parano1d mode is on and `url` would reveal this wallet or its assets.
-    static func blocked(_ url: URL) -> Bool { NodeEndpoints.paranoid && revealsWallet(url) }
+    static var message: String { NodeEndpoints.paranoid ? "Off in Parano1d mode: it would tell a server which wallet or assets are yours." : "Off in your privacy level: it would tell a server which wallet or assets are yours. Turn on Address and asset lookups to use it." }
+    /// True when `url` would reveal this wallet or its assets and lookups are off (Private by default, always in Parano1d).
+    static func blocked(_ url: URL) -> Bool { !PrivacyLevel.serverLookups && revealsWallet(url) }
     static func revealsWallet(_ url: URL) -> Bool {
         let host = url.host?.lowercased() ?? ""
         let path = url.path

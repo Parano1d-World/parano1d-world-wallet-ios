@@ -25,7 +25,7 @@ enum SiriVoice {
     /// Posted for every Start or Stop that Siri sends, so it's never silent.
     static func notify(_ title: String) {
         let content = UNMutableNotificationContent()
-        content.title = title; content.body = "Sent by Siri from this iPhone."; content.sound = .default
+        content.title = title; content.body = Device.say("Sent by Siri from this iPhone."); content.sound = .default
         content.userInfo = ["route": "mining"]
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "siri-mining-\(UUID().uuidString)", content: content, trigger: nil))
     }
@@ -75,7 +75,7 @@ struct SiriVoiceSettingsView: View {
         Form {
             SettingsSection("Wallet") {
                 SettingsLabel(title: "Check balance with Siri · read-only", icon: "wallet.pass", tint: Theme.mint)
-                Text("\"What's my Parano1d balance?\" Says the balance this iPhone last verified. Works when the iPhone is unlocked.")
+                Text(Device.say("\"What's my Parano1d balance?\" Says the balance this iPhone last verified. Works when the iPhone is unlocked."))
                     .font(Theme.caption).foregroundStyle(Theme.secondary)
             }.themedRow()
             SettingsSection("Mining") {
@@ -122,7 +122,7 @@ struct SiriVoiceSettingsView: View {
             // Applied once the alert has closed: a change made while it closes was saved but not redrawn.
             Button("Turn on") { let apply = choice.apply; DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { apply() } }
             Button("Cancel", role: .cancel) {}
-        } message: { choice in Text(choice.notice) }
+        } message: { choice in Text(Device.say(choice.notice)) }
     }
 
     /// Off: immediate. On: Face ID, then the notice, then it turns on.

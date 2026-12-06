@@ -74,7 +74,7 @@ pub fn crosscheck(args:&Value)->Result<Value>{
     Ok(json!({"checked":true,"agree":missing==0&&extra==0,"coins":first.len(),"missing_from_primary":missing,"extra_in_primary":extra}))
 }
 /// Coins, output hints and their proofs from one endpoint, all or nothing.
-fn discover_with(endpoint:&str,requested:&str,with_outputs:bool)->Result<(Vec<Slot>,Vec<Proof>)>{
+pub(crate) fn discover_with(endpoint:&str,requested:&str,with_outputs:bool)->Result<(Vec<Slot>,Vec<Proof>)>{
     let mut rpc=paramo1d::rpc::Rpc::new(endpoint)?;
     let discovered:Vec<Slot>=serde_json::from_value(rpc.call("getSlotsByOwner",json!([requested]))?)?;
     ensure!(discovered.len()<=4096,"Wallet discovery exceeds the mobile limit");
@@ -102,22 +102,22 @@ fn discover_with(endpoint:&str,requested:&str,with_outputs:bool)->Result<(Vec<Sl
 pub const SYNC_FAILURE_PREFIX:&str="Chain sync failed: ";
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Slot {
-    slot_index: u32,
-    value: u64,
-    creation_id: u64,
-    owner: String,
-    empty: bool,
+pub(crate) struct Slot {
+    pub(crate) slot_index: u32,
+    pub(crate) value: u64,
+    pub(crate) creation_id: u64,
+    pub(crate) owner: String,
+    pub(crate) empty: bool,
 }
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Proof {
-    height: u64,
-    block_hash: String,
-    state_root: String,
-    log_slots: u32,
-    slots: Vec<Slot>,
-    siblings: Vec<String>,
+pub(crate) struct Proof {
+    pub(crate) height: u64,
+    pub(crate) block_hash: String,
+    pub(crate) state_root: String,
+    pub(crate) log_slots: u32,
+    pub(crate) slots: Vec<Slot>,
+    pub(crate) siblings: Vec<String>,
 }
 fn verify_proof(header: &BlockHeader, proof: &Proof) -> Result<BTreeMap<u32, SlotValue>> {
     ensure!(header.log_slots <= 32, "Unsupported State depth");
@@ -178,6 +178,9 @@ fn verify_proof(header: &BlockHeader, proof: &Proof) -> Result<BTreeMap<u32, Slo
     ensure!(root == header.state_root, "Slot proof root mismatch");
     Ok(values)
 }
+/// Mesh refresh: the same proof checks as saved wallet data (each proof against its verified header's State root).
+pub(crate) fn checked_values(header:&BlockHeader,proofs:&[Proof])->Result<BTreeMap<u32,SlotValue>> {cached_values(header,proofs)}
+pub(crate) fn owner_of(value:SlotValue)->Address {owner(value)}
 fn cached_values(header:&BlockHeader,proofs:&[Proof])->Result<BTreeMap<u32,SlotValue>> {
     ensure!(!proofs.is_empty() && proofs.len()<=513,"No bounded saved wallet proofs");
     let mut values=BTreeMap::new();
@@ -269,7 +272,7 @@ pub fn inputs_unspent(args:&Value,owner_text:&str,inputs:&[(u32,u64)],min_height
 pub struct Snapshot {pub header:BlockHeader,pub proof_height:Option<u64>,pub slots:BTreeMap<u32,SlotValue>,pub verified:Value,pub native_state:Value,pub native_state_error:Value,pub owner:Address,pub anchor:BlockHeader}
 /// Peers mode: the last verified peer wallet view (coins plus spare empty slots), saved
 /// next to the verified chain so offline (Bluetooth) payments can still be planned.
-fn save_peer_view(directory:&Path,owner:&str,header:&BlockHeader,values:&BTreeMap<u32,SlotValue>)->Result<()> {
+pub(crate) fn save_peer_view(directory:&Path,owner:&str,header:&BlockHeader,values:&BTreeMap<u32,SlotValue>)->Result<()> {
     ensure!(values.len()<=4096+32,"Peer wallet view exceeds the mobile limit");
     let slots:Vec<Value>=values.iter().map(|(i,v)|json!([i,format!("{:032x}",v.value.0),format!("{:032x}",v.owner_hi.0),format!("{:032x}",v.owner_lo.0)])).collect();
     let encoded=serde_json::to_vec(&json!({"version":1,"owner":owner,"height":header.height,
@@ -333,7 +336,7 @@ pub fn snapshot(args:&Value,with_outputs:bool)->Result<Snapshot> {
             let header=paramo1d::headers::read_header(&mut headers,at)?;
             (at,cached_values(&header,&proofs)?)
         };
-        ensure!(at<=tip.height && at>=epoch,"Saved wallet data is from another epoch; reconnect to refresh");
+        ensure!(at<=tip.height && at>=epoch,"This phone's saved balance is from an earlier payment period, so this payment can't be signed offline yet. Go online for a moment, or refresh through a nearby phone; after that you can send offline again.");
         return Ok(Snapshot{header:tip,proof_height:Some(at),slots:values,verified:serde_json::to_value(verified)?,native_state:Value::Null,native_state_error:Value::Null,owner:address,anchor});
     }
     // Endpoint mode: the first node that answers (the Parano1d World node, backups, then the public node).

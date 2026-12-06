@@ -53,6 +53,20 @@ fn run(input: &[u8], secret: Option<&[u8]>) -> Result<Value,String> {
             entries.extend(journal.entries().into_iter().filter(|e|!matches!(e["state"].as_str(),Some("preparing"|"authorized"))).rev());
             Ok(json!({"pending":journal.current(),"entries":entries}))
         },
+        // Key passphrase (build 68): Argon2id, cost read from the sealed record's header (default 64 MiB, 3 passes).
+        Some("key_passphrase_derive") => {
+            let phrase=request["passphrase"].as_str().ok_or("Missing passphrase")?;
+            if phrase.chars().count()<8 || phrase.len()>1024 {return Err("Invalid passphrase length".into());}
+            let salt=hex::decode(request["salt"].as_str().ok_or("Missing salt")?).map_err(|_|"Invalid salt")?;
+            if salt.len()!=32 {return Err("Invalid salt length".into());}
+            let memory=request["memory_kib"].as_u64().filter(|m|(8192..=262144).contains(m)).ok_or("Invalid passphrase memory")? as u32;
+            let passes=request["passes"].as_u64().filter(|p|(1..=10).contains(p)).ok_or("Invalid passphrase passes")? as u32;
+            let params=argon2::Params::new(memory,passes,1,Some(32)).map_err(|_|"Invalid passphrase parameters")?;
+            let kdf=argon2::Argon2::new(argon2::Algorithm::Argon2id,argon2::Version::V0x13,params);
+            let mut derived=Zeroizing::new([0u8;32]);
+            kdf.hash_password_into(phrase.as_bytes(),&salt,&mut *derived).map_err(|_|"Passphrase derivation failed")?;
+            Ok(json!({"key":hex::encode(&*derived)}))
+        },
         Some("app_lock_hash"|"app_lock_check") => {
             use subtle::ConstantTimeEq;
             let code=request["code"].as_str().ok_or("Missing app code")?;
