@@ -3008,3 +3008,6 @@
 "Moves the whole balance, minus the network fee. Use this to move savings to a new cold wallet." = "轉出全部餘額（扣除網路費用）。用於把積蓄轉到新的冷錢包。";
 "Signing is off. Turn on Airplane Mode and turn off Wi-Fi and Bluetooth now. Signing works again as soon as this phone is offline." = "簽署已關閉。請立即開啟飛航模式並關閉 Wi-Fi 和藍牙。這部手機一離線，簽署即可恢復。";
 "If this phone was online with the key on it, move your funds: make a new cold wallet on another phone while it is offline, then go offline here and, on your everyday phone, use Send everything to the new address and sign it here. Your paper backup also works on any phone." = "如果這部手機在存有密鑰時連網過，請轉移資金：在另一部離線手機上建立新的冷錢包，然後讓這部手機離線，在日常手機上用「全部傳送」轉到新地址，並在這裡簽署。你的紙本備份在任何手機上也都能用。";
+"Slower" = "慢一點";
+"Faster" = "快一點";
+"Total leaving this wallet" = "從此錢包轉出的總額";

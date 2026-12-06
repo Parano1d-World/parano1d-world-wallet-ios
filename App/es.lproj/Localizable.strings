@@ -3008,3 +3008,6 @@
 "Moves the whole balance, minus the network fee. Use this to move savings to a new cold wallet." = "Mueve todo el saldo, menos la comisión de red. Úsalo para pasar tus ahorros a una nueva billetera fría.";
 "Signing is off. Turn on Airplane Mode and turn off Wi-Fi and Bluetooth now. Signing works again as soon as this phone is offline." = "La firma está desactivada. Activa el modo avión y desactiva Wi-Fi y Bluetooth ahora. La firma vuelve a funcionar en cuanto este teléfono esté sin conexión.";
 "If this phone was online with the key on it, move your funds: make a new cold wallet on another phone while it is offline, then go offline here and, on your everyday phone, use Send everything to the new address and sign it here. Your paper backup also works on any phone." = "Si este teléfono estuvo conectado con la clave dentro, mueve tus fondos: crea una nueva billetera fría en otro teléfono sin conexión, luego desconecta este y, en tu teléfono de uso diario, usa Enviar todo a la nueva dirección y fírmalo aquí. Tu copia en papel también funciona en cualquier teléfono.";
+"Slower" = "Más lento";
+"Faster" = "Más rápido";
+"Total leaving this wallet" = "Total que sale de esta billetera";

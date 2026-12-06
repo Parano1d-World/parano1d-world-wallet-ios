@@ -67,6 +67,17 @@ final class SessionRegressionTests:XCTestCase {
         let shown = ColdWallet.addressMessage("x")
         XCTAssertEqual((shown["v"] as? Int), 1); XCTAssertEqual(shown["speaks"] as? [Int], ColdQR.speaks)
     }
+    func testColdReviewShowsAddressPartsAndTotal() {
+        let parts = ColdWallet.addressParts("o1hk70wqcqkxjx7stha3xaz8g0mz7akz2wzf49z2dwce3wxmy2jveqqnx9sy")
+        XCTAssertEqual(parts.head, "o1hk70w"); XCTAssertEqual(parts.tail, "nx9sy")
+        XCTAssertEqual(parts.head + parts.middle + parts.tail, "o1hk70wqcqkxjx7stha3xaz8g0mz7akz2wzf49z2dwce3wxmy2jveqqnx9sy")
+        XCTAssertEqual(ColdWallet.total("1500000", "1000"), "1501000")
+        XCTAssertNil(ColdWallet.total(String(UInt64.max), "1"))
+        var reader = ColdQR.Assembler()
+        let frames = ColdQR.frames(Data(repeating: 9, count: 2000), session: "0a1b2c3d")
+        _ = reader.add(frames[2]); _ = reader.add(frames[0])
+        XCTAssertEqual(reader.received, [1, 3])
+    }
     func testColdQRFramesRoundTripInAnyOrderAndRejectDamage() {
         let body = Data((0..<3000).map { UInt8($0 % 251) })
         let frames = ColdQR.frames(body, session: "0a1b2c3d")

@@ -59,6 +59,21 @@ enum ColdWallet {
         var values = URLResourceValues(); values.isExcludedFromBackup = true; try base.setResourceValues(values)
         return base
     }
+    /// The address in three parts for comparing at a glance: the first 7 and last 5 characters stand out.
+    static func addressParts(_ address: String) -> (head: String, middle: String, tail: String) {
+        guard address.count > 12 else { return (address, "", "") }
+        return (String(address.prefix(7)), String(address.dropFirst(7).dropLast(5)), String(address.suffix(5)))
+    }
+    static func addressText(_ address: String) -> Text {
+        let parts = addressParts(address)
+        return Text(parts.head).bold().foregroundColor(Theme.mint) + Text(parts.middle).foregroundColor(Theme.secondary) + Text(parts.tail).bold().foregroundColor(Theme.mint)
+    }
+    /// Amount plus fee, as shown for "Total leaving this wallet".
+    static func total(_ amount: String, _ fee: String) -> String? {
+        guard let a = UInt64(amount), let f = UInt64(fee) else { return nil }
+        let (sum, over) = a.addingReportingOverflow(f)
+        return over ? nil : String(sum)
+    }
     static func noid(_ raw: String) -> String {
         let shown: String = Amounts.format(raw) ?? "—"
         return shown + " NOID"
@@ -259,9 +274,18 @@ private struct ColdSignerView: View {
                 }.themedRow()
             } else if let review, request != nil {
                 Section("Check this payment") {
-                    LabeledContent("To") { Text(review["to"] as? String ?? "").font(.caption.monospaced()).multilineTextAlignment(.trailing).textSelection(.enabled) }
-                    LabeledContent("Amount", value: ColdWallet.noid(review["amount_micronoid"] as? String ?? ""))
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Sending").font(Theme.caption).foregroundStyle(Theme.secondary)
+                        Text(ColdWallet.noid(review["amount_micronoid"] as? String ?? "")).font(.system(size: 32, weight: .semibold, design: .rounded)).minimumScaleFactor(0.6).lineLimit(1)
+                    }.padding(.vertical, 4)
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("To").font(Theme.caption).foregroundStyle(Theme.secondary)
+                        ColdWallet.addressText(review["to"] as? String ?? "").font(.callout.monospaced()).textSelection(.enabled)
+                    }
                     LabeledContent("Network fee", value: ColdWallet.noid(review["fee_micronoid"] as? String ?? ""))
+                    if let total = ColdWallet.total(review["amount_micronoid"] as? String ?? "", review["fee_micronoid"] as? String ?? "") {
+                        LabeledContent("Total leaving this wallet", value: ColdWallet.noid(total)).font(Theme.subheadline.weight(.semibold))
+                    }
                     Text("Change returns to this wallet. Compare the address with your everyday phone before you approve.").font(Theme.caption).foregroundStyle(Theme.secondary)
                     if let earlier = signed.first(where: { $0.txid == review["txid"] as? String }) {
                         Text(L10n.f("You already signed this exact payment on %@. Signing it again can't pay twice, but check your everyday phone before you do.", earlier.date.formatted(date: .abbreviated, time: .shortened)))
@@ -309,8 +333,7 @@ private struct ColdSignerView: View {
                 NavigationStack {
                     ZStack(alignment: .bottom) {
                         ColdQRScanner { text in scanned(text) }.ignoresSafeArea()
-                        Text(scanNote ?? L10n.t("Point the camera at the code on your everyday phone.")).font(Theme.subheadline).foregroundStyle(.white)
-                            .padding(12).background(Color.black.opacity(0.7), in: RoundedRectangle(cornerRadius: 12)).padding()
+                        ColdScanOverlay(note: scanNote ?? L10n.t("Point the camera at the code on your everyday phone."), have: assembler.have, total: assembler.total, received: assembler.received)
                     }.navigationTitle("Scan payment").navigationBarTitleDisplayMode(.inline)
                         .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { scanning = false } } }
                 }
@@ -321,9 +344,9 @@ private struct ColdSignerView: View {
         switch assembler.add(text) {
         case .ignored: break
         case .progress: scanNote = L10n.f("%@ of %@ parts", String(assembler.have), String(assembler.total))
-        case .failed(let reason): scanNote = L10n.t(reason)
+        case .failed(let reason): scanNote = L10n.t(reason); ColdScanOverlay.failed()
         case .done(let body):
-            scanning = false
+            scanning = false; ColdScanOverlay.done()
             if ColdQR.newer(body) { error = ColdQR.newerNote; return }
             guard let message = ColdQR.message(body, kind: "request"), let made = ColdWallet.reviewRequest(message, owner: wallet.address),
                   let id = message["session"] as? String else {
@@ -425,7 +448,7 @@ private struct ColdWatchView: View {
                 } else if let planned {
                     Section("1. Scan this with the cold phone") {
                         ColdQRLoop(frames: frames)
-                        LabeledContent("To") { Text(planned.to).font(.caption.monospaced()).multilineTextAlignment(.trailing) }
+                        LabeledContent("To") { ColdWallet.addressText(planned.to).font(.caption.monospaced()).multilineTextAlignment(.trailing) }
                         LabeledContent("Amount", value: ColdWallet.noid(planned.amount))
                         LabeledContent("Network fee", value: ColdWallet.noid(planned.fee))
                         if let left = minutesLeft(planned.through) { Text(L10n.f("Finish within about %@ minutes, or prepare it again.", String(left))).font(Theme.caption).foregroundStyle(left < 10 ? .orange : Theme.secondary) }
@@ -459,8 +482,7 @@ private struct ColdWatchView: View {
                 NavigationStack {
                     ZStack(alignment: .bottom) {
                         ColdQRScanner { text in scanned(text) }.ignoresSafeArea()
-                        Text(scanNote ?? L10n.t("Point the camera at the code on the cold phone.")).font(Theme.subheadline).foregroundStyle(.white)
-                            .padding(12).background(Color.black.opacity(0.7), in: RoundedRectangle(cornerRadius: 12)).padding()
+                        ColdScanOverlay(note: scanNote ?? L10n.t("Point the camera at the code on the cold phone."), have: assembler.have, total: assembler.total, received: assembler.received)
                     }.navigationTitle("Scan").navigationBarTitleDisplayMode(.inline)
                         .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { scanning = "" } } }
                 }
@@ -524,9 +546,9 @@ private struct ColdWatchView: View {
         switch assembler.add(text) {
         case .ignored: break
         case .progress: scanNote = L10n.f("%@ of %@ parts", String(assembler.have), String(assembler.total))
-        case .failed(let reason): scanNote = L10n.t(reason)
+        case .failed(let reason): scanNote = L10n.t(reason); ColdScanOverlay.failed()
         case .done(let body):
-            let kind = scanning; scanning = ""
+            let kind = scanning; scanning = ""; ColdScanOverlay.done()
             if ColdQR.newer(body) { error = ColdQR.newerNote; return }
             if kind == "address" {
                 guard let message = ColdQR.message(body, kind: "address"), let address = message["address"] as? String, AddressValidator.valid(address) else {

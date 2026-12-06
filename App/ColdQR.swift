@@ -1,6 +1,7 @@
 import SwiftUI
 import AVFoundation
 import CryptoKit
+import CoreImage.CIFilterBuiltins
 
 /// Build 61/257 (owner, 5 Dec: "Air gap only… design this perfectly"): the QR channel between a cold signer and the
 /// everyday phone. A message is cut into numbered frames; each frame is one QR code. The receiver collects frames in
@@ -50,6 +51,8 @@ enum ColdQR {
         private(set) var total = 0
         private var parts: [Int: Data] = [:]
         var have: Int { parts.count }
+        /// Frame numbers received so far (display only).
+        var received: Set<Int> { Set(parts.keys) }
         mutating func reset() { session = ""; total = 0; parts = [:] }
         mutating func add(_ text: String) -> Step {
             let fields = text.split(separator: "/", maxSplits: 4, omittingEmptySubsequences: false)
@@ -77,34 +80,144 @@ enum ColdQR {
     }
 }
 
-/// Shows frames as one QR code, or as a loop when there are several.
+/// Shows frames as one QR code, or as a loop when there are several (owner, 6 Dec: "as safe as possible, reliable, and
+/// visually stunning"). Frames are drawn at error-correction level L, so each module is larger and reads faster at
+/// arm's length; the frames themselves (format 1) are unchanged. While a code is on screen the display is at full
+/// brightness and the phone doesn't sleep; both go back as they were when it closes. "Slower" halves the frame rate
+/// for older cameras or bright light.
 struct ColdQRLoop: View {
     let frames: [String]
+    @State private var slow = false
+    @State private var brightness: CGFloat?
+    @State private var idle: Bool?
     private static let cache = NSCache<NSString, UIImage>()
-    private func image(_ text: String) -> UIImage? {
-        if let saved = Self.cache.object(forKey: text as NSString) { return saved }
-        guard let made = ReceiveView.qr(text) else { return nil }
-        Self.cache.setObject(made, forKey: text as NSString)
+    static func picture(_ text: String) -> UIImage? {
+        if let saved = cache.object(forKey: text as NSString) { return saved }
+        let filter = CIFilter.qrCodeGenerator()
+        filter.message = Data(text.utf8); filter.correctionLevel = "L"
+        guard let output = filter.outputImage?.transformed(by: CGAffineTransform(scaleX: 8, y: 8)),
+              let image = CIContext().createCGImage(output, from: output.extent) else { return nil }
+        let made = UIImage(cgImage: image)
+        cache.setObject(made, forKey: text as NSString)
         return made
     }
+    private var interval: Double { slow ? 0.36 : 0.18 }
     var body: some View {
-        VStack(spacing: 8) {
-            TimelineView(.periodic(from: .now, by: 0.18)) { time in
-                let index = frames.isEmpty ? 0 : Int(time.date.timeIntervalSinceReferenceDate / 0.18) % frames.count
-                if let picture = frames.indices.contains(index) ? image(frames[index]) : nil {
-                    Image(uiImage: picture).interpolation(.none).resizable().scaledToFit()
-                        .padding(14).background(Color.white, in: RoundedRectangle(cornerRadius: 14))
-                        .frame(maxWidth: 340).accessibilityLabel("QR code")
-                } else {
-                    Text("This is too large to show as a QR code.").font(Theme.subheadline).foregroundStyle(.orange)
+        VStack(spacing: 12) {
+            TimelineView(.periodic(from: .now, by: interval)) { time in
+                let index = frames.isEmpty ? 0 : Int(time.date.timeIntervalSinceReferenceDate / interval) % frames.count
+                VStack(spacing: 12) {
+                    if let picture = frames.indices.contains(index) ? Self.picture(frames[index]) : nil {
+                        Image(uiImage: picture).interpolation(.none).resizable().scaledToFit()
+                            .padding(18)
+                            .background(Color.white, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(Theme.mint, lineWidth: 2))
+                            .frame(maxWidth: 360).accessibilityLabel("QR code")
+                    } else {
+                        Text("This is too large to show as a QR code.").font(Theme.subheadline).foregroundStyle(.orange)
+                    }
+                    if frames.count > 1 {
+                        GeometryReader { box in
+                            ZStack(alignment: .leading) {
+                                Capsule().fill(Theme.mint.opacity(0.15))
+                                Capsule().fill(Theme.mint).frame(width: max(8, box.size.width / CGFloat(frames.count)))
+                                    .offset(x: box.size.width * CGFloat(index) / CGFloat(frames.count))
+                            }
+                        }.frame(maxWidth: 360).frame(height: 6).accessibilityHidden(true)
+                    }
                 }
             }
             if frames.count > 1 {
-                Text(L10n.f("Moving code · %@ parts. Hold the other phone steady until it finishes.", String(frames.count)))
-                    .font(Theme.caption).foregroundStyle(Theme.secondary).multilineTextAlignment(.center)
+                HStack(spacing: 12) {
+                    Text(L10n.f("Moving code · %@ parts. Hold the other phone steady until it finishes.", String(frames.count)))
+                        .font(Theme.caption).foregroundStyle(Theme.secondary).multilineTextAlignment(.leading)
+                    Spacer(minLength: 0)
+                    Button(slow ? L10n.t("Faster") : L10n.t("Slower")) { slow.toggle() }.font(Theme.caption.weight(.semibold)).buttonStyle(.bordered)
+                }.frame(maxWidth: 360)
             }
-        }.frame(maxWidth: .infinity)
+        }
+        .frame(maxWidth: .infinity)
+        .onAppear { brighten() }
+        .onDisappear { restore() }
     }
+    private func brighten() {
+        if idle == nil { idle = UIApplication.shared.isIdleTimerDisabled }
+        UIApplication.shared.isIdleTimerDisabled = true
+        #if !targetEnvironment(macCatalyst)
+        if brightness == nil { brightness = UIScreen.main.brightness }
+        UIScreen.main.brightness = 1
+        #endif
+    }
+    private func restore() {
+        if let idle { UIApplication.shared.isIdleTimerDisabled = idle; self.idle = nil }
+        #if !targetEnvironment(macCatalyst)
+        if let brightness { UIScreen.main.brightness = brightness; self.brightness = nil }
+        #endif
+    }
+}
+
+/// What the camera screen shows while a moving code is read (owner, 6 Dec 13:10: option A, "bright neon green circle"):
+/// a large glowing ring around the viewfinder that fills as parts arrive, the percentage inside it, and the count
+/// below. Then option C (13:10): under the ring, a bar with one segment per part, lit as each arrives, so the parts
+/// still missing show at a glance (the code loops, so the last gaps are what you wait for). A complete message gives a success tap and the ring flashes full; a damaged one gives an error tap.
+struct ColdScanOverlay: View {
+    let note: String
+    let have: Int
+    let total: Int
+    var received: Set<Int> = []
+    static let neon = Color(red: 0.22, green: 1.0, blue: 0.08)
+    private var fraction: CGFloat { total > 0 ? CGFloat(have) / CGFloat(total) : 0 }
+    var body: some View {
+        VStack(spacing: 22) {
+            Spacer(minLength: 0)
+            ZStack {
+                Circle().stroke(Color.white.opacity(0.14), lineWidth: 14)
+                Circle().trim(from: 0, to: max(0.001, fraction))
+                    .stroke(Self.neon, style: StrokeStyle(lineWidth: 14, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+                    .shadow(color: Self.neon.opacity(0.9), radius: 10)
+                    .shadow(color: Self.neon.opacity(0.5), radius: 22)
+                    .animation(.spring(response: 0.35, dampingFraction: 0.8), value: have)
+                RoundedRectangle(cornerRadius: 22, style: .continuous)
+                    .stroke(Color.white.opacity(0.9), style: StrokeStyle(lineWidth: 2.5, dash: [34, 14]))
+                    .frame(width: 190, height: 190)
+                VStack(spacing: 2) {
+                    Text(total > 0 ? "\(Int((fraction * 100).rounded()))%" : " ")
+                        .font(.system(size: 30, weight: .bold, design: .rounded)).monospacedDigit()
+                        .foregroundStyle(total > 0 ? Self.neon : .clear)
+                        .shadow(color: Self.neon.opacity(0.7), radius: 8)
+                }
+            }
+            .frame(width: 290, height: 290)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(total > 1 ? L10n.f("%@ of %@ parts", String(have), String(total)) : note)
+            if total > 1 {
+                Canvas { context, size in
+                    let gap: CGFloat = total > 60 ? 0 : 2
+                    let width = size.width / CGFloat(total)
+                    for index in 1...total {
+                        let rect = CGRect(x: CGFloat(index - 1) * width, y: 0, width: max(0.5, width - gap), height: size.height)
+                        let lit = received.contains(index)
+                        context.fill(Path(roundedRect: rect, cornerRadius: min(2, width / 3)), with: .color(lit ? Self.neon : Color.white.opacity(0.18)))
+                    }
+                }
+                .frame(height: 14).frame(maxWidth: 300)
+                .shadow(color: Self.neon.opacity(0.6), radius: 6)
+                .animation(.easeOut(duration: 0.15), value: have)
+                .accessibilityHidden(true)
+            }
+            VStack(spacing: 6) {
+                if total > 1 { Text(L10n.f("%@ of %@ parts", String(have), String(total))).font(.system(size: 17, weight: .semibold, design: .rounded)).monospacedDigit().foregroundStyle(.white) }
+                Text(note).font(Theme.subheadline).foregroundStyle(.white.opacity(0.85)).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.horizontal, 18).padding(.vertical, 12)
+            .background(Color.black.opacity(0.62), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .padding(.horizontal, 20)
+            Spacer(minLength: 0)
+        }
+    }
+    static func done() { UINotificationFeedbackGenerator().notificationOccurred(.success) }
+    static func failed() { UINotificationFeedbackGenerator().notificationOccurred(.error) }
 }
 
 /// Camera that keeps reading QR codes and hands every new text to `found` (for multi-part codes).

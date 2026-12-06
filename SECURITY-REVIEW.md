@@ -1,4 +1,4 @@
-# Security review: Parano1d World Wallet 1.0.0 (build 65)
+# Security review: Parano1d World Wallet 1.0.0 (build 66)
 
 **Date:** 6 December 2026 · **Scope:** the source in this repository (App Store edition) and the Parano1d World alert service it can optionally use.
 
@@ -8,7 +8,7 @@
 
 | Area | How it was checked | Result |
 | --- | --- | --- |
-| App behaviour | The full XCTest suite (`Scripts/test-public.sh`) | 249 tests, 0 failures |
+| App behaviour | The full XCTest suite (`Scripts/test-public.sh`) | 250 tests, 0 failures |
 | Wallet core and on-device node | `cargo test --locked` for `Node/` and `Native/` | Node: 52 tests, 0 failures. The wallet core's tests run as part of every build |
 | Verifier additions | Verifier tests for the sealed verification record and the asset State guard | passed |
 | Live chain | A fresh sync from an empty folder, a second sync on saved data, and a peer-only balance check, all against mainnet | passed (see "What went wrong during this review") |
@@ -43,7 +43,7 @@ Without instant wallet alerts, nothing about your wallets is sent to the alert s
 
 ## What went wrong during this review, and what was done
 
-Problems found while preparing builds 36 to 65. Each was fixed before the build that carries it was released.
+Problems found while preparing builds 36 to 66. Each was fixed before the build that carries it was released.
 
 | Finding | Fix |
 | --- | --- |
@@ -87,6 +87,9 @@ Problems found while preparing builds 36 to 65. Each was fixed before the build 
 | A phone set as the cold signer still showed chat, prices and other online features | Cold mode: only the cold signer screen, Offline mode forced on, network features off, a constant banner, and a full-screen warning while any network or Bluetooth is on |
 | If a cold phone had been online with its key, moving everything off it needed the exact balance typed in | Send everything on the everyday phone moves the whole balance minus the fee; the cold phone signs it once offline again |
 | After deleting and reinstalling the app, an app code kept by iOS from the earlier install blocked setup with nowhere to enter it (tester report) | With no wallet on the phone, the leftover code is removed after the phone's own passcode or Face ID, and setup continues |
+| Moving QR codes could be slow to read at arm's length or in bright light | Codes are drawn with larger modules, the screen goes to full brightness and stays awake while a code shows, and a Slower option halves the frame rate. The frame contents (format 1) are unchanged |
+| The scanner showed only a line of text while reading | A viewfinder, a ring that fills as parts arrive, and a tap when the message is complete or damaged |
+| The cold phone showed the recipient as one long line | The first 7 and last 5 characters stand out for comparison, with the amount large and the total leaving the wallet shown |
 
 ## Known limits
 
