@@ -142,6 +142,8 @@ struct MadeGiftCard: Codable, Identifiable, Equatable {
     var root: String? = nil
     /// true = One-step (no claim code). nil/false = Two-step.
     var oneStep: Bool? = nil
+    /// Build 59/255: the language the card and its message are written in (en, es, zh-Hans, zh-Hant). nil = English.
+    var lang: String? = nil
     var id: String { address }
 }
 enum GiftCardStore {
@@ -325,6 +327,8 @@ struct GiftCardFace: View {
     var message = ""
     var address = ""
     var label = "GIFT CARD"
+    /// Build 59/255: the card's own language (nil = the app's language).
+    var lang: String? = nil
     var body: some View {
         GeometryReader { proxy in
             let s = proxy.size.width / 400
@@ -333,11 +337,11 @@ struct GiftCardFace: View {
                     Image("NOIDCoin").resizable().scaledToFit().frame(width: 38 * s, height: 38 * s).accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 1) {
                         Text("PARANO1D").font(.system(size: 15 * s, weight: .black)).tracking(2.1 * s)
-                        Text(label).font(.system(size: 9.5 * s, weight: .bold)).tracking(3 * s).opacity(0.8)
+                        Text(L10n.t(label, lang: lang)).font(.system(size: 9.5 * s, weight: .bold)).tracking(3 * s).opacity(0.8)
                     }
                 }
                 if let heading = design.heading {
-                    Text(design == .arcade ? heading.uppercased() : heading).font(.system(size: 20 * s, weight: .black)).tracking((design == .arcade ? 1.6 : 0.4) * s)
+                    Text(design == .arcade ? L10n.t(heading, lang: lang).uppercased() : L10n.t(heading, lang: lang)).font(.system(size: 20 * s, weight: .black)).tracking((design == .arcade ? 1.6 : 0.4) * s)
                         .foregroundStyle(design.headingColor).shadow(color: design.darkText ? .clear : .black.opacity(0.4), radius: 2, y: 1)
                         .lineLimit(1).minimumScaleFactor(0.6).padding(.top, 6 * s)
                 }
@@ -349,13 +353,13 @@ struct GiftCardFace: View {
                             Text("NOID").font(.system(size: 16 * s, weight: .bold)).tracking(1.6 * s).opacity(0.85)
                         }
                     } else {
-                        Text("A NOID gift for you").font(.system(size: 24 * s, weight: .black)).lineLimit(1).minimumScaleFactor(0.6)
+                        Text(L10n.t("A NOID gift for you", lang: lang)).font(.system(size: 24 * s, weight: .black)).lineLimit(1).minimumScaleFactor(0.6)
                     }
                 }
                 VStack(alignment: .leading, spacing: 1) {
-                    if !to.isEmpty { Text("For \(to)").font(.system(size: 14 * s, weight: .bold)).lineLimit(1) }
+                    if !to.isEmpty { Text(L10n.f("For %@", lang: lang, to)).font(.system(size: 14 * s, weight: .bold)).lineLimit(1) }
                     if !message.isEmpty { Text(message).font(.system(size: 13 * s)).opacity(0.9).lineLimit(2) }
-                    if !from.isEmpty { Text("From \(from)").font(.system(size: 13 * s, weight: .semibold)).lineLimit(1) }
+                    if !from.isEmpty { Text(L10n.f("From %@", lang: lang, from)).font(.system(size: 13 * s, weight: .semibold)).lineLimit(1) }
                 }.frame(maxWidth: proxy.size.width * 0.6, alignment: .leading)
                 HStack {
                     if address.count > 14 { Text("\(address.prefix(8))…\(address.suffix(6))").font(.system(size: 10.5 * s, design: .monospaced)) }
@@ -424,45 +428,63 @@ enum GiftAmounts {
     }
 }
 
+/// Build 59/255 (owner: "a toggle on the design selection for change language"): a card is written in one
+/// language, chosen when it's made, independent of the phone's language. Its face, its message and its claim
+/// code text all use it.
+enum GiftCardLanguage {
+    static let all: [(code: String, name: String)] = [("en","English"),("es","Español"),("zh-Hans","简体中文"),("zh-Hant","繁體中文")]
+    /// The app's own language when it's one of these, otherwise English.
+    static var initial: String {
+        let app = Bundle.main.preferredLocalizations.first ?? "en"
+        return all.first { $0.code == app }?.code ?? (app.hasPrefix("zh") ? "zh-Hans" : app.hasPrefix("es") ? "es" : "en")
+    }
+}
+
 /// The text a giver sends from their own Mail or Messages app. Built on this phone; nothing passes through Parano1d World.
 enum GiftCardMessage {
     static func amountText(_ c: MadeGiftCard) -> String {
         let noid = "\(Amounts.format(c.micro) ?? "0") NOID"
         guard let cents = c.usdCents, cents > 0 else { return noid }
-        return noid + " (about $\(cents % 100 == 0 ? String(cents / 100) : String(format: "%.2f", Double(cents) / 100)) when sent)"
+        let dollars = cents % 100 == 0 ? String(cents / 100) : String(format: "%.2f", Double(cents) / 100)
+        return noid + " " + L10n.f("(about $%@ when sent)", lang: c.lang, dollars)
     }
-    static func subject(_ c: MadeGiftCard) -> String { "\((c.from ?? "").isEmpty ? "Someone" : c.from!) sent you a Parano1d gift card" }
+    private static func sender(_ c: MadeGiftCard) -> String { (c.from ?? "").isEmpty ? L10n.t("Someone", lang: c.lang) : c.from! }
+    static func subject(_ c: MadeGiftCard) -> String { L10n.f("%@ sent you a Parano1d gift card", lang: c.lang, sender(c)) }
     static func lockLine(_ c: MadeGiftCard) -> String {
-        c.oneStep == true ? "No code needed: whoever opens this link first can claim it, so claim it soon and don't forward it."
-            : "It's locked with a claim code. \((c.from ?? "").isEmpty ? "The sender" : c.from!) will send you the code separately (it looks like ABCD-EFGH-JKMN)."
+        if c.oneStep == true { return L10n.t("No code needed: whoever opens this link first can claim it, so claim it soon and don't forward it.", lang: c.lang) }
+        let who = (c.from ?? "").isEmpty ? L10n.t("The sender", lang: c.lang) : c.from!
+        return L10n.f("It's locked with a claim code. %@ will send you the code separately (it looks like ABCD-EFGH-JKMN).", lang: c.lang, who)
     }
     /// "Get the app" line, only once the App Store edition is live (AppLinks); otherwise the link's own page is enough.
-    static func appLine() -> String? { AppLinks.appStore.map { "Get the Parano1d World Wallet app: \($0)" } }
+    static func appLine(_ lang: String? = nil) -> String? { AppLinks.appStore.map { L10n.f("Get the Parano1d World Wallet app: %@", lang: lang, $0) } }
     /// Short and clear: who it's from, the amount, the note, one link, and how it opens.
     /// The card picture with its QR code is shared alongside it where the app allows.
     static func text(_ c: MadeGiftCard, link: String) -> String {
-        let from = (c.from ?? "").isEmpty ? "Someone" : c.from!
-        var lines = ["🎁 \(c.to.isEmpty ? "" : "Hi \(c.to)! ")\(from) sent you a Parano1d gift card: \(amountText(c))."]
+        let first = c.to.isEmpty ? L10n.f("%@ sent you a Parano1d gift card: %@.", lang: c.lang, sender(c), amountText(c))
+                                 : L10n.f("Hi %@! %@ sent you a Parano1d gift card: %@.", lang: c.lang, c.to, sender(c), amountText(c))
+        var lines = ["🎁 " + first]
         if !c.message.isEmpty { lines.append("“\(c.message)”") }
-        lines.append("Open it in the Parano1d app or here: \(link)")
-        lines.append(c.oneStep == true ? "No code needed. Claim it soon and don't forward it." : "Your claim code comes in a separate message.")
-        if let app = appLine() { lines.append(app) }
+        lines.append(L10n.f("Open it in the Parano1d app or here: %@", lang: c.lang, link))
+        lines.append(L10n.t(c.oneStep == true ? "No code needed. Claim it soon and don't forward it." : "Your claim code comes in a separate message.", lang: c.lang))
+        if let app = appLine(c.lang) { lines.append(app) }
         return lines.joined(separator: "\n")
     }
     static func email(_ c: MadeGiftCard, link: String) -> String {
         let from = c.from ?? ""
-        var lines = [c.to.isEmpty ? "Hi," : "Hi \(c.to),", ""]
+        var lines = [c.to.isEmpty ? L10n.t("Hi,", lang: c.lang) : L10n.f("Hi %@,", lang: c.lang, c.to), ""]
         if !c.message.isEmpty { lines += [c.message, ""] }
         if !from.isEmpty { lines += ["- \(from)", ""] }
-        lines += ["You've been given a Parano1d gift card: \(amountText(c)).", "", "To claim it, open this link and choose your Parano1d wallet:", link, "", lockLine(c), "",
-                  "No wallet yet? The page shows how to make one free."]
-        if let app = appLine() { lines.append(app) }
-        lines.append("Parano1d World never asks for your recovery phrase or keys.")
+        lines += [L10n.f("You've been given a Parano1d gift card: %@.", lang: c.lang, amountText(c)), "",
+                  L10n.t("To claim it, open this link and choose your Parano1d wallet:", lang: c.lang), link, "", lockLine(c), "",
+                  L10n.t("No wallet yet? The page shows how to make one free.", lang: c.lang)]
+        if let app = appLine(c.lang) { lines.append(app) }
+        lines.append(L10n.t("Parano1d World never asks for your recovery phrase or keys.", lang: c.lang))
         return lines.joined(separator: "\n")
     }
     static func codeText(_ c: MadeGiftCard, code: String) -> String {
         let from = c.from ?? ""
-        return "The claim code for your Parano1d gift card\(from.isEmpty ? "" : " from \(from)"): \(GiftCardMaker.grouped(code))"
+        return from.isEmpty ? L10n.f("The claim code for your Parano1d gift card: %@", lang: c.lang, GiftCardMaker.grouped(code))
+                            : L10n.f("The claim code for your Parano1d gift card from %@: %@", lang: c.lang, from, GiftCardMaker.grouped(code))
     }
     /// Percent-encodes everything except ASCII letters, digits and - _ . so every link passes the website's
     /// strict link check ([A-Za-z0-9_=&%.-]). Apostrophes, "!" and accented letters are encoded too.
@@ -500,7 +522,7 @@ struct GiftCardDetailView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                GiftCardFace(design: GiftCardDesign.from(card.design), amount: Amounts.format(card.micro).map { $0 + " NOID" }, to: card.to, from: card.from ?? "", message: card.message)
+                GiftCardFace(design: GiftCardDesign.from(card.design), amount: Amounts.format(card.micro).map { $0 + " NOID" }, to: card.to, from: card.from ?? "", message: card.message, lang: card.lang)
                     .frame(maxWidth: .infinity).aspectRatio(1200.0 / 759.0, contentMode: .fit)
                 HStack {
                     Text("Still on the card").font(Theme.subheadline.weight(.semibold))
@@ -585,7 +607,7 @@ struct GiftCardDetailView: View {
     /// The card front only (design, amount, names, note). The claim QR code is kept for printed cards, where
     /// scanning makes sense; on a phone the recipient taps the link instead.
     static func render(_ c: MadeGiftCard, link: String) -> UIImage? {
-        let page = GiftCardFace(design: GiftCardDesign.from(c.design), amount: Amounts.format(c.micro).map { $0 + " NOID" }, to: c.to, from: c.from ?? "", message: c.message)
+        let page = GiftCardFace(design: GiftCardDesign.from(c.design), amount: Amounts.format(c.micro).map { $0 + " NOID" }, to: c.to, from: c.from ?? "", message: c.message, lang: c.lang)
             .frame(width: 1200, height: 759).environment(\.colorScheme, .light)
         let renderer = ImageRenderer(content: page); renderer.scale = 2
         return renderer.uiImage
@@ -689,7 +711,7 @@ struct GiftCardsView: View {
                     Text("WALLET / GIFT CARDS").font(Theme.caption).tracking(1.5).foregroundStyle(Theme.secondary)
                     Text(headline).font(Theme.editorial(30))
                 }
-                Picker("Gift cards", selection: $section) { ForEach(Section.allCases) { Text($0.rawValue).tag($0) } }
+                Picker("Gift cards", selection: $section) { ForEach(Section.allCases) { Text(L10n.t($0.rawValue)).tag($0) } }
                     .pickerStyle(.segmented).accessibilityIdentifier("giftcards.section")
                 switch section {
                 case .gift: MakeGiftCardView()
@@ -714,7 +736,7 @@ private struct Steps: View {
     let title: String; let items: [(String, String)]
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(title).font(Theme.caption).tracking(1.4).foregroundStyle(Theme.secondary)
+            Text(L10n.t(title)).font(Theme.caption).tracking(1.4).foregroundStyle(Theme.secondary)
             ForEach(Array(items.enumerated()), id: \.offset) { index, item in
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
                     Text("\(index + 1)").font(Theme.caption.weight(.bold)).foregroundStyle(Theme.mint).frame(width: 16)
@@ -748,7 +770,8 @@ private struct MakeGiftCardView: View {
     @State private var design: GiftCardDesign = .initial
     @State private var to = ""
     @State private var from = ""
-    @State private var message = GiftCardDesign.initial.suggestedMessage
+    @State private var message = L10n.t(GiftCardDesign.initial.suggestedMessage, lang: GiftCardLanguage.initial)
+    @State private var cardLang = GiftCardLanguage.initial
     @State private var messageEdited = false
     @State private var error: String?
     @State private var busy = false
@@ -818,7 +841,8 @@ private struct MakeGiftCardView: View {
         }
         .task { if !priceLoaded, !wallet.offlineMode { price = await PriceSources.best()?.usd; priceLoaded = true; await AppLinks.refresh() } }
         .sheet(item: $reclaim, onDismiss: { cards = GiftCardStore.all() }) { r in GiftCardClaimView(preset: r.key, takingBack: true) }
-        .onChange(of: design) { _, d in if !messageEdited { message = d.suggestedMessage } }
+        .onChange(of: design) { _, d in if !messageEdited { message = L10n.t(d.suggestedMessage, lang: cardLang) } }
+        .onChange(of: cardLang) { _, l in if !messageEdited { message = L10n.t(design.suggestedMessage, lang: l) } }
         .onChange(of: wallet.locked) { _, locked in if locked { if let m = made, fundedTx == nil { unfunded = m.card }; forget() } }
         .onChange(of: funding) { _, open in if open { unfunded = nil } else { fundingCard = nil; cards = GiftCardStore.all() } }
         .onDisappear { if !funding { forget() } }
@@ -851,9 +875,16 @@ private struct MakeGiftCardView: View {
 
     private var form: some View {
         VStack(alignment: .leading, spacing: 12) {
-            GiftCardFace(design: design, amount: micro.flatMap { Amounts.format(String($0)) }, to: to, from: from, message: message)
+            GiftCardFace(design: design, amount: micro.flatMap { Amounts.format(String($0)) }, to: to, from: from, message: message, lang: cardLang)
                 .frame(maxWidth: .infinity).accessibilityIdentifier("giftcards.sample")
             GiftThemePicker(design: $design)
+            HStack {
+                Text("CARD LANGUAGE").font(Theme.caption).tracking(1.4).foregroundStyle(Theme.secondary)
+                Spacer()
+                Picker("Card language", selection: $cardLang) {
+                    ForEach(GiftCardLanguage.all, id: \.code) { Text($0.name).tag($0.code) }
+                }.pickerStyle(.menu).tint(Theme.mint).accessibilityIdentifier("giftcards.language")
+            }
             Text("AMOUNT").font(Theme.caption).tracking(1.4).foregroundStyle(Theme.secondary).padding(.top, 4)
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 64), spacing: 8)], spacing: 8) {
                 ForEach(GiftAmounts.usd, id: \.self) { a in chip("$\(a)", on: usd == a) { usd = a } }
@@ -882,7 +913,7 @@ private struct MakeGiftCardView: View {
             Text(twoStep ? "Link plus a code you send separately. Safest."
                          : "Just the link. Quicker, but anyone with the link can claim it.")
                 .font(Theme.caption).foregroundStyle(twoStep ? Theme.secondary : .orange).accessibilityIdentifier("giftcards.modeNote")
-            if let error { Text(error).font(Theme.footnote).foregroundStyle(.orange).accessibilityIdentifier("giftcards.error") }
+            if let error { Text(L10n.t(error)).font(Theme.footnote).foregroundStyle(.orange).accessibilityIdentifier("giftcards.error") }
             Button { typing = false; Task { await make() } } label: { if busy { ProgressView() } else { Label("Make the card", systemImage: "gift") } }
                 .buttonStyle(MintButtonStyle()).disabled(busy || wallet.locked).accessibilityIdentifier("giftcards.make")
         }
@@ -890,7 +921,7 @@ private struct MakeGiftCardView: View {
 
     private func chip(_ title: String, on: Bool, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Text(title).font(Theme.subheadline.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 40)
+            Text(L10n.t(title)).font(Theme.subheadline.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 40)
                 .foregroundStyle(on ? Color.black : Theme.text)
                 .background(on ? Theme.mint : Color.clear).clipShape(RoundedRectangle(cornerRadius: 10))
                 .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(on ? Theme.mint : Theme.secondary.opacity(0.35), lineWidth: 1))
@@ -904,7 +935,7 @@ private struct MakeGiftCardView: View {
         let oneStep = m.card.oneStep == true
         return VStack(alignment: .leading, spacing: 14) {
             if !oneStep { Text("SAVE THE CLAIM CODE").font(Theme.caption).tracking(1.4).foregroundStyle(Theme.mint) }
-            GiftCardFace(design: GiftCardDesign.from(m.card.design), amount: shown, to: m.card.to, from: m.card.from ?? "", message: m.card.message, address: m.card.address)
+            GiftCardFace(design: GiftCardDesign.from(m.card.design), amount: shown, to: m.card.to, from: m.card.from ?? "", message: m.card.message, address: m.card.address, lang: m.card.lang)
                 .frame(maxWidth: .infinity)
             if oneStep {
                 Text("One-step: the link opens the card, no code. Not claimed? Take it back under Your cards.")
@@ -1049,7 +1080,7 @@ private struct MakeGiftCardView: View {
 
     private func field<Content: View>(_ title: String, @ViewBuilder _ content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(title).font(Theme.caption).tracking(1.4).foregroundStyle(Theme.secondary)
+            Text(L10n.t(title)).font(Theme.caption).tracking(1.4).foregroundStyle(Theme.secondary)
             content().textInputAutocapitalization(.sentences).padding(14).themedCard(14)
         }
     }
@@ -1107,7 +1138,7 @@ private struct MakeGiftCardView: View {
             let cents = exact ? nil : dollars.map { NSDecimalNumber(decimal: $0 * 100).intValue }
             let card = MadeGiftCard(address: address, micro: String(value), design: design.rawValue, to: to.trimmingCharacters(in: .whitespaces),
                                     message: message.trimmingCharacters(in: .whitespaces), created: Date(), from: from.trimmingCharacters(in: .whitespaces), usdCents: cents,
-                                    index: index, root: root, oneStep: twoStep ? nil : true)
+                                    index: index, root: root, oneStep: twoStep ? nil : true, lang: cardLang == "en" ? nil : cardLang)
             // The note travels in the message and on the picture, which keeps the link short.
             let link = base + GiftCardMaker.displayParams(design: card.design, to: card.to, from: card.from ?? "", message: "")
             guard GiftCardCodec.parse(link) != nil else { throw AppFailure("Self-check failed. Nothing was made; try again.") }
@@ -1163,7 +1194,7 @@ private struct MakeGiftCardView: View {
         let design = GiftCardDesign.from(m.card.design)
         let amount = Amounts.format(m.card.micro) ?? "0"
         GiftCardPrinting.print(FoldSheet(fold: "fold here · claim QR inside") {
-            GiftCardPrinting.face(GiftCardFace(design: design, amount: amount, to: m.card.to, from: m.card.from ?? "", message: m.card.message, address: m.card.address), width: 390)   // build 45/244 (owner chose option B): 5.4 × 3.4 in, about 30% of the page
+            GiftCardPrinting.face(GiftCardFace(design: design, amount: amount, to: m.card.to, from: m.card.from ?? "", message: m.card.message, address: m.card.address, lang: m.card.lang), width: 390)   // build 45/244 (owner chose option B): 5.4 × 3.4 in, about 30% of the page
             HStack(spacing: 10) { PrintQR(text: GiftCardMaker.balanceLink(m.card.address), size: 56); Text("Scan to check the balance").font(.system(size: 10)) }
         } inside: {
             PrintQR(text: m.link, size: 150)
@@ -1246,7 +1277,7 @@ private struct PaperWalletView: View {
                 SecureField("Type it again", text: $again).textContentType(.newPassword).padding(14).themedCard(14)
                 Text("There is no reset: without this password the paper wallet can’t be opened, by you or anyone.").font(Theme.caption).foregroundStyle(.orange)
             }
-            if let error { Text(error).font(Theme.footnote).foregroundStyle(.orange) }
+            if let error { Text(L10n.t(error)).font(Theme.footnote).foregroundStyle(.orange) }
             Button { Task { await make() } } label: {
                 if busy { HStack { ProgressView(); Text(protect ? "Locking with your password…" : "Making…") } } else { Label("Make the paper wallet", systemImage: "doc.text") }
             }.buttonStyle(MintButtonStyle()).disabled(busy || wallet.locked).accessibilityIdentifier("paper.make")
@@ -1270,12 +1301,12 @@ private struct PaperWalletView: View {
             }
             VStack(alignment: .leading, spacing: 8) {
                 Text("CHECK THE PRINTOUT").font(Theme.caption).tracking(1.4).foregroundStyle(Theme.secondary)
-                Text("Type the key from the paper\(w.protected ? " and your password" : ""). It must open this wallet before you load any NOID.").font(Theme.caption).foregroundStyle(Theme.secondary)
+                Text(w.protected ? "Type the key from the paper and your password. It must open this wallet before you load any NOID." : "Type the key from the paper. It must open this wallet before you load any NOID.").font(Theme.caption).foregroundStyle(Theme.secondary)
                 TextField("Key from the paper", text: $test, axis: .vertical).lineLimit(2...4).textInputAutocapitalization(.never).autocorrectionDisabled()
                     .font(.system(.footnote, design: .monospaced)).padding(12).themedCard(12).accessibilityIdentifier("paper.test")
                 if w.protected { SecureField("Password", text: $testPassword).padding(12).themedCard(12) }
                 Button { Task { await check(w) } } label: { Label("Check", systemImage: "checkmark.shield") }.buttonStyle(MintButtonStyle())
-                if let testResult { Text(testResult).font(Theme.headline).accessibilityIdentifier("paper.testResult") }
+                if let testResult { Text(L10n.t(testResult)).font(Theme.headline).accessibilityIdentifier("paper.testResult") }
             }.padding(16).themedCard(16)
         }
     }

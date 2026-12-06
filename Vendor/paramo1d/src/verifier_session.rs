@@ -194,6 +194,10 @@ impl Session {
         let state = self.verify_bundle(bundle)?;
         Ok((state.height(), Some(state)))
     }
+    /// See `Verifier::verify_independent`. The session's cached result is left as it was.
+    pub(crate) fn verify_independent(&mut self, bundle: &Path) -> Result<(VerifiedState, crate::headers::CheckedHeaders)> {
+        self.verifier.verify_independent(bundle)
+    }
     pub fn discard_resume_headers(&mut self) -> bool {
         let discarded = self.verifier.discard_resume_headers();
         if discarded {

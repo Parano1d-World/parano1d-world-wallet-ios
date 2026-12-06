@@ -120,7 +120,7 @@ struct SaveWalletAddressView: View {
                 }
                 NavigationLink("Manage categories") {ContactCategoryEditor()}
                 Text("Saved on this phone. A name doesn't prove who owns the address.").font(Theme.footnote)
-                if let error {Text(error).foregroundStyle(.orange)}
+                if let error {Text(L10n.t(error)).foregroundStyle(.orange)}
                 Button(saving ? "Saving…" : "Save address") {
                     let scope=root
                     saving=true

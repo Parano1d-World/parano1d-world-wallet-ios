@@ -226,7 +226,7 @@ struct SendView:View {
     /// to name the same block; this says which of them is behind.
     private var nativeBlockReason:String {
         let suffix=" No transaction was signed."
-        guard node.enabled else {return "Enable the device node to send tokens and NFTs from this phone."+suffix}
+        guard node.enabled else {return "Turn on the on-device node to send tokens and NFTs from this device."+suffix}
         guard let chain=node.verifiedHeight,node.verifiedHash != nil else {return "Wait for this phone to finish checking the chain."+suffix}
         guard let state=node.nativeStateHeight else {return "Tokens and NFTs are still downloading. Keep the app open."+suffix}
         if node.nativeStateHash != node.verifiedHash {
@@ -393,7 +393,7 @@ struct SendView:View {
         let destination: String = review?["to"] as? String ?? ""
         let fee: String = Amounts.format(review?["fee_micronoid"] as? String ?? "") ?? "—"
         let total: String = Amounts.format(review?["total_micronoid"] as? String ?? "") ?? "—"
-        return "Send \(displayAmount) NOID to \(destination) with a \(fee) NOID network fee (\(total) NOID in total). Submitted payments cannot be undone."
+        return L10n.f("Send %@ NOID to %@ with a %@ NOID network fee (%@ NOID in total). Submitted payments cannot be undone.",displayAmount,destination,fee,total)
     }
 
     private func scrollingForm(_ scroll: ScrollViewProxy) -> some View {
@@ -448,7 +448,7 @@ struct SendView:View {
                     }
                 }.themedRow()
             }
-            if let error {Text(error).foregroundStyle(.orange).id("payment-error")}
+            if let error {Text(L10n.t(error)).foregroundStyle(.orange).id("payment-error")}
             if offlineHint && !wallet.offlineMode {
                 Button("Turn on Offline mode") {wallet.offlineMode=true;offlineHint=false;error=nil;status="Offline mode is on. Approve and save the payment, then send it over Bluetooth from Chat."}
                     .font(Theme.subheadline.weight(.semibold)).foregroundStyle(Theme.mint)
@@ -480,8 +480,8 @@ struct SendView:View {
                     pendingLedgerList
                 }
                 if busy {ProgressView("Preparing payment…").id("payment-progress")}
-                if let status {Panel {Text(status).font(Theme.caption);if let id=pending?["txid"] as? String {NavigationLink("View receipt") {ReceiptVerificationView(transactionID:id)}}}}
-                if let error {Text(error).foregroundStyle(.orange).font(Theme.caption).id("payment-error")}
+                if let status {Panel {Text(L10n.t(status)).font(Theme.caption);if let id=pending?["txid"] as? String {NavigationLink("View receipt") {ReceiptVerificationView(transactionID:id)}}}}
+                if let error {Text(L10n.t(error)).foregroundStyle(.orange).font(Theme.caption).id("payment-error")}
             if offlineHint && !wallet.offlineMode {
                 Button("Turn on Offline mode") {wallet.offlineMode=true;offlineHint=false;error=nil;status="Offline mode is on. Approve and save the payment, then send it over Bluetooth from Chat."}
                     .font(Theme.subheadline.weight(.semibold)).foregroundStyle(Theme.mint)
@@ -642,7 +642,7 @@ struct SendView:View {
     private var quickAssetAmount:some View {
         Panel {
             Picker("Asset type",selection:Binding(get:{standardKind},set:{chooseStandardKind($0)})) {
-                ForEach(SendAssetKind.allCases,id:\.self) {kind in Text(kind.rawValue).tag(kind)}
+                ForEach(SendAssetKind.allCases,id:\.self) {kind in Text(L10n.t(kind.rawValue)).tag(kind)}
             }.pickerStyle(.segmented)
             if standardKind == .nft {
                 HStack(alignment:.center,spacing:12) {
@@ -832,7 +832,7 @@ struct SendView:View {
     private var assetSection: some View {
         Section {
             Picker("Asset type",selection:Binding(get:{standardKind},set:{chooseStandardKind($0)})) {
-                ForEach(SendAssetKind.allCases,id:\.self) {kind in Text(kind.rawValue).tag(kind)}
+                ForEach(SendAssetKind.allCases,id:\.self) {kind in Text(L10n.t(kind.rawValue)).tag(kind)}
             }.pickerStyle(.segmented)
         }.themedRow(standard: Theme.panel)
     }
@@ -936,7 +936,7 @@ struct SendView:View {
             LabeledContent("Network fee",value:feeEstimate.map {"About "+$0+" NOID"} ?? "Shown before you approve")
             if standardKind == .noid {LabeledContent("Total",value:totalEstimate.map {"About "+$0+" NOID"} ?? "Shown before you approve")}
             if feeEstimate != nil {
-                Text("Estimated from your last \(standardKind == .noid ? "payment" : "transfer"). The exact fee is read from the transaction and shown before you approve.")
+                Text(standardKind == .noid ? "Estimated from your last payment. The exact fee is read from the transaction and shown before you approve." : "Estimated from your last transfer. The exact fee is read from the transaction and shown before you approve.")
                     .font(Theme.caption).foregroundStyle(Theme.secondary)
             }
         }.font(Theme.subheadline).themedRow(standard: Theme.panel)

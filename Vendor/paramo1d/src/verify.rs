@@ -146,6 +146,24 @@ impl Verifier {
                         == state.block_hash
             })
     }
+    /// iOS 57/253 (an iPad's first sync ran out of memory): verify a bundle below the accepted tip (the NFT and token
+    /// snapshot's proof) with the parameters already loaded, instead of loading a second verifier beside this one
+    /// (about 650 MB more at peak). Everything the accepted chain depends on is set aside first and put back
+    /// afterwards, whatever the result, so the check is exactly as independent as a freshly opened verifier.
+    pub(crate) fn verify_independent(&mut self, bundle: &Path) -> Result<(VerifiedState, CheckedHeaders)> {
+        let saved = (
+            self.previous.take(),
+            self.current.take(),
+            self.current_predecessor.take(),
+            self.headers.take(),
+            std::mem::replace(&mut self.resume_headers_only, false),
+        );
+        let result = self.verify_bundle(bundle);
+        let checked = self.headers.take();
+        (self.previous, self.current, self.current_predecessor, self.headers, self.resume_headers_only) = saved;
+        let state = result?;
+        Ok((state, checked.context("independent verification kept no headers")?))
+    }
     pub(crate) fn checked_header(&self, height: u64) -> Result<noid_chain::BlockHeader> {
         self.headers
             .as_ref()

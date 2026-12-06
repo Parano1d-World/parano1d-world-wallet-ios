@@ -57,8 +57,8 @@ struct UnavailableNotice: View {
                 : "Confirm your recovery backup to unlock sending."
         case .online: return "Offline mode is on, so this needs a connection. Your wallet and saved data are still available."
         case .deviceNode: return DeviceNodeBridge.available
-            ? "The device node is off. It checks the chain on this phone and is needed for this."
-            : "This build doesn't include the device node, so chain checks are unavailable."
+            ? "The on-device node is off. It checks the chain on this device and is needed for this."
+            : "This build doesn't include the on-device node, so chain checks are unavailable."
         case .idleNode: return "Your phone is finishing a chain check. This becomes available automatically when it's done."
         }
     }
@@ -66,7 +66,7 @@ struct UnavailableNotice: View {
         switch need {
         case .backup: return wallet.localWallet == nil ? "Add master key" : "Finish recovery backup"
         case .online: return "Go online"
-        case .deviceNode: return DeviceNodeBridge.available ? "Turn on device node" : nil
+        case .deviceNode: return DeviceNodeBridge.available ? "Turn on the on-device node" : nil
         case .idleNode: return nil
         }
     }

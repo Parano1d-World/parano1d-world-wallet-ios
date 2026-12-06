@@ -35,6 +35,7 @@ struct SettingsView: View {
     @State private var watchError: String?
     @State private var confirmLocalErase=false
     @AppStorage("chatOnlineDeliveryEnabled") private var onlineDelivery=false
+    @AppStorage(ChatRequest.allowKey) private var allowRequests=true
     @AppStorage(ChatTranslation.autoKey) private var autoTranslate=true
     @AppStorage(WalletActivityNotifications.balanceKey) private var balanceAlerts=false
     @AppStorage(WalletActivityNotifications.sendKey) private var sendAlerts=false
@@ -103,7 +104,7 @@ struct SettingsView: View {
                     DisclosureGroup("About local key erase") {
                         Text("Off by default. Only wrong app PIN/password entries count, not Face ID or device-passcode failures. A thief can intentionally trigger this erase. Funds remain on-chain and anyone with the original master key can restore them. Pending signed payments may still settle.").font(Theme.caption).foregroundStyle(Theme.secondary)
                     }
-                    if let notice=wallet.notice {Text(notice).font(Theme.caption).foregroundStyle(.orange)}
+                    if let notice=wallet.notice {Text(L10n.t(notice)).font(Theme.caption).foregroundStyle(.orange)}
                 }.themedRow()
                 SettingsSection("Send screen") {
                     Picker("Preferred layout",selection:$sendLayout) {
@@ -126,7 +127,7 @@ struct SettingsView: View {
                             do {try wallet.saveAddress(watchAddress); watchError=nil}
                             catch {watchError=error.localizedDescription}
                         }
-                        if let watchError {Text(watchError).foregroundStyle(.orange)}
+                        if let watchError {Text(L10n.t(watchError)).foregroundStyle(.orange)}
                         Text("Watch-only can't send. Add a master key to send.").font(Theme.caption)
                     }.themedRow()
                 }
@@ -198,7 +199,7 @@ struct SettingsView: View {
                 DisclosureGroup("When alerts arrive") {
                     Text("Wallet alerts cover every wallet under your master key, not only the open one. They appear when this phone next checks the chain: right away while the app is open, and from time to time in the background when iOS allows it. They stop if you swipe the app closed. Private message alerts can arrive within seconds with Instant alerts under Private chat.").font(Theme.caption).foregroundStyle(Theme.secondary)
                 }
-                if let notificationError {Text(notificationError).foregroundStyle(.orange)}
+                if let notificationError {Text(L10n.t(notificationError)).foregroundStyle(.orange)}
                 Button {if let url=URL(string:UIApplication.openSettingsURLString){UIApplication.shared.open(url)}} label: {SettingsLabel(title:"Open iOS notification settings",icon:"gearshape")}
             }.themedRow()
         }.modifier(WalletSettingsSurface()).navigationTitle("Notifications")
@@ -240,9 +241,12 @@ struct SettingsView: View {
                 NavigationLink {ConnectedContactsView()} label: {SettingsLabel(title:"Connected contacts",icon:"person.crop.circle.badge.checkmark",tint:SettingsTint.color("chat"))}
                 Toggle(isOn:$onlineDelivery){SettingsLabel(title:"Online message delivery",icon:"network",tint:Theme.mint)}
                 Text("Encrypted messages over the internet. Paused offline.").font(Theme.caption).foregroundStyle(Theme.secondary)
+                // Build 58/254: on by default (owner 5 Dec). Off drops messages and requests from people who aren't contacts.
+                Toggle(isOn:$allowRequests){SettingsLabel(title:"Allow chat requests",subtitle:"From people who aren't contacts",icon:"person.crop.circle.badge.questionmark",tint:SettingsTint.color("chat"))}
                 if ChatTranslation.autoAvailable {
                     Toggle(isOn:$autoTranslate){SettingsLabel(title:"Auto-translate messages",icon:"translate",tint:SettingsTint.color("chat"))}
                     Text("Into your iPhone's language, on this iPhone with Apple's translator. Messages never leave the phone.").font(Theme.caption).foregroundStyle(Theme.secondary)
+                    NavigationLink {ChatLanguagesView()} label: {SettingsLabel(title:"Chat languages",subtitle:"Download the languages you see in chat",icon:"arrow.down.circle",tint:SettingsTint.color("chat"))}
                 }
             }.themedRow()
             SettingsSection("Safety") {
@@ -257,7 +261,7 @@ struct SettingsView: View {
         Form {
                 SettingsSection("Mesh relay") {
                     Toggle(isOn:$meshRelayEnabled){SettingsLabel(title:"Relay signed nearby messages",icon:"dot.radiowaves.left.and.right",tint:Theme.mint)}
-                    Text(nearby.status).font(Theme.caption).foregroundStyle(Theme.secondary)
+                    Text(L10n.t(nearby.status)).font(Theme.caption).foregroundStyle(Theme.secondary)
                     LabeledContent("Nearby links",value:String(nearby.links))
                     LabeledContent("Carried packets",value:String(nearby.packets.count))
                     DisclosureGroup("How nearby relay works") {
@@ -323,10 +327,10 @@ struct AutoLockSettingsView:View {
             SettingsSection("Inactivity period") {
                 Picker("Auto-lock",selection:$wallet.autoLockSeconds){
                     Text("Off while app is open").tag(0)
-                    Text("30 seconds").tag(30);Text("1 minute").tag(60)
+                    Text("1 minute").tag(60)
                     Text("5 minutes").tag(300);Text("15 minutes").tag(900)
                 }.pickerStyle(.inline)
-                Text("Off keeps the wallet open until you lock it or leave the app; it locks as soon as the app enters the background. Other periods include background time.\(Edition.isPublic ? "" : " Temporary website data is forgotten when the wallet locks; remembered website data is retained.")").font(Theme.footnote).foregroundStyle(Theme.secondary)
+                Text(Edition.isPublic ? "Off keeps the wallet open until you lock it or leave the app; it locks as soon as the app enters the background. Other periods include background time." : "Off keeps the wallet open until you lock it or leave the app; it locks as soon as the app enters the background. Other periods include background time. Temporary website data is forgotten when the wallet locks; remembered website data is retained.").font(Theme.footnote).foregroundStyle(Theme.secondary)
             }.themedRow()
         }.modifier(WalletSettingsSurface()).navigationTitle("Auto-lock")
     }
@@ -347,21 +351,27 @@ struct AppearanceSettingsView: View {
         Look(tag:"terminal",name:"Terminal",detail:"Green on graphite, with flowing code on the lock screen",icon:"terminal.fill"),
         Look(tag:"world",name:"Parano1d World",detail:"Lime on black, like the game",icon:"gamecontroller.fill"),
         Look(tag:"cyber",name:"Cyber",detail:"Pixel headings and outlined panels",icon:"square.grid.3x3.fill")]
+    /// Build 56/252 (owner: "themes collapsed for space, tab organizer tight below, then language"): the look is one row
+    /// that opens its own short list; the tab slots sit right under it.
+    private var currentLook: Look { AppearanceSettingsView.looks.first { $0.tag == appearance } ?? AppearanceSettingsView.looks[0] }
     var body: some View {
         Form {
-            SettingsSection("Main tabs") {PublicTabChoice()}.themedRow()
             SettingsSection("Look") {
-                ForEach(AppearanceSettingsView.looks, id:\.tag) { look in
-                    Button { withAnimation(.easeInOut(duration:0.2)) { appearance = look.tag } } label: {
-                        HStack { SettingsLabel(title:look.name,subtitle:look.detail,icon:look.icon,tint:SettingsTint.color("look")); Spacer()
-                            if appearance == look.tag { Image(systemName:"checkmark.circle.fill").foregroundStyle(Theme.mint).font(.title3) } }
-                        // The whole row is tappable, including the empty space on the right.
-                        .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
-                    }.buttonStyle(.plain).accessibilityAddTraits(appearance == look.tag ? .isSelected : [])
+                NavigationLink { LookChoiceView() } label: {
+                    HStack { SettingsLabel(title:"Look",icon:currentLook.icon,tint:SettingsTint.color("look")); Spacer()
+                        Text(L10n.t(currentLook.name)).font(Theme.caption).foregroundStyle(Theme.secondary) }
                 }
-                DisclosureGroup("About appearance") {
-                    Text("Looks only. Your wallet, sessions and transactions work the same in every look.").font(Theme.caption).foregroundStyle(Theme.secondary)
-                }
+            }.themedRow()
+            SettingsSection("Main tabs") {PublicTabChoice()}.themedRow()
+            // Build 58 (owner: "just put it on 58"): Spanish and Chinese ship in the official app. iOS shows the app in the
+            // phone's language; this opens iOS Settings → Parano1d, where Language picks one just for this app.
+            SettingsSection("Language") {
+                Button {if let url=URL(string:UIApplication.openSettingsURLString){UIApplication.shared.open(url)}} label: {
+                    HStack {SettingsLabel(title:"Language",icon:"globe",tint:SettingsTint.color("look")); Spacer()
+                        Text(L10n.currentLanguageName).font(Theme.caption).foregroundStyle(Theme.secondary)
+                        Image(systemName:"chevron.right").font(Theme.caption).foregroundStyle(Theme.secondary)}
+                        .contentShape(Rectangle())
+                }.buttonStyle(.plain)
             }.themedRow()
             if Theme.terminal {
                 SettingsSection("Lock screen code") {
@@ -372,6 +382,26 @@ struct AppearanceSettingsView: View {
                 }.themedRow()
             }
             SettingsSection("Balances") {Toggle(isOn:$wallet.hideBalances){SettingsLabel(title:"Hide balances and amounts",icon:"eye.slash",tint:Theme.mint)}}.themedRow()
+            SettingsSection("Hidden assets") {NavigationLink {HiddenAssetsView()} label: {SettingsLabel(title:"Hidden tokens and NFTs",icon:"eye.slash.circle",tint:Theme.mint)}}.themedRow()
         }.modifier(WalletSettingsSurface()).navigationTitle("Appearance").id(appearance)
+    }
+}
+
+/// The looks, on their own page (build 56/252). Picking one applies it at once; Back returns to Appearance.
+struct LookChoiceView: View {
+    @AppStorage("appearance") private var appearance = "system"
+    var body: some View {
+        Form {
+            Section {
+                ForEach(AppearanceSettingsView.looks, id:\.tag) { look in
+                    Button { withAnimation(.easeInOut(duration:0.2)) { appearance = look.tag } } label: {
+                        HStack { SettingsLabel(title:look.name,subtitle:look.detail,icon:look.icon,tint:SettingsTint.color("look")); Spacer()
+                            if appearance == look.tag { Image(systemName:"checkmark.circle.fill").foregroundStyle(Theme.mint).font(.title3) } }
+                        // The whole row is tappable, including the empty space on the right.
+                        .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                    }.buttonStyle(.plain).accessibilityAddTraits(appearance == look.tag ? .isSelected : [])
+                }
+            } footer: { Text("Looks only. Your wallet, sessions and transactions work the same in every look.") }.themedRow()
+        }.modifier(WalletSettingsSurface()).navigationTitle("Look").id(appearance)
     }
 }

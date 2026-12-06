@@ -29,7 +29,7 @@ struct NFTFullScreenView: View {
                     .accessibilityLabel(title)
                     .modifier(MacDragOut(image: canSave ? image : nil))
             } else if let failure {
-                Text(failure).font(Theme.subheadline).foregroundStyle(.orange).multilineTextAlignment(.center).padding(30)
+                Text(L10n.t(failure)).font(Theme.subheadline).foregroundStyle(.orange).multilineTextAlignment(.center).padding(30)
             } else {
                 ProgressView("Loading full artwork").tint(Theme.mint).foregroundStyle(.white)
             }
@@ -56,7 +56,7 @@ struct NFTFullScreenView: View {
                 }.foregroundStyle(.white).padding(.horizontal, 16)
                 Spacer()
                 if let status {
-                    Text(status).font(Theme.caption).foregroundStyle(.white).multilineTextAlignment(.center)
+                    Text(L10n.t(status)).font(Theme.caption).foregroundStyle(.white).multilineTextAlignment(.center)
                         .padding(12).background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14)).padding(20)
                 }
             }

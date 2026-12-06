@@ -100,7 +100,7 @@ struct AppLockView:View {
                         Task {await wallet.unlock(usingDevice:true);working=false}
                     }.disabled(working)
                 }
-                if let notice=wallet.notice {Text(notice).font(Theme.footnote).foregroundStyle(.orange)}
+                if let notice=wallet.notice {Text(L10n.t(notice)).font(Theme.footnote).foregroundStyle(.orange)}
                 Button("Forgot app code?") {Task{await wallet.resetAppCode();code=""}}.font(Theme.footnote).disabled(working || wallet.authenticating)
                 if !Theme.terminal {
                     Text("Keep your recovery key safe. The app code can't recover a lost wallet.").font(Theme.caption).foregroundStyle(Theme.secondary).multilineTextAlignment(.center)
@@ -112,6 +112,8 @@ struct AppLockView:View {
             RadialGradient(colors:[Theme.background.opacity(0.88),Theme.background.opacity(0)],center:.center,startRadius:60,endRadius:360).ignoresSafeArea().allowsHitTesting(false)
         } } }.disabled(wallet.authenticating)
         .task {await wallet.loadAppCode()}
+        .onReceive(NotificationCenter.default.publisher(for:UIApplication.protectedDataDidBecomeAvailableNotification)) {_ in if !wallet.appCodeLoaded {Task {await wallet.loadAppCode()}}}
+        .onReceive(NotificationCenter.default.publisher(for:UIApplication.didBecomeActiveNotification)) {_ in if !wallet.appCodeLoaded {Task {await wallet.loadAppCode()}}}
         .onChange(of:phase){_,value in if value == .background {code=""}}
         .onChange(of:code){_,value in if let digits=wallet.appCodeKind?.digits,value.count==digits {unlockWithCode()}}
         .onChange(of:wallet.appCodeLoaded){_,loaded in if loaded,let digits=wallet.appCodeKind?.digits,code.count==digits {unlockWithCode()}}
@@ -136,7 +138,7 @@ struct AppCodeSetupView:View {
                 Text(confirming ? "Confirm your code." : "Make it personal.").font(Theme.editorial(32)).padding(.top,20)
                 Text(confirming ? "Enter the same code again." : "Create an app lock. This is separate from your iPhone passcode.").font(Theme.subheadline).foregroundStyle(Theme.secondary)
                 if let error {
-                    Label(error,systemImage:"exclamationmark.circle")
+                    Label(L10n.t(error),systemImage:"exclamationmark.circle")
                         .font(Theme.subheadline).foregroundStyle(.orange)
                         .frame(maxWidth:.infinity,alignment:.leading)
                         .accessibilityLabel("App lock error: \(error)")

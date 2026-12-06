@@ -31,6 +31,13 @@ struct TabLayout {
         next[slot] = choice
         return next
     }
+    /// Build 56/252 (owner: "tab organizer"): drag a tab row to a new place; Home stays first.
+    static func moving(_ tabs: [WalletTab], from source: IndexSet, to destination: Int) -> [WalletTab] {
+        guard tabs.count == 3, source.allSatisfy({ (0..<3).contains($0) }), (0...3).contains(destination) else { return tabs }
+        var next = tabs
+        next.move(fromOffsets: source, toOffset: destination)
+        return next
+    }
     static func encoded(_ tabs: [WalletTab]) -> String { tabs.map(\.rawValue).joined(separator: ",") }
 }
 
@@ -43,10 +50,10 @@ struct PublicTabChoice: View {
                 get: { TabLayout.read(raw)[slot] },
                 set: { raw = TabLayout.encoded(TabLayout.replacing(TabLayout.read(raw), at: slot, with: $0)) }
             )) {
-                ForEach(TabLayout.choices) { tab in Label { Text(tab.title == "NFTs" ? "NFT gallery" : tab.title) } icon: { TabSymbol(name: tab.icon) }.tag(tab) }
+                ForEach(TabLayout.choices) { tab in Label { Text(L10n.t(tab.title == "NFTs" ? "NFT gallery" : tab.title)) } icon: { TabSymbol(name: tab.icon) }.tag(tab) }
             }
-        }
-        Text("Home always stays first. Picking a tab already in use swaps them.")
+        }.onMove { raw = TabLayout.encoded(TabLayout.moving(TabLayout.read(raw), from: $0, to: $1)) }
+        Text("Home always stays first. Picking a tab already in use swaps them; hold and drag a tab to move it.")
             .font(Theme.caption).foregroundStyle(Theme.secondary)
     }
 }

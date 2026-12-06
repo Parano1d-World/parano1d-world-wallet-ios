@@ -637,7 +637,7 @@ struct RigPairConfirm: View {
             } footer: {
                 Text("Only pair a computer you own. This phone gets its own key, so you can revoke it on the rig at any time. The code works once and expires after 10 minutes.")
             }
-            if let error { Section { Text(error).foregroundStyle(.orange) } }
+            if let error { Section { Text(L10n.t(error)).foregroundStyle(.orange) } }
             Section {
                 Button {
                     Task { await pair() }
@@ -722,7 +722,7 @@ struct RigCard: View {
                 }
             }
             if let issue = store.errors[rig.id] {
-                Text(issue).font(Theme.caption).foregroundStyle(.orange)
+                Text(L10n.t(issue)).font(Theme.caption).foregroundStyle(.orange)
             }
             if let status, !store.controlOff.contains(rig.id) {
                 LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
@@ -888,7 +888,7 @@ struct RigCard: View {
                 }.buttonStyle(MintButtonStyle()).disabled(busy || wallet.locked)
                 if status.running { Text("A new power level restarts the miner briefly.").font(Theme.caption2).foregroundStyle(Theme.secondary) }
             }
-            if let tuneResult { Text(tuneResult).font(Theme.caption).foregroundStyle(Theme.mint) }
+            if let tuneResult { Text(L10n.t(tuneResult)).font(Theme.caption).foregroundStyle(Theme.mint) }
         }
         .padding(12).frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.soft.opacity(0.35), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
@@ -939,7 +939,7 @@ struct RigCard: View {
     private func detailRow(_ icon: String, _ title: String, _ value: String) -> some View {
         HStack(spacing: 12) {
             SettingsIcon(systemName: icon)
-            Text(title).font(Theme.subheadline)
+            Text(L10n.t(title)).font(Theme.subheadline)
             Spacer()
             Text(value).font(Theme.caption).foregroundStyle(Theme.secondary).lineLimit(1).truncationMode(.middle)
         }
@@ -952,7 +952,7 @@ struct RigCard: View {
     }
     private func row(_ title: String, _ value: String) -> some View {
         GridRow {
-            Text(title).font(Theme.caption).foregroundStyle(Theme.secondary)
+            Text(L10n.t(title)).font(Theme.caption).foregroundStyle(Theme.secondary)
             Text(value).font(Theme.subheadline).monospacedDigit().lineLimit(1).truncationMode(.middle)
         }
     }

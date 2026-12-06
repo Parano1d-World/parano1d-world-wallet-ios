@@ -26,6 +26,27 @@ enum ChatText {
         var isPlain: Bool { quote == nil && reaction == nil && quoteAuthor == nil }
     }
 
+    /// Build 57/253 (owner: "In chat if i click on a reply it should take me to that message"): an earlier message a
+    /// reply can point at. `words` is its own text, whitespace collapsed.
+    struct QuoteCandidate { let id: String; let author: String; let words: String }
+    static func quoteCandidate(id: String, author: String, text: String) -> QuoteCandidate {
+        QuoteCandidate(id: id, author: author, words: collapsed(parse(text).plain))
+    }
+    static func collapsed(_ text: String) -> String { text.split(whereSeparator: \.isWhitespace).joined(separator: " ") }
+    /// The message `text` replies to, among `earlier` (oldest first): the linked id when the reply carries one,
+    /// otherwise the newest earlier message from the quoted author whose words match the quote. nil when it isn't shown.
+    static func quotedTarget(of text: String, in earlier: ArraySlice<QuoteCandidate>) -> String? {
+        let parts = parse(text)
+        if let id = parts.quotedMessageID, earlier.contains(where: { $0.id == id }) { return id }
+        guard let quote = parts.quote.map(collapsed), !quote.isEmpty else { return nil }
+        let core = quote.hasSuffix("…") ? String(quote.dropLast()).trimmingCharacters(in: .whitespaces) : quote
+        guard !core.isEmpty else { return nil }
+        for candidate in earlier.reversed() {
+            if let author = parts.quoteAuthor, author != candidate.author { continue }
+            if candidate.words == quote || candidate.words.hasPrefix(core) { return candidate.id }
+        }
+        return nil
+    }
     static func parse(_ text: String) -> Parts {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         // 1. This app's own replies: "↪ Name:\nquoted\n\nreply".
@@ -122,8 +143,19 @@ struct ChatTextView: View {
     let text: String
     /// On-device translation of the message body (build 52/248). nil shows the original only.
     var translation: String? = nil
+    /// Sent by this person (a request card reads "sent").
+    var outgoing: Bool = false
+    /// On-device translation of the quoted text in a reply (build 58/254, owner: "the reply still shows untranslated").
+    var quoteTranslation: String? = nil
+    /// Tapping the quote shows the message it replies to (build 57/253). nil when that message isn't shown.
+    var openQuote: (() -> Void)? = nil
     @State private var showOriginal = false
     var body: some View {
+        // Build 58/254: private chat requests and acceptances show as a card, never as the raw invitation link.
+        if let request = ChatRequest.parse(text) { ChatRequestCard(parsed: request, outgoing: outgoing) }
+        else { message }
+    }
+    @ViewBuilder private var message: some View {
         let parts: ChatText.Parts = ChatText.parse(text)
         let reactedLine: String = Self.reactedLine(parts)
         let quoteLabel: String = Self.quoteLabel(parts)
@@ -142,20 +174,26 @@ struct ChatTextView: View {
                         Text("Replying to " + author).font(Theme.caption2).foregroundStyle(Theme.mint)
                     }
                     if let quote = parts.quote {
-                        Text(quote).font(Theme.caption).foregroundStyle(Theme.secondary).lineLimit(4).fixedSize(horizontal: false, vertical: true)
+                        Text(Self.shown(quote, translation: quoteTranslation, original: showOriginal)).font(Theme.caption).foregroundStyle(Theme.secondary).lineLimit(4).fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 .padding(.horizontal, 10).padding(.vertical, 6).frame(maxWidth: .infinity, alignment: .leading)
                 .background(Theme.secondary.opacity(0.10), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .contentShape(Rectangle())
+                .onTapGesture { openQuote?() }
                 .accessibilityLabel(quoteLabel)
+                .accessibilityAddTraits(openQuote == nil ? [] : .isButton)
+                .accessibilityHint(openQuote == nil ? "" : "Shows the message this replies to")
             }
             if !parts.body.isEmpty {
                 Text(Self.shown(parts.body, translation: translation, original: showOriginal)).font(Theme.body).lineSpacing(4).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
             }
-            if translation != nil {
+            if translation != nil || quoteTranslation != nil {
+                // Build 57/253 (owner: "hard to hit its tiny"): a full-height, full-width tap area.
                 Button { showOriginal.toggle() } label: {
                     Label(showOriginal ? "Show translation" : "Translated · Show original", systemImage: "translate")
-                }.font(Theme.caption2).foregroundStyle(Theme.secondary).buttonStyle(.plain)
+                        .padding(.vertical, 10).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
+                }.font(Theme.caption).foregroundStyle(Theme.secondary).buttonStyle(.plain)
             }
         }.frame(maxWidth: .infinity, alignment: .leading)
     }

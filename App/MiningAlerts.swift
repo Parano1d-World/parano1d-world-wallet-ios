@@ -110,7 +110,7 @@ import BackgroundTasks
             let safety = status.safetyEvent != nil && status.safetyEventAt == state.safetyAt
             if !expected, !safety, defaults.bool(forKey: stoppedKey) {
                 post("mining-stopped-\(rig.id)-\(Int(Date().timeIntervalSince1970))", "Mining stopped on \(name)",
-                     "The computer reports it's no longer mining. Open Mining to check it.")
+                     L10n.t("The computer reports it's no longer mining. Open Mining to check it."))
             }
             state.stopRequestedAt = nil
         }
@@ -137,7 +137,7 @@ import BackgroundTasks
         if state.failures >= 2, !state.offlineNotified {
             if UserDefaults.standard.bool(forKey: offlineKey) {
                 post("mining-offline-\(rig.id)-\(Int(Date().timeIntervalSince1970))", "\(String(rig.label.prefix(40))) is offline",
-                     "The computer, its mining app or its connection isn't answering. Mining, if running, carries on by itself.")
+                     L10n.t("The computer, its mining app or its connection isn't answering. Mining, if running, carries on by itself."))
             }
             state.offlineNotified = true
         }
@@ -227,7 +227,7 @@ struct MiningAlertsSettingsView: View {
                         Text("Alerts come only from the signed status your own computers send this phone. Nothing is sent to a notification service.")
                     }.font(Theme.caption).foregroundStyle(Theme.secondary)
                 }
-                if let notificationError { Text(notificationError).foregroundStyle(.orange) }
+                if let notificationError { Text(L10n.t(notificationError)).foregroundStyle(.orange) }
                 Button { if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) } } label: {
                     SettingsLabel(title: "Open iOS notification settings", icon: "gearshape")
                 }

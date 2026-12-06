@@ -8,7 +8,7 @@ struct AccountsView: View {
     /// Build 237 (owner's recording: wallets with coins said "No activity yet"): each wallet's last verified balance.
     /// Build 41/240 (owner picked "C's total, B's layout"): each wallet is a balance card, with one total for the key.
     /// Balances are the ones this phone verified and saved; nothing is fetched for this page.
-    struct SavedBalance { let micro: UInt64; let amount: String; let height: UInt64 }
+    struct SavedBalance { let micro: UInt64; let amount: String; let height: UInt64; var afterSending = false }
     @State private var savedBalances: [String: SavedBalance] = [:]
     @State private var copiedAddress: String?
     @State private var expandedKeys: Set<String> = []
@@ -23,7 +23,40 @@ struct AccountsView: View {
                 found[account.address] = SavedBalance(micro: micro, amount: amount, height: saved.height)
             }
         }
-        savedBalances = found
+        savedBalances = Self.afterSending(found, pending: await pendingByRoot(wallet.accounts + others))
+    }
+    /// Build 59/255 (owner's screenshots, 5 Dec: Wallet 1 → Wallet 2 showed 106 under the key while 50 was moving):
+    /// the receiving wallet's balance had already caught up while the sending wallet's saved balance was from before
+    /// the send. Each wallet's card now takes off what its own unsettled payments hold, exactly like Home's
+    /// "after sending" line, so a transfer between your own wallets is never counted twice. Display only.
+    private func pendingByRoot(_ accounts: [WalletAccount]) async -> [[String: Any]] {
+        guard !wallet.locked else { return [] }
+        var roots: [String] = []
+        if let root = wallet.accounts.first(where: { $0.index == 0 })?.address { roots.append(root) }
+        for profile in wallet.localWallet?.profiles ?? [] where !roots.contains(profile.address) { roots.append(profile.address) }
+        var results: [[String: Any]] = []
+        for root in roots {
+            guard let directory = try? PaymentStorage.directory(root: root).path,
+                  let result = try? await NativeCore.shared.call(["op": "payment_pending", "journal_directory": directory]) else { continue }
+            results.append(result)
+        }
+        return results
+    }
+    static func afterSending(_ found: [String: SavedBalance], pending results: [[String: Any]]) -> [String: SavedBalance] {
+        guard !results.isEmpty else { return found }
+        let confirmed = PendingLedger.savedConfirmedHeights()
+        var shown = found
+        for (address, saved) in found {
+            var held: UInt64 = 0
+            for result in results {
+                let (sum, overflow) = held.addingReportingOverflow(PendingLedger.total(PendingLedger.outstanding(result, owner: address, balanceHeight: saved.height, confirmed: confirmed)))
+                held = overflow ? held : sum
+            }
+            guard held > 0 else { continue }
+            let left = saved.micro >= held ? saved.micro - held : 0
+            shown[address] = SavedBalance(micro: left, amount: Amounts.format(String(left)) ?? "0", height: saved.height, afterSending: true)
+        }
+        return shown
     }
     /// The sum of the verified balances saved for this key's wallets (nil until at least one is known).
     static func total(_ balances: [UInt64]) -> UInt64? {
@@ -307,7 +340,7 @@ struct AccountsView: View {
                                     addressTools(account.address)
                                     Spacer()
                                     if let saved {
-                                        Label("Verified · block " + saved.height.formatted(), systemImage: "checkmark.shield").font(Theme.caption2).foregroundStyle(Theme.secondary)
+                                        Label(L10n.f(saved.afterSending ? "After sending · block %@" : "Verified · block %@", saved.height.formatted()), systemImage: saved.afterSending ? "clock.arrow.circlepath" : "checkmark.shield").font(Theme.caption2).foregroundStyle(Theme.secondary)
                                     }
                                 }
                             }
@@ -331,7 +364,7 @@ struct AccountsView: View {
                 otherKeys
                 bottomActions
                 if working { ProgressView() }
-                if let message { Text(message).font(Theme.footnote).foregroundStyle(Theme.secondary) }
+                if let message { Text(L10n.t(message)).font(Theme.footnote).foregroundStyle(Theme.secondary) }
             }.padding(24)
         }.background(AmbientBackground()).navigationTitle("Wallets").navigationBarTitleDisplayMode(.inline)
         .task(id: balanceKey) { await loadSavedBalances() }
@@ -441,7 +474,7 @@ struct AccountsView: View {
         guard index != wallet.selectedIndex else { dismiss(); return }
         switching = index
         perform { token in
-            let context = try await wallet.requireAuthentication("Switch wallet account")
+            let context = try await wallet.sessionOrAuthenticate("Switch wallet account")
             guard valid(token) else { return }
             let summary = try await WalletVault.shared.selectAccount(index, context: context)
             guard valid(token) else { return }; wallet.apply(summary); dismiss()

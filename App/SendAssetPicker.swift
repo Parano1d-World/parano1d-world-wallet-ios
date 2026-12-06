@@ -66,7 +66,7 @@ struct SendAssetPicker:View {
                 }
                 if matching.filter({$0.type == "nft"}).isEmpty {Text(data.refreshing ? "Loading NFT holdings…" : "No matching NFTs. Pull down to refresh. Listed NFTs must be unlisted first.").font(Theme.caption).foregroundStyle(Theme.secondary)}
             }.themedRow() }
-            if let issue=data.error {Section("Holdings connection") {Text(issue).font(Theme.caption).foregroundStyle(.orange)}.themedRow()}
+            if let issue=data.error {Section("Holdings connection") {Text(L10n.t(issue)).font(Theme.caption).foregroundStyle(.orange)}.themedRow()}
         }.searchable(text:$query,prompt:"Token name, collection ID or NFT number")
             .refreshable {await data.refreshAndWait(owner:wallet.address,offline:wallet.offlineMode)}
             .scrollContentBackground(.hidden).background(AmbientBackground()).foregroundStyle(Theme.text)

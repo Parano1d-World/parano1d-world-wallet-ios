@@ -308,12 +308,15 @@ fn step_words(op:&str)->&'static str {
 /// Longest any one network step may take (queue wait included). Chain sync keeps its own longer budget.
 fn network_deadline(op:&str)->std::time::Duration {
     std::time::Duration::from_secs(match op {
-        "sync_once"=>900,
+        // Build 58/254 (owner's iPad, 5 Dec 09:35: "Chain check 90.1 s" failing again and again): wallet_balance runs
+        // the whole chain sync first, so on a device's first sync (several minutes on an iPad) a 90 s limit stopped it
+        // every time and it never finished. It now has the same budget as the sync itself.
+        "sync_once"|"wallet_balance"=>900,
         "broadcast_send"|"native_submit"=>45,
         "payment_plan"|"native_prepare"|"native_planning_probe"|"verify_parent"|"payment_epoch_check"=>60,
         "payment_prefetch"=>15,
         "source_crosscheck"=>40,
-        "transaction_status"|"transaction_evidence"|"settle_payment"|"expire_payment"|"wallet_balance"|"receipt_check"|"charge_check"=>90,
+        "transaction_status"|"transaction_evidence"|"settle_payment"|"expire_payment"|"receipt_check"|"charge_check"=>90,
         _=>180,
     })
 }
@@ -476,6 +479,8 @@ mod node_thread_tests {
         assert_ne!(first,network_worker().map(|(generation,_)|generation));
         assert!(network_deadline("broadcast_send")<network_deadline("sync_once"));
         assert_eq!(network_deadline("payment_prefetch").as_secs(),15);
+        // A first sync runs inside wallet_balance; it must never get less time than sync_once.
+        assert!(network_deadline("wallet_balance")>=network_deadline("sync_once"));
         assert_eq!(step_words("payment_plan"),"preparing the review");
         // Cached steps run off the network worker only when the saved chain is already verified in this process.
         assert!(!local_operation(br#"{"op":"payment_plan","use_cached":true}"#));

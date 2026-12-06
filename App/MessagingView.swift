@@ -234,6 +234,8 @@ actor MessageArchive {
                 archive.packets.append(packet);remember([packet.contactID],in:&archive)
                 if packet.received {toChat.append(packet)}
             }
+            // Build 58/254: Settings → Chat → Allow chat requests off drops messages from people who aren't contacts.
+            else if !ChatRequest.allowed {dropped.append(packet.id)}
             else {requests.packets.append(packet)}
         }
         bury(dropped,in:&archive)
@@ -494,6 +496,8 @@ struct MessagingView:View {
     @State private var translated:[String:String]=[:]   // message id -> on-device translation (this screen only)
     @State private var translationTried:Set<String>=[]
     @State private var translateOne:Set<String>=[]   // messages translated from the press-and-hold menu
+    /// The message just jumped to from a reply, outlined for a moment (build 57/253).
+    @State private var flashed:String?
     @State private var confirmBlock=false
     @State private var revealedScreened:Set<String>=[]
     @State private var blockRevision=0
@@ -514,7 +518,7 @@ struct MessagingView:View {
                     identitySection
                     if profile != nil { securitySection; recipientSection }
                     if busy {ProgressView("Opening messages…")}
-                    if let error {Text(error).foregroundStyle(.orange)}
+                    if let error {Text(L10n.t(error)).foregroundStyle(.orange)}
                 }.scrollContentBackground(.hidden)
             }
         }.background(Theme.background).tint(Theme.mint)
@@ -549,7 +553,7 @@ struct MessagingView:View {
                 })
             }
             .alert("Block this contact?",isPresented:$confirmBlock) {
-                Button("Block",role:.destructive) {if let id=currentContactID {PrivateChatBlocks.block(id)}}
+                Button("Block contact",role:.destructive) {if let id=currentContactID {PrivateChatBlocks.block(id)}}
                 Button("Cancel",role:.cancel) {}
             } message: {Text("Their messages will be hidden and you won't be able to message them. You can unblock them in Chat settings.")}
             .onReceive(NotificationCenter.default.publisher(for:PrivateChatBlocks.changed)) {_ in blockRevision += 1}
@@ -564,8 +568,8 @@ struct MessagingView:View {
                         DisclosureGroup("Advanced: import a saved encrypted packet") {receiveSection}
                     }
                     if busy {ProgressView("Working…")}
-                    if let error {Text(error).foregroundStyle(.orange)}
-                    if let relayStatus {Text(relayStatus).font(Theme.caption)}
+                    if let error {Text(L10n.t(error)).foregroundStyle(.orange)}
+                    if let relayStatus {Text(L10n.t(relayStatus)).font(Theme.caption)}
                 }.scrollContentBackground(.hidden).background(AmbientBackground()).navigationTitle("Requests & receipts").keyboardDismissControl()
                     .toolbar {ToolbarItem(placement:.confirmationAction) {Button("Done") {showPayments=false}}}
             }
@@ -600,7 +604,7 @@ struct MessagingView:View {
                             } label: {SettingsLabel(title:"Advanced packet tools",icon:"shippingbox")}.themedRow()
                         }
                         if busy {ProgressView()}
-                        if let error {Text(error).foregroundStyle(.orange)}
+                        if let error {Text(L10n.t(error)).foregroundStyle(.orange)}
                     }.scrollContentBackground(.hidden).background(Theme.background)
                         .navigationTitle("Conversation options").keyboardDismissControl()
                         .toolbar {ToolbarItem(placement:.confirmationAction){Button("Done"){showTools=false}}}
@@ -715,6 +719,29 @@ struct MessagingView:View {
             packet.received == received && visibleText[packet.id].flatMap(cancellationID) == invoiceID
         }
     }
+    /// One message bubble, built here in typed steps so the compiler checks it quickly (build 58/254).
+    private func messageBubble(_ packet:MessageArchive.Packet,text:String,index:Int,candidates:[ChatText.QuoteCandidate],scroll:ScrollViewProxy) -> some View {
+        let shown:String = cancellationID(text) == nil ? SharedAvatar.displayText(text) : "Payment request canceled"
+        let showTranslation:Bool = packet.received && (autoTranslate || translateOne.contains(packet.id))
+        let translation:String? = showTranslation ? translated[packet.id] : nil
+        let target:String? = ChatText.quotedTarget(of:SharedAvatar.displayText(text),in:candidates[..<index])
+        var open:(() -> Void)? = nil
+        if let target { open = { jump(to:target,scroll:scroll) } }
+        let fill:Color = packet.received ? Theme.panel : Theme.soft
+        let edge:Color = Theme.cyber ? Theme.line : Color.clear
+        let ring:CGFloat = flashed == packet.id ? 2 : 0
+        let quoteTranslation:String? = autoTranslate ? translated["q|"+packet.id] : nil
+        return ChatTextView(text:shown,translation:translation,outgoing:!packet.received,quoteTranslation:quoteTranslation,openQuote:open)
+            .padding(14).foregroundStyle(Theme.text)
+            .background(fill,in:RoundedRectangle(cornerRadius:18))
+            .overlay(RoundedRectangle(cornerRadius:18).stroke(edge,lineWidth:1))
+            .overlay(RoundedRectangle(cornerRadius:18).stroke(Theme.mint,lineWidth:ring))
+    }
+    private func jump(to id:String,scroll:ScrollViewProxy) {
+        withAnimation(.easeInOut(duration:0.3)) {scroll.scrollTo(id,anchor:.center)}
+        flashed=id
+        Task {try? await Task.sleep(nanoseconds:1_600_000_000); if flashed == id {withAnimation {flashed=nil}}}
+    }
     private func reply(to packet:MessageArchive.Packet) {
         guard let text=visibleText[packet.id] else{return}
         let summary=paymentCards[packet.id].map { $0.title + ($0.amount.map {" · " + $0 + " NOID"} ?? "") }
@@ -816,10 +843,15 @@ struct MessagingView:View {
                                     .font(Theme.subheadline).foregroundStyle(Theme.secondary).multilineTextAlignment(.center)
                             }.padding(.vertical,42).padding(.horizontal,24)
                         }
-                        ForEach(conversationPackets.filter { packet in
+                        let shownPackets = conversationPackets.filter { packet in
                             guard let text=visibleText[packet.id] else{return true}
                             return cancellationID(text)==nil
-                        }) { packet in
+                        }
+                        let quoteCandidates = shownPackets.map { packet in
+                            ChatText.quoteCandidate(id:packet.id,author:packet.received ? (contact?["name"] as? String ?? "Contact") : (profile?["name"] as? String ?? "You"),
+                                                    text:visibleText[packet.id].map(SharedAvatar.displayText) ?? "")
+                        }
+                        ForEach(Array(shownPackets.enumerated()), id: \.element.id) { index, packet in
                             HStack(alignment:.bottom,spacing:8) {
                                 if !packet.received {Spacer(minLength:38)}
                                 if packet.received {PeerAvatar(identity:contact?["id"] as? String ?? "",name:contact?["name"] as? String ?? "Contact",size:32)}
@@ -839,11 +871,7 @@ struct MessagingView:View {
                                             .themedCard(18)
                                         }.buttonStyle(.plain)
                                     } else if let text=visibleText[packet.id] {
-                                        ChatTextView(text:cancellationID(text) == nil ? SharedAvatar.displayText(text) : "Payment request canceled",
-                                                     translation:packet.received && (autoTranslate || translateOne.contains(packet.id)) ? translated[packet.id] : nil)
-                                            .padding(14).foregroundStyle(Theme.text)
-                                            .background(packet.received ? Theme.panel : Theme.soft,in:RoundedRectangle(cornerRadius:18))
-                                            .overlay(RoundedRectangle(cornerRadius:18).stroke(Theme.cyber ? Theme.line : Color.clear,lineWidth:1))
+                                        messageBubble(packet,text:text,index:index,candidates:quoteCandidates,scroll:scroll)
                                     } else {
                                         Button {
                                             if packet.received {open(String(decoding:packet.envelope,as:UTF8.self),save:false)}
@@ -855,7 +883,7 @@ struct MessagingView:View {
                                         }.disabled(busy)
                                     }
                                     if let failure=packetStatus[packet.id],failure.hasPrefix("Could not open") {
-                                        Text(failure).font(Theme.caption2).foregroundStyle(.orange)
+                                        Text(L10n.t(failure)).font(Theme.caption2).foregroundStyle(.orange)
                                     }
                                     HStack(spacing:10) {
                                         Text(packet.date,style:.time)
@@ -906,8 +934,8 @@ struct MessagingView:View {
                 Button {composing=false;showPayments=true} label:{ThemedLabel("Review payment", systemImage: "doc.text.magnifyingglass")}
                     .padding(10)
             }
-            if let error {Text(error).font(Theme.caption).foregroundStyle(.orange).padding(.horizontal,18)}
-            if let relayStatus {Text(relayStatus).font(Theme.caption2).foregroundStyle(Theme.secondary).lineLimit(2).padding(.horizontal,18).padding(.bottom,6)
+            if let error {Text(L10n.t(error)).font(Theme.caption).foregroundStyle(.orange).padding(.horizontal,18)}
+            if let relayStatus {Text(L10n.t(relayStatus)).font(Theme.caption2).foregroundStyle(Theme.secondary).lineLimit(2).padding(.horizontal,18).padding(.bottom,6)
                 .task(id:relayStatus) {try? await Task.sleep(nanoseconds:5_000_000_000);if self.relayStatus == relayStatus {self.relayStatus=nil}}}
             if busy {ProgressView("Working…").font(Theme.caption).padding(8)}
             if let replySnippet {
@@ -1012,7 +1040,7 @@ struct MessagingView:View {
     private var nearbySection:some View {
         Section("Wallet mesh · Bluetooth") {
             Toggle("Relay encrypted nearby messages",isOn:$meshRelayEnabled)
-            Text(nearby.status)
+            Text(L10n.t(nearby.status))
             Text("Links: \(nearby.links) · Received: \(nearby.receivedCount) · Written: \(nearby.writtenCount)").font(Theme.caption)
             if !nearby.diagnostic.isEmpty {Text(nearby.diagnostic).font(Theme.caption2).foregroundStyle(Theme.secondary)}
             Text("The relay runs across wallet screens and requests iOS background Bluetooth execution. It carries encrypted signed packets. Written packets are not read receipts or proof of payment.").font(Theme.footnote)
@@ -1139,7 +1167,7 @@ struct MessagingView:View {
                     Text("Fetches up to 30 packets per tap. Packets are verified before storage; encrypted text opens for the trusted contact.")
                 }
                 Text("Online delivery sends encrypted packets and public sender/recipient identities to chat.parano1d.org. Relay acceptance is not a read receipt.")
-                if let relayStatus {Text(relayStatus)}
+                if let relayStatus {Text(L10n.t(relayStatus))}
                 Text("Private chat uses X25519/XSalsa20-Poly1305 and Ed25519 authentication. Messaging is not post-quantum. Decrypted text clears on lock or background and reopens from saved ciphertext after unlock.")
                 Text("Nearby carries signed packets and supports store-and-forward when enabled. Receiving a packet never automatically submits a payment. Offline delivery cannot establish final payment settlement.")
             }.themedRow()
@@ -1164,6 +1192,16 @@ struct MessagingView:View {
             guard let raw=visibleText[packet.id],cancellationID(raw) == nil else{continue}
             let body=ChatText.parse(SharedAvatar.displayText(raw)).body.trimmingCharacters(in:.whitespacesAndNewlines)
             if !body.isEmpty && body.count <= 4000 {out[packet.id]=body}
+        }
+        // Build 58/254: the quoted part of replies too, in both directions.
+        if autoTranslate && ChatTranslation.autoAvailable {
+            for packet in conversationPackets.sorted(by:{$0.date>$1.date}).prefix(60) {
+                let key="q|"+packet.id
+                guard translated[key] == nil,!translationTried.contains(key),let raw=visibleText[packet.id],cancellationID(raw) == nil,
+                      let quote=ChatText.parse(SharedAvatar.displayText(raw)).quote?.trimmingCharacters(in:.whitespacesAndNewlines),
+                      !quote.isEmpty,quote.count <= 4000 else{continue}
+                out[key]=quote
+            }
         }
         return out
     }
@@ -1205,7 +1243,7 @@ struct MessagingView:View {
             let after=try await archive.cursor(identity:own)
             let context: LAContext
             if automatic { context = try wallet.messagingRefreshContext() }
-            else { context = try await wallet.requireAuthentication("Check your private message inbox") }
+            else { context = try await wallet.sessionOrAuthenticate("Check your private message inbox") }
             guard valid(token),relayEnabled,!wallet.offlineMode else{return}
             let page=try await InboxPaging.load {limit in
                 guard valid(token),relayEnabled,!wallet.offlineMode else{throw CancellationError()}
@@ -1311,6 +1349,8 @@ struct MessagingView:View {
             try await ContactBook.shared.approve(candidate)
             guard valid(token) else{return}
             relayStatus="Contact saved on this device. Compare its identity with your friend before relying on it."
+            // Build 58/254: they get a private chat request so they can add you back with one tap.
+            await ChatRequest.sendAfterAdding(candidate,wallet:wallet)
         }
     }
     private func shareAvatar() {

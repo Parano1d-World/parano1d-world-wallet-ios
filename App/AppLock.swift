@@ -40,6 +40,7 @@ struct AppCodeRecord:Codable {
         eraseCompleted=try c.decodeIfPresent(Bool.self,forKey:.eraseCompleted) ?? false
     }
 }
+struct AppLockNotReady:Error {}
 protocol AppCodeStorage {func read() throws -> Data?;func save(_ data:Data) throws;func remove() throws}
 struct KeychainAppCode:AppCodeStorage {
     private var query:[String:Any] {[kSecClass as String:kSecClassGenericPassword,kSecAttrService as String:"com.koajent.parano1d.applock.v1",kSecAttrAccount as String:"local",kSecAttrSynchronizable as String:false]}
@@ -47,6 +48,10 @@ struct KeychainAppCode:AppCodeStorage {
         var q=query;q[kSecReturnData as String]=true;q[kSecMatchLimit as String]=kSecMatchLimitOne
         var result:CFTypeRef?;let status=SecItemCopyMatching(q as CFDictionary,&result)
         if status==errSecItemNotFound{return nil}
+        // Build 61/257 (owner's screenshot, 5 Dec: "App-lock Keychain is unavailable (OSStatus -25308)" shown often):
+        // -25308 only means iOS hasn't unlocked the phone's protected storage yet (the app was opened or woken while
+        // the phone was still locked). It isn't a fault; the caller waits and reads again.
+        if status==errSecInteractionNotAllowed{throw AppLockNotReady()}
         guard status==errSecSuccess,let data=result as? Data else{throw AppFailure("App-lock Keychain is unavailable (OSStatus \(status)). Check simulator signing or device Keychain access.")};return data
     }
     func save(_ data:Data) throws {
@@ -109,7 +114,7 @@ actor AppLockStore {
         guard var saved=try record() else{return}
         guard !saved.erasePending else{throw AppFailure("Local wallet erase is pending. Restart the app to complete it.")}
         guard saved.attempts<10 else{throw AppFailure(saved.eraseCompleted ? "The local wallet key was erased. Reset the app code with device authentication, then restore your original master key." : "Too many attempts. Use device authentication to reset the app code. Your wallet has not been erased.")}
-        guard now>=saved.nextAttempt else{throw AppFailure("Try again in \(max(1,Int(ceil(saved.nextAttempt.timeIntervalSince(now))))) seconds.")}
+        guard now>=saved.nextAttempt else{throw AppFailure(L10n.f("Try again in %@ seconds.",String(max(1,Int(ceil(saved.nextAttempt.timeIntervalSince(now)))))))}
         // Persist the attempt before checking, so force-quitting cannot reset it.
         saved.attempts+=1
         saved.nextAttempt=saved.attempts>=5 ? now.addingTimeInterval(60*pow(2,Double(saved.attempts-5))) : .distantPast
@@ -122,7 +127,7 @@ actor AppLockStore {
                 saved.erasePending=false;saved.eraseCompleted=true;try storage.save(JSONEncoder().encode(saved))
                 throw AppFailure("Ten wrong app-code entries erased the local wallet key. Restore only with your original master key.")
             }
-            throw AppFailure("Incorrect \(saved.kind == .password ? "password" : "PIN").")
+            throw AppFailure(saved.kind == .password ? "Incorrect password." : "Incorrect PIN.")
         }
         saved.attempts=0;saved.nextAttempt = .distantPast;try storage.save(JSONEncoder().encode(saved))
     }

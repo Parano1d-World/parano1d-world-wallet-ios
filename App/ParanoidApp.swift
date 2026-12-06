@@ -79,6 +79,11 @@ struct RootView: View {
     @State private var pendingPayLink: WatchHandoffRequest?
     @State private var watchEntry = false
     @State private var selectedTab = 0
+    /// Build 57/253 (owner, 5 Dec: "retain previous place and not default to home unless closed for say 5 minutes"):
+    /// the tab open when the wallet locked, and when. Reopened within 5 minutes, unlocking returns there; later, Home.
+    @AppStorage("resume.tab.v1") private var resumeTab = 0
+    @AppStorage("resume.at.v1") private var resumeAt = 0.0
+    static let resumeWindow: TimeInterval = 5 * 60
     @State private var sentNotice:String?
     /// A gift card link opened from Messages, Mail, the website or the Camera: shown on the Claim screen.
     @State private var giftLink:String?
@@ -153,6 +158,7 @@ struct RootView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var biometricOffer = false
     private let clock = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
+    @State private var lowMemoryTrimmed = false
     private var rootLayout: some View {
         ZStack {
             Theme.background.ignoresSafeArea()
@@ -245,8 +251,12 @@ struct RootView: View {
         .task(id:"display-\(wallet.address)-\(wallet.locked)") {
             if !wallet.locked {await live.restoreDisplay(owner:wallet.address)}
         }
+        .onReceive(NotificationCenter.default.publisher(for: .privateMessageArrived)) { _ in ChatUnread.shared.privateChanged(wallet: wallet) }
+        .onReceive(NotificationCenter.default.publisher(for: .privateMessageRead)) { _ in ChatUnread.shared.privateChanged(wallet: wallet) }
         .onReceive(clock) { date in
             wallet.tick()
+            ChatUnread.shared.tick(wallet: wallet, active: scenePhase == .active)
+            NearbyBridge.tick(transport: nearby, offline: wallet.offlineMode, active: scenePhase == .active)
             if !wallet.address.isEmpty {WalletRelayLifecycle.enrollWallet()}
             WalletRelayLifecycle.configure()
             if scenePhase == .active && !wallet.locked && !wallet.offlineMode && livePrices { quotes.refresh() }
@@ -256,7 +266,8 @@ struct RootView: View {
                let root=wallet.accounts.first(where:{$0.index==0})?.address {
                 Task { await PaymentReconciliation.refreshPending(root:root,node:node) }
             }
-            if scenePhase == .active && !wallet.locked && !wallet.offlineMode && !wallet.address.isEmpty && (live.updated.map { date.timeIntervalSince($0) > 60 } ?? true) { live.refresh(owner: wallet.address, offline: wallet.offlineMode) }
+            if LowMemoryFirstSync.holds(running: node.running, verifiedHeight: node.verifiedHeight), !lowMemoryTrimmed { lowMemoryTrimmed = true; Task { await AssetMedia.shared.trimMemory() } }
+            if scenePhase == .active && !wallet.locked && !wallet.offlineMode && !wallet.address.isEmpty && !LowMemoryFirstSync.holds(running: node.running, verifiedHeight: node.verifiedHeight) && (live.updated.map { date.timeIntervalSince($0) > 60 } ?? true) { live.refresh(owner: wallet.address, offline: wallet.offlineMode) }
             // Speed pass: holdings refresh at once when this phone verifies new State (nativeStateHash below); the
             // timer is only a backstop, so the four State reads no longer hold the lock Review needs every 10 s.
         }
@@ -333,7 +344,8 @@ struct RootView: View {
             }
         }
         .onChange(of: wallet.locked) { _, locked in if !locked { let owner = wallet.address; Task { try? await LastBalanceStore.shared.setCurrent(AddressValidator.valid(owner) ? owner : nil) } } }
-        .onChange(of: wallet.locked) { _, locked in if locked { Task { await AssetMedia.shared.cancelLoads() }; websiteDisplay.expanded = false; live.clear(); node.pauseUnlessChainCheck(); setupMode = nil; settings = false; watchEntry = false; selectedTab = 0; visitedTabs=[0] } }
+        .onChange(of: wallet.locked) { _, locked in if locked { Task { await AssetMedia.shared.cancelLoads() }; websiteDisplay.expanded = false; live.clear(); node.pauseUnlessChainCheck(); setupMode = nil; settings = false; watchEntry = false; resumeTab = selectedTab; resumeAt = Date().timeIntervalSince1970; selectedTab = 0; visitedTabs=[0] }
+            else if resumeTab > 0, resumeTab <= 3, Date().timeIntervalSince1970 - resumeAt < Self.resumeWindow, pendingPayLink == nil, giftLink == nil { selectedTab = resumeTab; visitedTabs.insert(resumeTab) } }
     }
     /// Saves Bluetooth messages addressed to this wallet as soon as they arrive, which also
     /// posts the private-message notification. Without a chat profile nothing is imported.
@@ -469,7 +481,7 @@ struct WatchAddressEntryView: View {
                     .autocorrectionDisabled()
                     .textContentType(.none)
                     .accessibilityIdentifier("watch.address")
-                if let error { Text(error).font(Theme.footnote).foregroundStyle(.orange) }
+                if let error { Text(L10n.t(error)).font(Theme.footnote).foregroundStyle(.orange) }
             } header: { Text("Public Parano1d address") }
             footer: { Text("Follow an address without its key. Watch-only can't send.") }.themedRow()
             Section {
@@ -533,7 +545,7 @@ struct WalletWelcome: View {
                             Button("Start over on this device") { resetRequested = true }
                                 .font(Theme.footnote).foregroundStyle(.orange).frame(minHeight: 44)
                         }
-                        if let notice = wallet.notice { Text(notice).font(Theme.caption).foregroundStyle(.orange) }
+                        if let notice = wallet.notice { Text(L10n.t(notice)).font(Theme.caption).foregroundStyle(.orange) }
                         Text("Never share your master key. We cannot restore it for you.").font(.system(size: 11)).foregroundStyle(Theme.secondary).multilineTextAlignment(.center).frame(maxWidth: .infinity)
                     }.disabled(wallet.authenticating)
                 }.padding(.horizontal, 28).padding(.bottom, 20).frame(minHeight: geometry.size.height)
@@ -723,7 +735,7 @@ struct WalletHome: View {
             Button { withAnimation(.snappy) { showConfirmingItems.toggle() } } label: {
                 HStack(alignment: .firstTextBaseline) {
                     Label("Confirming", systemImage: "clock.arrow.circlepath").font(Theme.subheadline.weight(.semibold)).foregroundStyle(.orange)
-                    Text(summary).font(Theme.caption).foregroundStyle(Theme.secondary)
+                    Text(L10n.t(summary)).font(Theme.caption).foregroundStyle(Theme.secondary)
                     Spacer()
                     Image(systemName: "chevron.right").font(Theme.caption2).foregroundStyle(Theme.secondary).rotationEffect(.degrees(showConfirmingItems ? 90 : 0))
                 }.contentShape(Rectangle())
@@ -760,12 +772,27 @@ struct WalletHome: View {
         return confirming ? "In a block" : "Sending"
     }
     private var collectionNames:[String:String] {(try? JSONDecoder().decode([String:String].self,from:rawCollectionNames)) ?? [:]}
+    @AppStorage(HiddenAssets.storageKey) private var rawHidden=Data()
+
+    /// Build 59/255: touch and hold to hide (Settings › Hidden assets shows them again).
+    private func hideNFTMenu(_ item:NativeItem)->some View {
+        let label:String=collectionName(item.collection)+" #"+item.text("serial")
+        return hideMenu(key:HiddenAssets.nftKey(item),label:label,title:"Hide NFT")
+    }
+    private func hideTokenMenu(_ item:NativeItem)->some View {
+        let label:String=tokenNames[item.asset] ?? (String(item.asset.prefix(12))+"…")
+        return hideMenu(key:HiddenAssets.tokenKey(item.asset),label:label,title:"Hide token")
+    }
+    @ViewBuilder private func hideMenu(key:String,label:String,title:String)->some View {
+        Button {rawHidden=HiddenAssets.encode(HiddenAssets.adding(HiddenAssets.decode(rawHidden),key:key,label:label))} label:{Label(L10n.t(title),systemImage:"eye.slash")}
+    }
     /// Held NFTs plus this wallet's own listed NFTs (view-only, badged "Listed").
     private var ownedNFTs:[NativeItem] {
         var result:[String:NativeItem]=[:]
         for item in live.holdings where item.type == "nft" && item.text("owner") == wallet.address && !item.collection.isEmpty {result[item.nftDisplayID]=item}
         for item in live.listings where item.isListed(by:wallet.address) && !item.collection.isEmpty {result[item.nftDisplayID]=item}
-        return Array(result.values)
+        let hidden=HiddenAssets.decode(rawHidden)
+        return result.values.filter {!HiddenAssets.hides(hidden,$0)}
     }
     private var ownedCollections:[String] {Set(ownedNFTs.map(\.collection)).sorted()}
     private func collectionName(_ id:String)->String {CollectionPresentation.name(id:id,collections:live.collections,names:collectionNames)}
@@ -1018,6 +1045,7 @@ struct WalletHome: View {
                             }
                         }.padding(.vertical,10).overlay(alignment:.top) {Divider()}
                     }.disabled(wallet.localWallet?.recoveryVerified != true)
+                    .contextMenu {hideTokenMenu(item)}
                 }
             }
         }
@@ -1047,7 +1075,7 @@ struct WalletHome: View {
                                 }
                                 VStack(alignment:.leading,spacing:4) {
                                     Text(collectionName(id)).font(Theme.subheadline).lineLimit(1)
-                                    Text("\(items.count) NFT\(items.count == 1 ? "" : "s")").font(Theme.caption).foregroundStyle(Theme.secondary)
+                                    Text(items.count == 1 ? "1 NFT" : "\(items.count) NFTs").font(Theme.caption).foregroundStyle(Theme.secondary)
                                 }
                                 Spacer(minLength:6)
                                 if let floor=collectionFloor(id) {
@@ -1064,6 +1092,7 @@ struct WalletHome: View {
                             Image(systemName:"arrow.up.right.square").frame(width:44,height:44)
                         }.accessibilityLabel("Open \(collectionName(id)) gallery")
                     }.padding(.vertical,10).overlay(alignment:.top){Divider()}
+                    .contextMenu {hideMenu(key:HiddenAssets.collectionKey(id),label:collectionName(id),title:"Hide collection")}
                     if !collapsedCollections.contains(id) {
                         // Organized: NFTs in your wallet first, then the ones you listed, each by number.
                         let sorted=items.sorted {
@@ -1072,10 +1101,10 @@ struct WalletHome: View {
                         }
                         if homeNFTGrid && !textSize.isAccessibilitySize {
                             LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:10),count:min(4,max(2,homeNFTColumns))),spacing:10) {
-                                ForEach(sorted,id:\.nftDisplayID) {item in homeNFTItem(item,grid:true)}
+                                ForEach(sorted,id:\.nftDisplayID) {item in homeNFTItem(item,grid:true).contextMenu {hideNFTMenu(item)}}
                             }
                         } else {
-                            ForEach(sorted,id:\.nftDisplayID) {item in homeNFTItem(item,grid:false)}
+                            ForEach(sorted,id:\.nftDisplayID) {item in homeNFTItem(item,grid:false).contextMenu {hideNFTMenu(item)}}
                         }
                     }
                 }
@@ -1109,7 +1138,8 @@ struct WalletHome: View {
         }
     }
     private var tokenPositions: [NativeItem] {
-        let groups = Dictionary(grouping: live.holdings.filter { $0.type == "token" && $0.text("owner") == wallet.address }, by: \.asset)
+        let hidden = HiddenAssets.decode(rawHidden)
+        let groups = Dictionary(grouping: live.holdings.filter { $0.type == "token" && $0.text("owner") == wallet.address && !HiddenAssets.hides(hidden, $0) }, by: \.asset)
         return groups.keys.sorted().compactMap { asset in
             guard let entries = groups[asset], let first = entries.first else { return nil }
             var units: UInt64 = 0
@@ -1369,7 +1399,7 @@ struct WalletHome: View {
                     balanceNotes
                     HStack(spacing: 8) {
                         Image(systemName: pixelHealthy ? "checkmark" : "exclamationmark.triangle").font(.system(size: 11, weight: .bold))
-                        Text(terminalDetail).font(.system(.caption2, design: .monospaced).weight(.medium)).lineLimit(1).minimumScaleFactor(0.7).privacySensitive()
+                        Text(L10n.t(terminalDetail)).font(.system(.caption2, design: .monospaced).weight(.medium)).lineLimit(1).minimumScaleFactor(0.7).privacySensitive()
                         Spacer(minLength: 4)
                     }.foregroundStyle(pixelHealthy ? Theme.mint : .orange).padding(.top, 12)
                 }.padding(18)
@@ -1400,7 +1430,7 @@ struct WalletHome: View {
     private func terminalTile(_ title: String, icon: String, lit: Bool = false) -> some View {
         VStack(spacing: 7) {
             Image(systemName: icon).font(.body.weight(.medium))
-            Text(title).font(.caption.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.75)
+            Text(L10n.t(title)).font(.caption.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.75)
         }.foregroundStyle(lit ? Color(hex: 0x05140C) : Theme.text)
             .frame(maxWidth: .infinity).frame(minHeight: 70).padding(.vertical, 6)
             .background(lit ? Theme.mint : Theme.panel, in: RoundedRectangle(cornerRadius: 14))
@@ -1418,7 +1448,7 @@ struct WalletHome: View {
             Image(systemName: icon).font(.system(size: 19, weight: .light)).frame(width: 48, height: 48)
                 .background(LinearGradient(colors: [Theme.mint.opacity(0.12), Theme.panel], startPoint: .topLeading, endPoint: .bottomTrailing), in: Circle())
                 .overlay(Circle().stroke(Theme.line, lineWidth: 0.7))
-            Text(title).font(.system(size: 11))
+            Text(L10n.t(title)).font(.system(size: 11))
         }.foregroundStyle(Theme.text).frame(maxWidth: .infinity).padding(.vertical,8).contentShape(Rectangle())
     }
 }

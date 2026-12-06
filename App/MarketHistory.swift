@@ -7,6 +7,7 @@ actor MarketHistoryService {
     func fetch(asset:String,height:UInt64) async throws -> String {
         guard asset.count==64,asset.utf8.allSatisfy({(48...57).contains($0)||(97...102).contains($0)}) else{throw AppFailure("Invalid market identity.")}
         let url=URL(string:"https://tradedata.parano1d.org/history/\(asset)/\(height).json")!
+        guard !ParanoidNetwork.blocked(url) else{throw AppFailure("Price history is off in Parano1d mode. "+ParanoidNetwork.message)}
         var request=URLRequest(url:url);request.timeoutInterval=20;request.cachePolicy = .reloadIgnoringLocalCacheData
         let (stream,response)=try await session.bytes(for:request)
         guard let http=response as? HTTPURLResponse,http.statusCode==200 else{throw AppFailure("Price history is unavailable. Try again later.")}
@@ -57,16 +58,16 @@ struct MarketHistoryView:View {
                     }.chartXAxis{AxisMarks(values:.automatic(desiredCount:3))}.chartYAxis{AxisMarks(position:.trailing,values:.automatic(desiredCount:3))}.frame(height:180).accessibilityLabel("Historical NOID per token by block")
                 }else if wallet.hideBalances {Text("••••••").font(.title)}
                 if let range {Text(range).font(Theme.caption)}
-                if let failure {Text(failure).font(Theme.caption).foregroundStyle(.orange)}
+                if let failure {Text(L10n.t(failure)).font(Theme.caption).foregroundStyle(.orange)}
                 Button("Refresh history"){refresh+=1}.disabled(loading)
-                Text("Service-provided prices; block headers checked against your device node. This does not independently prove executions or complete historical coverage.").font(Theme.caption).foregroundStyle(Theme.secondary)
+                Text("Service-provided prices; block headers checked against your on-device node. This does not independently prove executions or complete historical coverage.").font(Theme.caption).foregroundStyle(Theme.secondary)
             }
         }.task(id:queryKey){await load()}
     }
     @MainActor private func load() async {
         candles=[];range=nil;failure=nil;loading=false
         guard available else{return}
-        guard let height=node.verifiedHeight else{failure="Synchronize the device node to check history.";return}
+        guard let height=node.verifiedHeight else{failure="Let the on-device node finish checking to see history.";return}
         let key=queryKey;loading=true
         defer{if key==queryKey{loading=false}}
         do {

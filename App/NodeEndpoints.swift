@@ -51,7 +51,7 @@ struct NodeEndpointsSettingsView: View {
                         endpoints.append(value); draft = ""; error = nil; save()
                     }.disabled(draft.isEmpty)
                 }
-                if let error { Text(error).font(Theme.caption).foregroundStyle(.orange) }
+                if let error { Text(L10n.t(error)).font(Theme.caption).foregroundStyle(.orange) }
             } header: { Text("Your backup nodes") } footer: {
                 Text("Fast mode tries the Parano1d World node, then your backups in order, then the public node, then mainnet peers. Nodes only carry public chain data and your already signed payment; this phone checks everything they return.")
             }.themedRow()
@@ -64,36 +64,4 @@ struct NodeEndpointsSettingsView: View {
         .modifier(WalletSettingsSurface()).navigationTitle("Backup nodes")
     }
     private func save() { UserDefaults.standard.set(endpoints, forKey: NodeEndpoints.storageKey) }
-}
-
-/// Build 45/244 (owner: "Parano1d mode also uses automatically the correct settings, and when off turns back on the
-/// previous settings"): turning Parano1d mode on saves these settings and sets the private choice for each (no online
-/// chat relay, no instant alerts through the alert service, Bluetooth relay on for nearby delivery). Turning it off puts
-/// back exactly what was there before. A setting changed while Parano1d mode is on is still replaced on the way out.
-@MainActor enum ParanoidModeSettings {
-    private static let savedKey = "paranoidMode.savedSettings.v1"
-    static let managed: [(key: String, value: Bool)] = [
-        ("chatOnlineDeliveryEnabled", false),
-        (InstantAlerts.enabledKey, false),
-        (InstantAlerts.walletEnabledKey, false),
-        ("meshRelayEnabled", true),
-    ]
-    static func changed(on: Bool) {
-        let defaults = UserDefaults.standard
-        if on {
-            guard defaults.dictionary(forKey: savedKey) == nil else { return }
-            var saved: [String: Bool] = [:]
-            for item in managed { if let value = defaults.object(forKey: item.key) as? Bool { saved[item.key] = value } }
-            defaults.set(saved, forKey: savedKey)
-            for item in managed { defaults.set(item.value, forKey: item.key) }
-            InstantAlerts.turnOff()
-        } else {
-            guard let saved = defaults.dictionary(forKey: savedKey) as? [String: Bool] else { return }
-            for item in managed {
-                if let value = saved[item.key] { defaults.set(value, forKey: item.key) } else { defaults.removeObject(forKey: item.key) }
-            }
-            defaults.removeObject(forKey: savedKey)
-        }
-        WalletRelayLifecycle.configure()
-    }
 }

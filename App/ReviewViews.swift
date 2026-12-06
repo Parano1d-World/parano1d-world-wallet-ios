@@ -201,7 +201,7 @@ struct OperationReview:View {
         do {
             let identity=try DeviceNodeBridge.call(["op":"chain_identity"])
             guard let chain=identity["chain_id"] as? String,!chain.isEmpty else{throw AppFailure("Pinned chain identity unavailable.")}
-            guard config == nil || config?.chainID == chain else{throw AppFailure("Gateway chain does not match the phone node.")}
+            guard config == nil || config?.chainID == chain else{throw AppFailure("Gateway chain does not match the on-device node.")}
             if let config {
                 let protocolInfo=try await GatewayClient(config).query(["kind":"protocol"])
                 guard protocolInfo["submission_enabled"] as? Bool == true else{throw AppFailure("This gateway has transaction submission disabled.")}

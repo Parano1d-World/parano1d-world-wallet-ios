@@ -71,7 +71,7 @@ struct AppApprovalView: View {
         ScrollView {
             VStack(spacing: 22) {
                 Image("Brand").resizable().scaledToFit().frame(width: 46, height: 46).padding(.top, 28).accessibilityHidden(true)
-                Text(reason).font(Theme.editorial(26)).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                Text(L10n.t(reason)).font(Theme.editorial(26)).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.isHeader)
                 Text("Enter your app \(kind == .password ? "password" : "PIN")\(biometricName.map { " or use " + $0 } ?? "").")
                     .font(Theme.subheadline).foregroundStyle(Theme.secondary).multilineTextAlignment(.center)

@@ -170,7 +170,7 @@ struct ChatRulesView: View {
         Form {
             Section {
                 ForEach(ChatRules.summary, id: \.1) { icon, title, detail in
-                    Label { VStack(alignment: .leading, spacing: 3) { Text(title); Text(detail).font(Theme.caption).foregroundStyle(Theme.secondary) } } icon: { Image(systemName: icon).foregroundStyle(Theme.mint) }
+                    Label { VStack(alignment: .leading, spacing: 3) { Text(L10n.t(title)); Text(L10n.t(detail)).font(Theme.caption).foregroundStyle(Theme.secondary) } } icon: { Image(systemName: icon).foregroundStyle(Theme.mint) }
                 }
             } footer: { Text("There is no tolerance for objectionable content or abusive users. Report a message by pressing and holding it, or from a conversation's options.") }.themedRow()
             Section { NavigationLink("Blocked contacts") { BlockedContactsView() } }.themedRow()

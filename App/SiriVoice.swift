@@ -111,7 +111,7 @@ struct SiriVoiceSettingsView: View {
             SettingsSection("Never by voice") {
                 Text("Sending NOID, tokens or NFTs · approving payment requests · showing keys or the backup · pairing computers · mining power, temperature limit or safety stop.")
                     .font(Theme.caption).foregroundStyle(Theme.secondary)
-                if let error { Text(error).foregroundStyle(.orange) }
+                if let error { Text(L10n.t(error)).foregroundStyle(.orange) }
             }.themedRow()
         }
         .modifier(WalletSettingsSurface()).navigationTitle("Siri & voice")

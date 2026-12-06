@@ -20,6 +20,8 @@ struct CommunityChatView: View {
         let created: Date
         let createdMS: UInt64
         var safetyReason: String? = nil
+        /// The author's signed public card (build 58/254: lets a member be sent a private chat request).
+        var card: [String: String]? = nil
     }
     @EnvironmentObject private var wallet: WalletState
     @EnvironmentObject private var liveData: LiveData
@@ -48,6 +50,10 @@ struct CommunityChatView: View {
     @State private var translated: [String: String] = [:]
     @State private var translationTried = Set<String>()
     @State private var translateOne = Set<String>()
+    /// The message just jumped to from a reply, outlined for a moment (build 57/253).
+    @State private var flashed: String?
+    private struct MemberRef: Hashable { let identity: String; let name: String; let card: [String: String]? }
+    @State private var member: MemberRef?
     @State private var blockCandidate:String?
     @State private var generation = UUID()
     private var root: String? { wallet.accounts.first(where: { $0.index == 0 })?.address }
@@ -67,6 +73,17 @@ struct CommunityChatView: View {
             let body = ChatText.parse(SharedAvatar.displayText(post.text)).body.trimmingCharacters(in: .whitespacesAndNewlines)
             if !body.isEmpty && body.count <= 4000 { out[post.id] = body }
         }
+        // Build 58/254: the quoted part of replies too, including your own replies to someone else's language.
+        if autoTranslate && ChatTranslation.autoAvailable {
+            for post in posts.filter({ !blocked.contains($0.senderID) }).sorted(by: { $0.created > $1.created }).prefix(60)
+            where post.update == nil && post.safetyReason == nil {
+                let key = "q|" + post.id
+                guard translated[key] == nil, !translationTried.contains(key),
+                      let quote = ChatText.parse(SharedAvatar.displayText(post.text)).quote?.trimmingCharacters(in: .whitespacesAndNewlines),
+                      !quote.isEmpty, quote.count <= 4000 else { continue }
+                out[key] = quote
+            }
+        }
         return out
     }
 
@@ -83,11 +100,13 @@ struct CommunityChatView: View {
                         .disabled(busy || wallet.localWallet?.recoveryVerified != true || name.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
                 }.themedRow()
             }
-            if let error {Text(error).font(Theme.caption).foregroundStyle(.orange).listRowBackground(Color.clear)}
+            if let error {Text(L10n.t(error)).font(Theme.caption).foregroundStyle(.orange).listRowBackground(Color.clear)}
             if busy && posts.isEmpty {ProgressView("Loading public messages…").listRowBackground(Color.clear)}
             Section("Messages") {
                 if posts.isEmpty { Text("No recent messages loaded. Tap Refresh room.").foregroundStyle(Theme.secondary) }
-                ForEach(posts.filter { !blocked.contains($0.senderID) }) { post in
+                let shownPosts = posts.filter { !blocked.contains($0.senderID) }
+                let quoteCandidates = shownPosts.map { ChatText.quoteCandidate(id: $0.id, author: $0.name, text: SharedAvatar.displayText($0.text)) }
+                ForEach(Array(shownPosts.enumerated()), id: \.element.id) { index, post in
                     VStack(alignment: .leading, spacing: 5) {
                         if let decision = moderation.restriction(messageID: post.id, identity: post.senderID) {
                             Label("Hidden by community moderator", systemImage: "eye.slash")
@@ -96,11 +115,13 @@ struct CommunityChatView: View {
                             Text("Appeal: support@koajent.com. This affects this app only.").font(Theme.caption)
                         } else if let reason = post.safetyReason {
                             Label("Public post hidden", systemImage: "eye.slash")
-                            Text(reason).font(Theme.caption).foregroundStyle(Theme.secondary)
+                            Text(L10n.t(reason)).font(Theme.caption).foregroundStyle(Theme.secondary)
                             Text("Long press to report or block this author.").font(Theme.caption)
                         } else {
                         HStack {
-                            NavigationLink {CommunityMemberView(identity:post.senderID,name:post.name)} label: {
+                            // Build 57/253 (owner: taps on "Show original" opened the member page): a NavigationLink in a list row
+                            // makes the whole row open it. Only the avatar and name open the member page now.
+                            Button {member = MemberRef(identity:post.senderID,name:post.name,card:post.card)} label: {
                                 HStack(spacing:10) {
                                     if post.senderID == (profile?["id"] as? String) { PersonalAvatar(root:root ?? "",size:36) }
                                     else { PeerAvatar(identity:post.senderID,name:post.name,size:36,publicOnly:true) }
@@ -111,7 +132,7 @@ struct CommunityChatView: View {
                             Text(post.created, style: .time).font(Theme.caption).foregroundStyle(Theme.secondary)
                         }
                         if let update=post.update { PublicPaymentCard(update:update) }
-                        else { ChatTextView(text:SharedAvatar.displayText(post.text), translation: showsTranslation(post) ? translated[post.id] : nil) }
+                        else { postText(post, index: index, candidates: quoteCandidates, scroll: roomScroll) }
                         HStack(spacing:18) {
                             Button { reply(to:post) } label: { ThemedLabel("Reply", systemImage: "arrowshape.turn.up.left") }
                             Button { copyMessage(post) } label: { ThemedLabel("Copy", systemImage: "doc.on.doc") }
@@ -119,6 +140,8 @@ struct CommunityChatView: View {
                         }
                         Text(String(post.senderID.prefix(12)) + "…").font(.caption.monospaced()).foregroundStyle(Theme.secondary)
                     }.chatBubble()
+                        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Theme.mint, lineWidth: flashed == post.id ? 2 : 0))
+                        .id(post.id)
                         .listRowBackground(Color.clear).listRowSeparator(.hidden)
                         .contextMenu {
                             if post.safetyReason == nil && moderation.restriction(messageID:post.id,identity:post.senderID) == nil {
@@ -129,15 +152,19 @@ struct CommunityChatView: View {
                                     Button("Translate",systemImage:"translate") { translationTried.remove(post.id); translateOne.insert(post.id) }
                                 }
                             }
-                            Button("Report message") { reportCandidate = report(for: post, target: "message") }
-                            Button("Report user") { reportCandidate = report(for: post, target: "user") }
-                            Button("Hide and block",role:.destructive) {blockCandidate=post.senderID}
+                            // Your own posts: no report or block (build 61/257). You can only act on other members.
+                            if !CommunitySelf.isOwn(post.senderID, own: profile?["id"] as? String) {
+                                Button("Report message") { reportCandidate = report(for: post, target: "message") }
+                                Button("Report user") { reportCandidate = report(for: post, target: "user") }
+                                Button("Hide and block",role:.destructive) {blockCandidate=post.senderID}
+                            }
                         }
                 }
                 Color.clear.frame(height:1).id("room-bottom").listRowBackground(Color.clear).listRowSeparator(.hidden)
             }.themedRow()
         }
         .listStyle(.plain).scrollContentBackground(.hidden).background(AmbientBackground()).keyboardDismissControl()
+        .navigationDestination(item: $member) { member in CommunityMemberView(identity:member.identity,name:member.name,card:member.card) }
         // Oldest at the top, newest at the bottom, opening at the newest (build 53/249). Build 54/250 (owner: "show bottom
         // first"): the room opens already at the newest message instead of scrolling down after it appears.
         .defaultScrollAnchor(.bottom)
@@ -229,7 +256,7 @@ struct CommunityChatView: View {
                 }
                 Text("Auto-refresh · every 15 seconds while open").font(Theme.caption).foregroundStyle(Theme.secondary)
                 Button(busy ? "Working…" : "Refresh room") { refresh() }.disabled(busy || wallet.offlineMode)
-                if let status { Text(status).font(Theme.caption).foregroundStyle(Theme.secondary) }
+                if let status { Text(L10n.t(status)).font(Theme.caption).foregroundStyle(Theme.secondary) }
                 }
             }.themedRow()
             Section("Your community profile") {
@@ -287,7 +314,7 @@ struct CommunityChatView: View {
                     Button {self.replySnippet=nil} label:{Image(systemName:"xmark")}.accessibilityLabel("Cancel reply")
                 }.font(Theme.caption).foregroundStyle(Theme.secondary)
             }
-            if let error {Text(error).font(Theme.caption).foregroundStyle(.orange)}
+            if let error {Text(L10n.t(error)).font(Theme.caption).foregroundStyle(.orange)}
             if composedText.utf8.count > CommunityReply.maximumBytes {
                 Text("The full quote and reply exceed the 4,096-byte room limit. Shorten your message or cancel the quote; no text will be cut automatically.")
                     .font(Theme.caption).foregroundStyle(.orange)
@@ -305,6 +332,21 @@ struct CommunityChatView: View {
             .background(Theme.background)
             .overlay(alignment:.top) {Divider().overlay(Theme.line)}
     }
+    /// One post's text, built in typed steps so the compiler checks it quickly (build 58/254).
+    private func postText(_ post: Post, index: Int, candidates: [ChatText.QuoteCandidate], scroll: ScrollViewProxy) -> ChatTextView {
+        let text: String = SharedAvatar.displayText(post.text)
+        let translation: String? = showsTranslation(post) ? translated[post.id] : nil
+        let quoteTranslation: String? = autoTranslate ? translated["q|" + post.id] : nil
+        let target: String? = ChatText.quotedTarget(of: text, in: candidates[..<index])
+        var open: (() -> Void)? = nil
+        if let target { open = { jump(to: target, scroll: scroll) } }
+        return ChatTextView(text: text, translation: translation, quoteTranslation: quoteTranslation, openQuote: open)
+    }
+    private func jump(to id: String, scroll: ScrollViewProxy) {
+        withAnimation(.easeInOut(duration: 0.3)) { scroll.scrollTo(id, anchor: .center) }
+        flashed = id
+        Task { try? await Task.sleep(nanoseconds: 1_600_000_000); if flashed == id { withAnimation { flashed = nil } } }
+    }
     private func reply(to post:Post) {
         guard profile != nil,post.safetyReason == nil,moderation.restriction(messageID:post.id,identity:post.senderID) == nil else{return}
         // A reply quotes what the person wrote themselves, not the quote they carried.
@@ -321,6 +363,7 @@ struct CommunityChatView: View {
         blocked = Set(ids.filter { $0.count == 64 && Data(hex:$0)?.count == 32 }.prefix(250))
     }
     private func block(_ id:String) {
+        guard !CommunitySelf.isOwn(id, own: profile?["id"] as? String) else {return}
         guard id.count == 64, Data(hex:id)?.count == 32, blocked.count < 250 else { return }
         blocked.insert(id)
         saveBlocked()
@@ -400,7 +443,7 @@ struct CommunityChatView: View {
                     let displayName = sender["name"] as? String ?? "Member"
                     let createdDate = Date(timeIntervalSince1970: created.doubleValue / 1000)
                     let safetyReason = screening.reason(sender: senderID, name: displayName, text: text, date: createdDate, screenSpam: update == nil)
-                    items.append(.init(id:id, senderID:senderID, name:displayName, text:text, update:update, created:createdDate, createdMS:created.uint64Value, safetyReason:safetyReason))
+                    items.append(.init(id:id, senderID:senderID, name:displayName, text:text, update:update, created:createdDate, createdMS:created.uint64Value, safetyReason:safetyReason, card:ChatRequest.card(sender)))
                 }
                 guard token == generation, !wallet.locked else { return }
                 for post in items where post.safetyReason == nil && !blocked.contains(post.senderID) && moderation.restriction(messageID:post.id,identity:post.senderID) == nil {
@@ -411,7 +454,9 @@ struct CommunityChatView: View {
                     }
                 }
                 guard token == generation, !wallet.locked, !paranoidMode else { return }
-                posts = Array(items.suffix(30)); status = "Updated at \(Date().formatted(date:.omitted,time:.standard)). Showing \(posts.count) recent signed posts."
+                posts = Array(items.suffix(30))
+                if visible && tabActive && phase == .active { ChatUnread.shared.publicSeen(tip: tip) }
+                status = "Updated at \(Date().formatted(date:.omitted,time:.standard)). Showing \(posts.count) recent signed posts."
             } catch { if token == generation && !automatic { status = nil; self.error = error.localizedDescription } } // a missed background check stays quiet
         }
     }
@@ -461,5 +506,13 @@ struct CommunityChatView: View {
                 refreshAfterPost = true
             } catch { if token == generation { status = nil; self.error = error.localizedDescription } }
         }
+    }
+}
+
+/// Build 61/257: report and block only ever apply to other members, never to yourself.
+enum CommunitySelf {
+    static func isOwn(_ sender:String, own:String?)->Bool {
+        guard let own, !own.isEmpty else {return false}
+        return sender.caseInsensitiveCompare(own) == .orderedSame
     }
 }

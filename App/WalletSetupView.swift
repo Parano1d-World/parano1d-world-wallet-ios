@@ -51,9 +51,10 @@ struct WalletSetupView: View {
                         HStack(spacing: 5) { ForEach(1...3, id: \.self) { index in Capsule().fill(index <= number ? Theme.mint : Theme.line).frame(height: 2) } }.accessibilityLabel("Setup step \(min(number, 3)) of 3")
                     }
                     VStack(alignment: .leading, spacing: 10) {
-                        Text(title).font(Theme.editorial(34)).fixedSize(horizontal: false, vertical: true)
-                        Text(subtitle).font(Theme.subheadline).foregroundStyle(Theme.secondary).lineSpacing(4)
+                        Text(L10n.t(title)).font(Theme.editorial(34)).fixedSize(horizontal: false, vertical: true)
+                        Text(L10n.t(subtitle)).font(Theme.subheadline).foregroundStyle(Theme.secondary).lineSpacing(4)
                     }
+                    SetupChainProgress()
                     if let message { Label(message, systemImage: "exclamationmark.circle").font(Theme.footnote).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("setup.message") }
                     switch step {
                     case .introduction: introduction
@@ -316,7 +317,7 @@ struct WalletSetupView: View {
     private func guidance(_ title: String, detail: String, icon: String) -> some View {
         HStack(alignment: .top, spacing: 15) {
             Image(systemName: icon).font(.system(size: 21, weight: .light)).foregroundStyle(Theme.mint).frame(width: 26)
-            VStack(alignment: .leading, spacing: 6) { Text(title).font(.system(size: 16, weight: .medium)); Text(detail).font(Theme.subheadline).foregroundStyle(Theme.secondary).fixedSize(horizontal: false, vertical: true) }
+            VStack(alignment: .leading, spacing: 6) { Text(L10n.t(title)).font(.system(size: 16, weight: .medium)); Text(L10n.t(detail)).font(Theme.subheadline).foregroundStyle(Theme.secondary).fixedSize(horizontal: false, vertical: true) }
         }
     }
     private func revealKey() {
@@ -379,5 +380,27 @@ enum MasterKeyPrint {
         controller.showsNumberOfCopies = true
         controller.printFormatter = UIMarkupTextPrintFormatter(markupText: html)
         controller.present(animated: true) { _, _, _ in controller.printFormatter = nil }
+    }
+}
+
+
+/// Build 61/257 (simpler first run): the phone starts checking the chain as soon as the wallet exists, while you
+/// write down and confirm your key. This line shows that progress during setup, so the balance is ready (or
+/// nearly) when you reach Home instead of the wait starting there. Display only.
+struct SetupChainProgress: View {
+    @EnvironmentObject private var node: DeviceNode
+    @EnvironmentObject private var wallet: WalletState
+    var body: some View {
+        if node.enabled, !wallet.address.isEmpty, !wallet.offlineMode {
+            if let height = node.verifiedHeight {
+                Label(L10n.f("Chain checked on this phone · block %@", height.formatted()), systemImage: "checkmark.shield")
+                    .font(Theme.caption).foregroundStyle(Theme.mint)
+            } else if node.running {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text(L10n.t(node.syncStage ?? "Checking the chain on this phone while you set up…")).font(Theme.caption).foregroundStyle(Theme.secondary).lineLimit(2)
+                }
+            }
+        }
     }
 }

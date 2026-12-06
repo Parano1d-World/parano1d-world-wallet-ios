@@ -1,0 +1,24 @@
+import Foundation
+
+/// Build 61/257 (owner, 5 Dec: "make sure every feature in Parano1d mode goes peer-to-peer only, with no server use"):
+/// in Parano1d mode nothing that would tell a server which wallet, coins, tokens or NFTs are yours is requested.
+/// Wallet balance, sending and receipts already go to mainnet peers through the on-device node; this closes the
+/// app-side lookups: explorer address history and transaction lookups, NFT artwork and token price history (both
+/// name the exact assets you hold), and a custom data gateway. Private chat keeps working (end-to-end encrypted,
+/// as in upstream Paramo1d's Paranoid mode); the public room stays paused; the NOID price stays (it names nothing).
+enum ParanoidNetwork {
+    static let message = "Off in Parano1d mode: it would tell a server which wallet or assets are yours."
+    /// True when Parano1d mode is on and `url` would reveal this wallet or its assets.
+    static func blocked(_ url: URL) -> Bool { NodeEndpoints.paranoid && revealsWallet(url) }
+    static func revealsWallet(_ url: URL) -> Bool {
+        let host = url.host?.lowercased() ?? ""
+        let path = url.path
+        switch host {
+        case "tradedata.parano1d.org": return true
+        case "parano1d-scan.com", "www.parano1d-scan.com": return path.hasPrefix("/api")
+        case "parano1dworld.com", "www.parano1dworld.com":
+            return path.hasPrefix("/api/explorer/") && !["/api/explorer/price", "/api/explorer/status"].contains(path)
+        default: return false
+        }
+    }
+}

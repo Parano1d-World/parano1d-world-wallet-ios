@@ -75,14 +75,14 @@ struct ReceiptVerificationView:View {
                         if receipt.isEmpty { fetch() } else { verify() }
                     }.buttonStyle(MintButtonStyle()).disabled(!canCheck)
                     if result?.finalized != true {
-                        Text("Checks automatically when the device node is ready and as verified blocks advance.")
+                        Text("Checks automatically when the on-device node is ready and as verified blocks advance.")
                             .font(Theme.caption).foregroundStyle(Theme.secondary)
                     }
                     if node.running && !node.routineCheckRunning && !working { Text("The verifier is finishing another check. Please wait.").font(Theme.caption).foregroundStyle(Theme.secondary) }
                     if receipt.isEmpty { Text(wallet.offlineMode ? "Go online to fetch a receipt, or paste one under Details." : "Fetches the receipt using this public transaction ID, then verifies it on your phone.").font(Theme.caption).foregroundStyle(Theme.secondary) }
                 }
                 if let lookupStatus { Text(lookupStatus).font(Theme.subheadline).foregroundStyle(Theme.secondary) }
-                if let error { Text(error).font(Theme.subheadline).foregroundStyle(.orange) }
+                if let error { Text(L10n.t(error)).font(Theme.subheadline).foregroundStyle(.orange) }
                 if !receipt.isEmpty, (error != nil || result?.finalized == false), !wallet.offlineMode {
                     Button("Refresh chain and check again") { fetch() }.buttonStyle(ThemedButtonStyle()).disabled(working || (node.running && !node.routineCheckRunning) || !node.enabled)
                 }
@@ -303,7 +303,7 @@ struct ReceiptLookupView:View {
                         }.padding(.top,10)
                     }.foregroundStyle(Theme.secondary)
                 }
-                if let message {Text(message).font(Theme.caption).foregroundStyle(.orange)}
+                if let message {Text(L10n.t(message)).font(Theme.caption).foregroundStyle(.orange)}
                 if !entries.isEmpty {Button("Check saved payments again") {checkedHeight=nil;Task {await refresh()}}.disabled(checking || (node.running && !node.routineCheckRunning) || wallet.locked)}
             }.padding(20)
         }.background(AmbientBackground()).navigationTitle("Receipts").keyboardDismissControl()

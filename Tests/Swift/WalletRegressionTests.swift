@@ -395,6 +395,60 @@ import UIKit
     }
 
     /// Build 55/251: an offline payment's time to confirm is estimated from the age of the phone's last verified block.
+    func testChatLanguageIsKnownBeforeTranslating() {
+        #if canImport(Translation) && !targetEnvironment(macCatalyst)
+        XCTAssertEqual(ChatLanguageGuess.language(of: "デバイス・ノードの同期がエラーになります。iPadを使用しています。"), "ja")
+        XCTAssertEqual(ChatLanguageGuess.language(of: "Thank you, I will run some tests on the iPad later today."), "en")
+        XCTAssertNil(ChatLanguageGuess.language(of: "👍"))
+        XCTAssertNil(ChatLanguageGuess.language(of: "12"))
+        XCTAssertEqual(ChatLanguageGuess.base("zh-Hans"), "zh")
+        XCTAssertEqual(ChatLanguageGuess.base("en_US"), "en")
+        #endif
+    }
+
+    func testChatRequestsRoundTripAndRejectLookalikes() {
+        let invitation = "paramo1d://contact/eyJ0ZXN0Ijp0cnVlfQ"
+        let request = ChatRequest.compose(.request, note: "Hi from #parano1d", invitation: invitation)
+        XCTAssertEqual(ChatRequest.parse(request), .init(kind: .request, note: "Hi from #parano1d", invitation: invitation))
+        XCTAssertEqual(ChatRequest.parse(ChatRequest.compose(.accepted, invitation: invitation))?.kind, .accepted)
+        XCTAssertEqual(ChatRequest.parse(ChatRequest.compose(.request, invitation: invitation))?.note, "")
+        XCTAssertNil(ChatRequest.parse("Private chat request\n\nno link here"))
+        XCTAssertNil(ChatRequest.parse("Hello\n\n" + invitation))
+        XCTAssertNil(ChatRequest.parse("Private chat request"))
+        XCTAssertNil(ChatRequest.card(["id": "a", "box_key": "b", "address": "not an address"]))
+    }
+
+    func testChatRequestCanBeWithdrawn() {
+        let invitation = "paramo1d://contact/eyJ0ZXN0Ijp0cnVlfQ"
+        let text = ChatRequest.compose(.withdrawn, invitation: invitation)
+        XCTAssertTrue(text.hasPrefix("Private chat request withdrawn"))
+        XCTAssertEqual(ChatRequest.parse(text)?.kind, .withdrawn)
+        XCTAssertEqual(ChatRequest.parse(ChatRequest.compose(.request, invitation: invitation))?.kind, .request)
+        XCTAssertEqual(ChatRequest.title(.withdrawn), ChatRequest.withdrawnTitle)
+    }
+
+    func testReplyFindsTheMessageItQuotes() {
+        let earlier = [
+            ChatText.quoteCandidate(id:"a",author:"Hana",text:"First note"),
+            ChatText.quoteCandidate(id:"b",author:"Hana",text:"Device node sync shows an error on my iPad."),
+            ChatText.quoteCandidate(id:"c",author:"Bull",text:"Device node sync shows an error on my iPad.")]
+        let reply = CommunityReply.compose(quote:CommunityReply.quote(name:"Hana",message:"Device node sync shows an error on my iPad."),draft:"Thanks, testing now")
+        XCTAssertEqual(ChatText.quotedTarget(of:reply,in:earlier[...]),"b")
+        XCTAssertNil(ChatText.quotedTarget(of:reply,in:earlier[..<1]))
+        XCTAssertNil(ChatText.quotedTarget(of:"Plain message",in:earlier[...]))
+        let shortened = CommunityReply.compose(quote:CommunityReply.quote(name:"Bull",message:"Device node sync…"),draft:"ok")
+        XCTAssertEqual(ChatText.quotedTarget(of:shortened,in:earlier[...]),"c")
+    }
+
+    func testTabRowsMoveAndKeepEveryTab() {
+        let tabs = TabLayout.defaults
+        let moved = TabLayout.moving(tabs, from: IndexSet(integer: 2), to: 0)
+        XCTAssertEqual(moved, [tabs[2], tabs[0], tabs[1]])
+        XCTAssertEqual(Set(moved), Set(tabs))
+        XCTAssertEqual(TabLayout.moving(tabs, from: IndexSet(integer: 5), to: 0), tabs)
+        XCTAssertEqual(TabLayout.read(TabLayout.encoded(moved)), moved)
+    }
+
     func testOfflinePaymentWindow() {
         XCTAssertEqual(PaymentWindow.lastBlock(planHeight: 368_050), 368_064)
         XCTAssertEqual(PaymentWindow.lastBlock(planHeight: 368_064), 368_208)

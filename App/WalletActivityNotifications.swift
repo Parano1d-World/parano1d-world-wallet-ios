@@ -46,7 +46,7 @@ import UserNotifications
     }
     private static func post(id:String,title:String,body:String,route:String?=nil,contactID:String?=nil,thread:String="wallet") {
         let content=UNMutableNotificationContent()
-        content.title=title;content.body=body;content.sound = .default;content.threadIdentifier=thread
+        content.title=L10n.t(title);content.body=L10n.t(body);content.sound = .default;content.threadIdentifier=thread
         if let route {content.userInfo=["route":route,"contactID":contactID ?? ""]}
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier:id,content:content,trigger:nil))
     }

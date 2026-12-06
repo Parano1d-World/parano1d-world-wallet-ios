@@ -41,6 +41,8 @@ actor AssetMedia {
         if let saved=try? await ArtworkDiskCache.shared.read(path,limit:limit) {return saved}
         guard allowNetwork else {throw AppFailure("Artwork is not saved on this device.")}
         let url = URL(string: "https://tradedata.parano1d.org/" + path)!
+        // Parano1d mode: only artwork already saved on this phone (fetching it would name the NFTs you hold).
+        guard !ParanoidNetwork.blocked(url) else { throw AppFailure("Artwork loads outside Parano1d mode. " + ParanoidNetwork.message) }
         var request = URLRequest(url: url); request.timeoutInterval = 15
         // Downloads to a temporary file in one transfer (the old byte-by-byte stream was
         // the main cause of slow NFT artwork), then checks the size before reading it.
@@ -174,7 +176,7 @@ struct AssetThumbnail: View {
                 }
             }.aspectRatio(1,contentMode: .fit).frame(maxWidth: .infinity).clipShape(RoundedRectangle(cornerRadius: 16))
             if allowsRetry, enabled, let failure {
-                Text(failure).font(Theme.caption).foregroundStyle(.orange)
+                Text(L10n.t(failure)).font(Theme.caption).foregroundStyle(.orange)
                 Button("Retry artwork") { retry += 1 }.disabled(loading)
             }
             if showsTitle { Text(media?.name ?? (item.text("serial").isEmpty ? String(item.collection.prefix(10)) : "NFT #" + item.text("serial"))).font(Theme.editorial(17)).foregroundStyle(Theme.text).lineLimit(2) }

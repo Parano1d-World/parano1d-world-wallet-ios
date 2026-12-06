@@ -2,6 +2,124 @@ import XCTest
 @testable import Paranoid
 
 final class SessionRegressionTests:XCTestCase {
+    func testWalletsListNeverCountsAnInternalTransferTwice() {
+        // Wallet 2 sent 50 (+fee) to Wallet 1; Wallet 1 already shows it, Wallet 2's saved balance is from before the send.
+        let found: [String: AccountsView.SavedBalance] = [
+            "w1": .init(micro: 56_207_196, amount: "56.207196", height: 371_038),
+            "w2": .init(micro: 50_000_000, amount: "50", height: 371_036)]
+        let pending: [String: Any] = ["entries": [["owner": "w2", "state": "authorized", "txid": "t1", "local_reserved_total": "50000000"]]]
+        let shown = AccountsView.afterSending(found, pending: [pending])
+        XCTAssertEqual(shown["w2"]?.micro, 0); XCTAssertEqual(shown["w2"]?.afterSending, true)
+        XCTAssertEqual(shown["w1"]?.micro, 56_207_196); XCTAssertEqual(shown["w1"]?.afterSending, false)
+        XCTAssertEqual(AccountsView.total(shown.values.map(\.micro)), 56_207_196)
+        XCTAssertEqual(AccountsView.afterSending(found, pending: [])["w2"]?.micro, 50_000_000)
+    }
+    func testHiddenAssetsHideTokenNFTAndWholeCollection() {
+        let token = NativeItem(fields: ["type": "token", "asset_id": "aa11"])
+        let nft = NativeItem(fields: ["type": "nft", "collection_id": "c1", "serial": "7"])
+        let other = NativeItem(fields: ["type": "nft", "collection_id": "c2", "serial": "7"])
+        var store = HiddenAssets.Store()
+        XCTAssertFalse(HiddenAssets.hides(store, token) || HiddenAssets.hides(store, nft))
+        store = HiddenAssets.adding(store, key: HiddenAssets.tokenKey("aa11"), label: "Junk")
+        XCTAssertTrue(HiddenAssets.hides(store, token)); XCTAssertFalse(HiddenAssets.hides(store, nft))
+        store = HiddenAssets.adding(store, key: HiddenAssets.collectionKey("c1"), label: "Spam")
+        XCTAssertTrue(HiddenAssets.hides(store, nft)); XCTAssertFalse(HiddenAssets.hides(store, other))
+        XCTAssertEqual(HiddenAssets.decode(HiddenAssets.encode(store)), store)
+        XCTAssertEqual(HiddenAssets.decode(Data("not json".utf8)), [:])
+    }
+    func testGiftCardWrittenInItsOwnLanguage() throws {
+        var card = MadeGiftCard(address: "noid1test", micro: "1000000", design: "birthday", to: "Ana", message: "", created: Date(), from: "Grant")
+        XCTAssertEqual(GiftCardMessage.subject(card), "Grant sent you a Parano1d gift card")
+        card.lang = "en"
+        XCTAssertEqual(GiftCardMessage.subject(card), "Grant sent you a Parano1d gift card")
+        // The translations ship in the app bundle; a test run without it only checks the English path.
+        try XCTSkipIf(Bundle.main.path(forResource: "es", ofType: "lproj") == nil, "no app bundle strings")
+        card.lang = "es"
+        XCTAssertEqual(GiftCardMessage.subject(card), "Grant te envió una tarjeta de regalo de Parano1d")
+        XCTAssertTrue(GiftCardMessage.text(card, link: "https://x").contains("¡Hola, Ana!"))
+        XCTAssertEqual(L10n.t("Card language", lang: "zh-Hans"), "卡片语言")
+    }
+    func testColdQRFramesRoundTripInAnyOrderAndRejectDamage() {
+        let body = Data((0..<3000).map { UInt8($0 % 251) })
+        let frames = ColdQR.frames(body, session: "0a1b2c3d")
+        XCTAssertGreaterThan(frames.count, 5)
+        var assembler = ColdQR.Assembler()
+        var result: ColdQR.Step = .ignored
+        for frame in frames.reversed() + [frames[0]] { result = assembler.add(frame); if case .done = result { break } }
+        XCTAssertEqual(result, .done(body))
+        XCTAssertEqual(ColdQR.Assembler().have, 0)
+        var other = ColdQR.Assembler()
+        XCTAssertEqual(other.add("hello"), .ignored)
+        XCTAssertEqual(other.add("P1C1/zzzzzzzz/1/1/AAAA"), .failed("This QR code is damaged."))
+        // One frame swapped for a frame of another message: the whole-message check fails.
+        let wrong = ColdQR.frames(Data(repeating: 7, count: 3000), session: "0a1b2c3d")
+        var mixed = ColdQR.Assembler(); var last: ColdQR.Step = .ignored
+        for (index, frame) in frames.enumerated() { last = mixed.add(index == 2 ? wrong[2] : frame) }
+        XCTAssertEqual(last, .failed("The scan didn't match. Scan again."))
+        XCTAssertTrue(ColdQR.frames(body, session: "bad").isEmpty)
+        // A new session replaces a half-read one.
+        var restart = ColdQR.Assembler(); _ = restart.add(frames[0])
+        let single = ColdQR.frames(Data("hi".utf8), session: "11111111")
+        XCTAssertEqual(restart.add(single[0]), .done(Data("hi".utf8)))
+    }
+    func testColdRequestIsBoundToThisWalletAndTheAppsFeeCap() {
+        let owner = "o1" + String(repeating: "q", count: 58), other = "o1" + String(repeating: "p", count: 58)
+        guard AddressValidator.valid(owner), AddressValidator.valid(other) else { return }   // address format is checked elsewhere
+        let message = ColdWallet.requestMessage(session: "0a1b2c3d", owner: owner, to: other, amountRaw: "1500000", feeRaw: "1000",
+                                                unsignedHex: "00ff10", reviewID: String(repeating: "a", count: 64), chain: String(repeating: "b", count: 64), sendMax: false, validThrough: 9)
+        XCTAssertNotNil(message)
+        var tampered = message!; tampered["maximum_fee_micronoid"] = "999999999"
+        let request = ColdWallet.reviewRequest(tampered, owner: owner)
+        XCTAssertEqual(request?["maximum_fee_micronoid"] as? String, ColdWallet.feeCap)
+        XCTAssertEqual(request?["unsigned_intent"] as? String, "00ff10")
+        XCTAssertEqual(request?["owner"] as? String, owner)
+        XCTAssertNil(ColdWallet.reviewRequest(message!, owner: other), "a request for another wallet is refused")
+        var bad = message!; bad["amount"] = "1.5"
+        XCTAssertNil(ColdWallet.reviewRequest(bad, owner: owner))
+    }
+    func testLowMemoryHoldOnlyOnSmallDevicesDuringFirstCheck() {
+        let small: UInt64 = 3_000_000_000, large: UInt64 = 8_000_000_000
+        XCTAssertTrue(LowMemoryFirstSync.holds(running: true, verifiedHeight: nil, memory: small))
+        XCTAssertFalse(LowMemoryFirstSync.holds(running: true, verifiedHeight: 5, memory: small))
+        XCTAssertFalse(LowMemoryFirstSync.holds(running: false, verifiedHeight: nil, memory: small))
+        XCTAssertFalse(LowMemoryFirstSync.holds(running: true, verifiedHeight: nil, memory: large))
+    }
+    @MainActor func testNearbyBridgeHandsEachPacketOverOnce() {
+        let packets: [(id: String, expires: UInt64)] = [("a", 2_000), ("b", 2_000), ("old", 500), ("c", 2_000), ("d", 2_000), ("e", 2_000), ("f", 2_000)]
+        XCTAssertEqual(NearbyBridge.pending(packets, done: ["a"], attempts: ["b": 3], nowMS: 1_000), ["c", "d", "e", "f"])
+        XCTAssertEqual(NearbyBridge.pending(packets, done: ["a", "c", "d", "e", "f"], attempts: ["b": 2], nowMS: 1_000), ["b"])
+        XCTAssertTrue(NearbyBridge.pending([], done: [], attempts: [:], nowMS: 0).isEmpty)
+    }
+    func testParano1dModeKeepsWalletDataOffServers() {
+        let key = NodeEndpoints.paranoidKey
+        let before = UserDefaults.standard.object(forKey: key)
+        defer { if let before { UserDefaults.standard.set(before, forKey: key) } else { UserDefaults.standard.removeObject(forKey: key) } }
+        let revealing = ["https://tradedata.parano1d.org/history/aa/1.json", "https://tradedata.parano1d.org/m/abc.png",
+                         "https://parano1d-scan.com/api/address/o1x", "https://parano1dworld.com/api/explorer/address?id=o1x",
+                         "https://parano1dworld.com/api/explorer/tx?id=ab"].map { URL(string: $0)! }
+        let harmless = ["https://parano1dworld.com/api/explorer/price", "https://parano1dworld.com/api/explorer/status",
+                        "https://parano1dworld.com/push/v1/ping", "https://parano1dworld.com/#Explorer/tx/ab"].map { URL(string: $0)! }
+        UserDefaults.standard.set(true, forKey: key)
+        for url in revealing { XCTAssertTrue(ParanoidNetwork.blocked(url), url.absoluteString) }
+        for url in harmless { XCTAssertFalse(ParanoidNetwork.blocked(url), url.absoluteString) }
+        XCTAssertNil(GatewayConfiguration.saved)
+        UserDefaults.standard.set(false, forKey: key)
+        for url in revealing { XCTAssertFalse(ParanoidNetwork.blocked(url), url.absoluteString) }
+    }
+    @MainActor func testUnreadBubbleCapsAt99() {
+        XCTAssertEqual(ChatUnread.label(3), "3")
+        XCTAssertEqual(ChatUnread.label(99), "99")
+        XCTAssertEqual(ChatUnread.label(150), "99+")
+    }
+    @MainActor func testAutoLockIsAtLeastOneMinute() {
+        let prior=UserDefaults.standard.object(forKey:"autoLockSeconds")
+        defer { if let prior {UserDefaults.standard.set(prior,forKey:"autoLockSeconds")} else {UserDefaults.standard.removeObject(forKey:"autoLockSeconds")} }
+        UserDefaults.standard.set(30,forKey:"autoLockSeconds")
+        XCTAssertEqual(WalletState().autoLockSeconds,60)
+        UserDefaults.standard.set(300,forKey:"autoLockSeconds")
+        XCTAssertEqual(WalletState().autoLockSeconds,300)
+    }
+
     func testBiometricOfferIsOneTime() {
         BiometricOffer.pending=true
         XCTAssertTrue(BiometricOffer.pending)
@@ -40,5 +158,11 @@ final class SessionRegressionTests:XCTestCase {
         XCTAssertNotNil(PriceFeed.quoteDate("2026-11-15T00:00:00.123Z"))
         XCTAssertNotNil(PriceFeed.quoteDate("2026-11-15T00:00:00Z"))
         XCTAssertNil(PriceFeed.quoteDate("not a timestamp"))
+    }
+    func testYouCannotReportOrBlockYourself() {
+        XCTAssertTrue(CommunitySelf.isOwn("abc123", own: "ABC123"))
+        XCTAssertFalse(CommunitySelf.isOwn("abc123", own: "def456"))
+        XCTAssertFalse(CommunitySelf.isOwn("abc123", own: nil))
+        XCTAssertFalse(CommunitySelf.isOwn("abc123", own: ""))
     }
 }

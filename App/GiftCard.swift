@@ -164,7 +164,7 @@ struct GiftCardClaimView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     if let claimed { done(claimed) } else if let plan { reviewCard(plan) } else if preset != nil { takeBackIntro } else { form }
-                    if let error { Text(error).font(Theme.footnote).foregroundStyle(.orange).accessibilityIdentifier("gift.error") }
+                    if let error { Text(L10n.t(error)).font(Theme.footnote).foregroundStyle(.orange).accessibilityIdentifier("gift.error") }
                     if let stage = node.paymentStage, busy { Label(stage, systemImage: "hourglass").font(Theme.caption).foregroundStyle(Theme.secondary) }
                     Text("You review and approve it like any payment.")
                         .font(Theme.caption2).foregroundStyle(Theme.secondary).padding(.top, 6)

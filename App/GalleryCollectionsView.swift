@@ -13,6 +13,8 @@ struct CollectionsView: View {
     @State private var selected = ""
     init(initialCollection:String = "") { _selected = State(initialValue:initialCollection) }
     @State private var search = ""
+    @AppStorage(HiddenAssets.storageKey) private var rawHidden = Data()
+    private func hide(_ key: String, _ label: String) { rawHidden = HiddenAssets.encode(HiddenAssets.adding(HiddenAssets.decode(rawHidden), key: key, label: label)) }
     @State private var pendingNativeRequest:[String:Any]?
     @State private var reservationChecked=false
     /// Every NFT used by a pending transfer (several can be pending at once).
@@ -25,6 +27,8 @@ struct CollectionsView: View {
         var result: [String:NativeItem] = [:]
         for item in data.holdings where item.type == "nft" && item.text("owner") == wallet.address && !item.collection.isEmpty { result[item.nftDisplayID] = item }
         for item in data.listings where item.text("seller") == wallet.address && !item.collection.isEmpty { result[item.nftDisplayID] = item }
+        let hidden = HiddenAssets.decode(rawHidden)
+        result = result.filter { !HiddenAssets.hides(hidden, $0.value) }
         // Listed NFTs always sit beneath the ones still in your wallet.
         return result.values.sorted {
             let a = $0.isListed(by: wallet.address), b = $1.isListed(by: wallet.address)
@@ -51,14 +55,14 @@ struct CollectionsView: View {
                     TextField(selected.isEmpty ? "Collection name or ID" : "NFT number", text: $search).textInputAutocapitalization(.never).autocorrectionDisabled()
                     if !search.isEmpty { Button { search = "" } label: { Image(systemName: "xmark.circle.fill") }.accessibilityLabel("Clear search") }
                 }.padding(12).themedCard(14)
-                if let issue = data.error { Text(issue).font(Theme.caption).foregroundStyle(.orange) }
+                if let issue = data.error { Text(L10n.t(issue)).font(Theme.caption).foregroundStyle(.orange) }
                 if let height = data.holdingsHeight, let verified = node.verifiedHeight, verified > height, verified - height > 10 {
                     Text("Inventory is updating; recent items may be missing.").font(Theme.caption).foregroundStyle(.orange)
                 }
                 if selected.isEmpty {
-                    LazyVGrid(columns: columns, spacing: 12) { ForEach(ids, id: \.self) { id in collectionCard(id) } }
+                    LazyVGrid(columns: columns, spacing: 12) { ForEach(ids, id: \.self) { id in collectionCard(id).contextMenu { Button { hide(HiddenAssets.collectionKey(id), name(id)) } label: { Label(L10n.t("Hide collection"), systemImage: "eye.slash") } } } }
                 } else {
-                    LazyVGrid(columns: columns, spacing: 12) { ForEach(items, id: \.nftDisplayID) { item in nftCard(item) } }
+                    LazyVGrid(columns: columns, spacing: 12) { ForEach(items, id: \.nftDisplayID) { item in nftCard(item).contextMenu { Button { hide(HiddenAssets.nftKey(item), name(item.collection) + " #" + item.text("serial")) } label: { Label(L10n.t("Hide NFT"), systemImage: "eye.slash") } } } }
                 }
                 if (selected.isEmpty ? ids.isEmpty : items.isEmpty) { emptyState }
             }.padding(.horizontal,16).padding(.vertical,10)
@@ -154,7 +158,7 @@ struct CollectionsView: View {
     private var emptyState: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(data.refreshing ? "Loading NFT inventory…" : "No matching NFTs in this snapshot.").font(Theme.headline)
-            if let issue = node.nativeStateIssue { Text(issue).font(Theme.caption).foregroundStyle(.orange) }
+            if let issue = node.nativeStateIssue { Text(L10n.t(issue)).font(Theme.caption).foregroundStyle(.orange) }
             Button("Refresh inventory") { node.synchronize(unlocked: !wallet.locked, offline: wallet.offlineMode, force: true, owner: wallet.address); data.refresh(owner: wallet.address, offline: wallet.offlineMode, force: true) }.disabled(wallet.offlineMode || node.running)
             if !selected.isEmpty || !search.isEmpty { Button("Show all collections") { selected = ""; search = "" } }
         }.padding(.vertical,20)

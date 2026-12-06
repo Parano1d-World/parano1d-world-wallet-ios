@@ -60,7 +60,7 @@ enum DeviceNodeBridge {
         let pointer=bytes.withUnsafeBytes { raw in paranoid_node_call(raw.bindMemory(to:UInt8.self).baseAddress,bytes.count) }
         guard let pointer else { throw AppFailure("No node response.") };defer{paranoid_node_free(pointer)}
         let data=Data(bytes:pointer,count:strlen(pointer))
-        guard let envelope=try JSONSerialization.jsonObject(with:data) as? [String:Any] else {throw AppFailure("Invalid device node response.")}
+        guard let envelope=try JSONSerialization.jsonObject(with:data) as? [String:Any] else {throw AppFailure("Invalid on-device node response.")}
         guard envelope["ok"] as? Bool == true,let result=envelope["result"] as? [String:Any] else {
             let detail=(envelope["error"] as? String).flatMap{$0.count<=360 && !$0.contains("\n") ? $0 : nil}
             throw AppFailure(detail ?? "Node verification failed or was paused. No verified state was advanced.")
@@ -222,7 +222,7 @@ enum NodeWork {
     }
     func verifyReceipt(_ hex:String, transactionID:String) async throws -> VerifiedReceipt {
         yieldRoutineCheck()
-        guard enabled,DeviceNodeBridge.available,!running else { throw AppFailure("Enable the device node and wait for its current verification to finish.") }
+        guard enabled,DeviceNodeBridge.available,!running else { throw AppFailure("Turn on the on-device node and wait for its current check to finish.") }
         let receipt=try ReceiptInput(hex:hex,transactionID:transactionID)
         guard let artifacts=Bundle.main.url(forResource:"NodeParameters",withExtension:nil) else { throw AppFailure("Node verification parameters are missing.") }
         let directory=try FileManager.default.url(for:.applicationSupportDirectory,in:.userDomainMask,appropriateFor:nil,create:false).appendingPathComponent("VerifiedNode",isDirectory:true)
@@ -339,7 +339,7 @@ enum NodeWork {
     /// `quiet` (build 230, background plan while typing): never interrupts or waits for a chain check, shows no step
     /// text and records no step time. It simply doesn't run if the node is busy.
     func paymentOperation(_ input:[String:Any],quiet:Bool=false) async throws -> [String:Any] {
-        guard enabled,DeviceNodeBridge.available else{throw AppFailure("Turn on Device node first.")}
+        guard enabled,DeviceNodeBridge.available else{throw AppFailure("Turn on the on-device node first.")}
         if quiet {
             // Build 236: a plan from saved verified data runs beside a chain check (the node engine keeps them apart).
             guard input["op"] as? String=="payment_plan",input["use_cached"] as? Bool==true,
@@ -370,7 +370,7 @@ enum NodeWork {
                 try await Task.sleep(nanoseconds:300_000_000)
             }
         }
-        guard !running else{throw AppFailure("The device node is still checking the chain. Try again in a minute.")}
+        guard !running else{throw AppFailure("The on-device node is still checking the chain. Try again in a minute.")}
         guard let op=input["op"] as? String,["payment_plan","payment_epoch_check","broadcast_send","native_submit","native_prepare","native_planning_probe","transaction_status","settle_payment","verify_parent","expire_payment","payment_outcome","market_history"].contains(op) else{throw AppFailure("Unsupported node action.")}
         guard let artifacts=Bundle.main.url(forResource:"NodeParameters",withExtension:nil) else{throw AppFailure("Verification parameters are missing.")}
         let directory=try FileManager.default.url(for:.applicationSupportDirectory,in:.userDomainMask,appropriateFor:nil,create:true).appendingPathComponent("VerifiedNode",isDirectory:true)
@@ -604,7 +604,8 @@ enum NodeWork {
     }
     func pollProgress() {
         guard running,phase == "Verifying",DeviceNodeBridge.available else{return}
-        if let started=syncStartedAt,Date().timeIntervalSince(started)>600 {
+        // Build 58/254: matches the node's own 15-minute budget, so a slower device's first sync can finish.
+        if let started=syncStartedAt,Date().timeIntervalSince(started)>900 {
             pause()
             scheduleRetry(AppFailure("Checking took too long. It will try again."))
             return
@@ -707,10 +708,10 @@ struct DeviceNodeView:View {
         Form {
             // Status first in plain words; engineering details folded under Diagnostics.
             Section {
-                Toggle("Enable device node",isOn:$node.enabled).disabled(!DeviceNodeBridge.available)
+                Toggle("On-device node",isOn:$node.enabled).disabled(!DeviceNodeBridge.available)
                 let status=NodeHeaderStatus.current(enabled:node.enabled,offline:wallet.offlineMode,framework:DeviceNodeBridge.available,
                     phase:node.phase,error:node.error,verifiedAt:node.verifiedAt,now:Date(),network:NetworkReach.shared.online)
-                LabeledContent("Status",value:status.rawValue)
+                LabeledContent("Status",value:L10n.t(status.rawValue))
                 if let height=node.verifiedHeight { LabeledContent("Verified block",value:height.formatted()) }
                 if let time=node.verifiedAt { LabeledContent("Last verified") { Text(time,style:.relative) + Text(" ago") } }
                 if !NodeEndpoints.paranoid {
@@ -735,8 +736,8 @@ struct DeviceNodeView:View {
                     Button("Verify now") { node.synchronize(unlocked:!wallet.locked,offline:wallet.offlineMode,force:true,owner:wallet.address) }
                         .disabled(wallet.offlineMode || wallet.locked || !DeviceNodeBridge.available || node.running)
                 }
-                if let error=node.error { Text(error).font(Theme.footnote).foregroundStyle(.orange) }
-                if let issue=node.nativeStateIssue {Text(issue).font(Theme.footnote).foregroundStyle(.orange)}
+                if let error=node.error { Text(L10n.t(error)).font(Theme.footnote).foregroundStyle(.orange) }
+                if let issue=node.nativeStateIssue {Text(L10n.t(issue)).font(Theme.footnote).foregroundStyle(.orange)}
                 if let retry=node.retryAt, node.enabled && !wallet.offlineMode, node.error != nil {
                     Text("Trying again ") + Text(retry,style:.relative)
                 }
@@ -754,7 +755,7 @@ struct DeviceNodeView:View {
                     Text("Checks the blockchain on this phone. It doesn't mine.").font(Theme.footnote).foregroundStyle(Theme.secondary)
                 }
             }.themedRow()
-        }.modifier(WalletSettingsSurface()).navigationTitle("Device node")
+        }.modifier(WalletSettingsSurface()).navigationTitle("On-device node")
             .onChange(of:wallet.address) {_,_ in planningProbe=nil;planningProbeError=nil}
             .onChange(of:node.verifiedHash) {_,_ in planningProbe=nil;planningProbeError=nil}
     }
@@ -804,7 +805,7 @@ struct NodeStatusBadge: View {
                 HStack(spacing: 6) {
                     // While the node verifies, the sync icon itself turns; there is no separate spinner.
                     NodeStatusSymbol(name: status.symbol, spinning: status == .synchronizing)
-                    Text(status.rawValue)
+                    Text(L10n.t(status.rawValue))
                 }
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(status == .synced ? Theme.mint : status == .needsAttention ? Color.orange : Theme.secondary)
@@ -920,7 +921,7 @@ struct PaymentTimingView: View {
                     }
                     Text((entry.waitMs>200 ? String(format:"Waited %.1f s for the node · ",Double(entry.waitMs)/1000) : "")+entry.at.formatted(date:.omitted,time:.standard))
                         .font(Theme.caption).foregroundStyle(Theme.secondary)
-                    if let detail=entry.detail {Text(detail).font(Theme.caption).foregroundStyle(Theme.secondary)}
+                    if let detail=entry.detail {Text(L10n.t(detail)).font(Theme.caption).foregroundStyle(Theme.secondary)}
                 }
             }
             }

@@ -27,7 +27,7 @@ struct ContactNFTGallery:View {
                 }
             }.themedRow()
             if loading {ProgressView("Loading collection…")}
-            if let error {Text(error).foregroundStyle(.orange);Button("Retry"){Task{await refresh()}}}
+            if let error {Text(L10n.t(error)).foregroundStyle(.orange);Button("Retry"){Task{await refresh()}}}
             ForEach(items) {item in
                 NavigationLink {NFTDetail(item:item)} label:{
                     HStack {

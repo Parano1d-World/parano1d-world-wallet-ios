@@ -1310,6 +1310,38 @@ async fn advance_native_suffix(
 /// Install the newest usable snapshot, then apply recent verified blocks so
 /// asset State reaches the verified boundary. A catch-up failure keeps the
 /// snapshot result (display only; Send stays blocked) and reports why.
+/// iOS 57/253: if iOS stops the app while NFT and token data is being installed (an older device short on
+/// memory), the attempt marker stays behind. After two interrupted attempts within an hour the install is paused
+/// for the rest of that hour, so the app isn't stopped over and over; the verified chain, NOID balance and
+/// payments are unaffected. A finished attempt (installed or failed normally) clears the marker.
+async fn ensure_native_state_guarded(
+    network: &Network,
+    peer: PeerId,
+    state: &crate::VerifiedState,
+    directory: &Path,
+    verifier: &mut crate::verifier_session::Session,
+    artifacts: &Path,
+    data_directory: &Path,
+) -> Result<serde_json::Value> {
+    let marker = data_directory.join("native-install-attempt.json");
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_secs();
+    let mut tries = 0;
+    if let Ok(bytes) = artifacts::read_bounded(&marker, 4096) {
+        if let Ok(saved) = serde_json::from_slice::<serde_json::Value>(&bytes) {
+            if saved["at"].as_u64().is_some_and(|at| now.saturating_sub(at) < 3600) {
+                tries = saved["tries"].as_u64().unwrap_or(0);
+            }
+        }
+    }
+    if tries >= 2 {
+        anyhow::bail!("NFT and token data paused: the last install was interrupted twice, likely low memory. It will try again within an hour.");
+    }
+    fs::write(&marker, serde_json::to_vec(&serde_json::json!({"at": now, "tries": tries + 1}))?)?;
+    let result = ensure_native_state(network, peer, state, directory, verifier, artifacts, data_directory).await;
+    let _ = fs::remove_file(&marker);
+    result
+}
+
 async fn ensure_native_state(
     network: &Network,
     peer: PeerId,
@@ -1460,22 +1492,24 @@ async fn ensure_native_snapshot(
         let boundary = noid_p2p::object_protocol::ChainPoint::new(plan.tip_height, plan.tip_hash);
         fetch_bundle(network, source, boundary, &snapshot_bundle, verifier, Some(directory)).await?;
         // A proof below the accepted tip cannot be fed to the monotonic
-        // verifier session. Verify it independently with a fresh verifier.
-        let mut independent = crate::Verifier::open(artifacts, crate::MatrixMode::Streaming)?;
-        let snapshot_verified = independent.verify_bundle(&snapshot_bundle)?;
-        (snapshot_verified, snapshot_bundle, Some(temp), Some(independent))
+        // verifier session. Verify it independently: iOS 57/253 does that with
+        // the session's loaded parameters (accepted chain set aside and restored)
+        // instead of opening a second verifier, which roughly doubled peak memory.
+        let _ = artifacts;
+        let (snapshot_verified, snapshot_headers) = verifier.verify_independent(&snapshot_bundle)?;
+        (snapshot_verified, snapshot_bundle, Some(temp), Some(snapshot_headers))
     };
     ensure!(native_verified.height() == plan.tip_height
         && native_verified.block_hash() == hex::encode(plan.tip_hash)
         && native_verified.state_root() == hex::encode(plan.state_root),
         "snapshot proof and peer manifest disagree");
     let header = if let Some(independent) = &snapshot_verifier {
-        independent.checked_header(plan.tip_height)?
+        independent.at(plan.tip_height)?
     } else { verifier.checked_header(plan.tip_height)? };
     if !crate::mobile_state::installed_at(&native_db, &plan)? {
         let anchor_height = noid_chain::consensus::epoch_anchor::tx_epoch_anchor_height_for_child(header.height);
         let anchor = if let Some(independent) = &snapshot_verifier {
-            independent.checked_header(anchor_height)?
+            independent.at(anchor_height)?
         } else { verifier.checked_header(anchor_height)? };
         let staging_dir = data_directory.join("NativeStaging");
         fs::create_dir_all(&staging_dir)?;
@@ -1759,7 +1793,7 @@ pub fn run(
                     // iOS: keep asset State current with the reused boundary.
                     if let (Some(directory), Some((peer, _))) = (previous.as_ref(), candidates.first()) {
                         let state = verifier.verify_bundle(directory)?;
-                        match ensure_native_state(&network, *peer, &state, directory, verifier, &artifacts_for_snapshot, &data_directory).await {
+                        match ensure_native_state_guarded(&network, *peer, &state, directory, verifier, &artifacts_for_snapshot, &data_directory).await {
                             Ok(installed) => result["native_state"] = installed,
                             Err(error) => {
                                 eprintln!("  NATIVE     State not installed: {error:#}");
@@ -1827,7 +1861,17 @@ pub fn run(
                 let reason: String = reason.replace('\r', " ").replace('\n', " ").chars().take(150).collect();
                 anyhow::anyhow!("No mainnet candidate passed verification. Last failure: {reason}")
             })?;
-            let native_state = ensure_native_state(&network, peer, &state, &directory, verifier, &artifacts_for_snapshot, &data_directory).await;
+            // iOS 57/253: record the verified chain before installing NFT and token data. If iOS stops the app
+            // during that install, the next check resumes from this verified chain (NOID balance and payments
+            // ready) and only redoes the install, instead of verifying the whole chain again.
+            {
+                let early = serde_json::json!({"transport":"direct-p2p","bundle":directory.file_name().and_then(|v|v.to_str()),"verified":state,"native_state":null,"native_state_pending":true});
+                let mut record=tempfile::NamedTempFile::new_in(&data_directory)?;
+                record.write_all(&serde_json::to_vec_pretty(&early)?)?;
+                record.as_file().sync_all()?;
+                record.persist(data_directory.join("accepted.json")).map_err(|e|e.error)?;
+            }
+            let native_state = ensure_native_state_guarded(&network, peer, &state, &directory, verifier, &artifacts_for_snapshot, &data_directory).await;
             let (native_state, native_state_error) = match native_state {
                 Ok(installed) => (Some(installed), None),
                 Err(error) => {

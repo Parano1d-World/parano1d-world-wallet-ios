@@ -173,7 +173,7 @@ struct AvatarSettingsView: View {
                 Button(data.refreshing ? "Refreshing inventory…" : "Refresh NFT inventory") {
                     data.refresh(owner:wallet.address,offline:wallet.offlineMode,force:true)
                 }.disabled(data.refreshing || wallet.offlineMode)
-                if let issue=data.error {Text(issue).font(Theme.footnote).foregroundStyle(.orange)}
+                if let issue=data.error {Text(L10n.t(issue)).font(Theme.footnote).foregroundStyle(.orange)}
                 Picker("Owned NFT", selection:$nft) {
                     Text("Select an NFT").tag("")
                     if !nft.isEmpty && !ownedNFTs.contains(where:{AvatarNFTInventory.key($0,owner:wallet.address)==nft}) {

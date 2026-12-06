@@ -413,6 +413,7 @@ import WatchConnectivity
                 if !card.note.isEmpty { row["text"] = String(card.note.prefix(256)) }
             } else if let text = opened["text"] as? String {
                 if packet.received, let reason = PublicChatSafety.contentReason(text) { row["text"] = "Message hidden: " + reason; row["hidden"] = true }
+                else if let request = ChatRequest.parse(text) { row["text"] = ChatRequest.title(request.kind) }
                 else { row["text"] = String(SharedAvatar.displayText(text).prefix(1000)) }
             } else { continue }
             if openedRows.count > 400 { openedRows = [:] }
@@ -727,7 +728,7 @@ struct WatchSendSettingsView: View {
             }.themedRow()
             Section {
                 Toggle("Also confirm on Apple Watch", isOn: Binding(get: { confirmPhone }, set: setConfirm))
-                if let error { Text(error).font(Theme.caption).foregroundStyle(.orange) }
+                if let error { Text(L10n.t(error)).font(Theme.caption).foregroundStyle(.orange) }
             } header: { Text("Second confirmation") } footer: {
                 Text("Optional. When Parano1d is open on your watch, a send you approved on this iPhone also shows there, and you can decline it. If the watch isn't open or nearby, the iPhone's approval is enough. Turning this off requires your iPhone authentication.")
             }.themedRow()

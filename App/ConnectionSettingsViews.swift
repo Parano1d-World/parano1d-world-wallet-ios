@@ -14,6 +14,7 @@ struct ChatDeliverySettingsView:View {
                 LabeledContent("Nearby connected links",value:String(nearby.links))
                 DisclosureGroup("Delivery limits") {
                     Text("Bluetooth delivery works best with the app open.").font(Theme.caption).foregroundStyle(Theme.secondary)
+                    Text("With both on, encrypted packets this phone is carrying for people nearby are passed on to the chat relay when you have internet. This phone can't read them.").font(Theme.caption).foregroundStyle(Theme.secondary)
                 }
             }.themedRow()
             Section("Identity") {

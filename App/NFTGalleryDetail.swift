@@ -45,7 +45,7 @@ struct NFTGalleryDetail:View {
     /// A labelled ID: one line each end, shortened in the middle, selectable to copy.
     private func detailRow(_ title:String,_ value:String)->some View {
         VStack(alignment:.leading,spacing:4) {
-            Text(title).font(Theme.caption).foregroundStyle(Theme.secondary)
+            Text(L10n.t(title)).font(Theme.caption).foregroundStyle(Theme.secondary)
             Text(value).font(.footnote.monospaced()).foregroundStyle(Theme.text).lineLimit(1).truncationMode(.middle).textSelection(.enabled)
         }
     }

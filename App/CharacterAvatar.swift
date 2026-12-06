@@ -671,7 +671,7 @@ struct CharacterAvatarEditor: View {
         })
     }
     private func option(_ title:String,_ key:WritableKeyPath<CharacterAvatarConfiguration,String>,_ values:[String]) -> some View {
-        Picker(title,selection:selection(key)) {ForEach(values,id:\.self) {Text($0).tag($0)}}
+        Picker(L10n.t(title),selection:selection(key)) {ForEach(values,id:\.self) {Text(L10n.t($0)).tag($0)}}
     }
     private var rendering:Binding<String> {
         Binding(get:{configuration.isPixel ? "Pixel" : "Vector"},set:{value in
@@ -710,7 +710,7 @@ struct CharacterAvatarEditor: View {
                                 VStack(spacing:6) {
                                     CharacterAvatarArt(configuration:CharacterAvatarConfiguration.preset(name,from:configuration))
                                         .frame(width:66,height:66)
-                                    Text(name).font(Theme.caption2).lineLimit(1).minimumScaleFactor(0.75)
+                                    Text(L10n.t(name)).font(Theme.caption2).lineLimit(1).minimumScaleFactor(0.75)
                                 }.frame(width:94).padding(.vertical,8)
                                     .background(selectedPreset == name ? Theme.mint.opacity(0.18) : Theme.panel,in:RoundedRectangle(cornerRadius:18))
                             }.buttonStyle(.plain).accessibilityLabel("Use \(name) avatar")
@@ -722,7 +722,7 @@ struct CharacterAvatarEditor: View {
             Section("Artwork") {
                 Picker("Rendering",selection:rendering) {Text("Vector").tag("Vector");Text("Pixel").tag("Pixel")}
                 if configuration.isPixel {
-                    Picker("Pixel palette",selection:pixelTheme) {ForEach(CharacterAvatarOptions.pixelThemes,id:\.self) {Text($0).tag($0)}}
+                    Picker("Pixel palette",selection:pixelTheme) {ForEach(CharacterAvatarOptions.pixelThemes,id:\.self) {Text(L10n.t($0)).tag($0)}}
                 }
             }.themedRow()
             Section("Style and face") {
@@ -740,7 +740,7 @@ struct CharacterAvatarEditor: View {
             Section("Clothing and accessories") {
                 option("Clothing",\.clothing,CharacterAvatarOptions.clothing)
                 option("Head, face or eyewear",\.accessory,CharacterAvatarOptions.accessories)
-                Picker("Jewelry",selection:jewelry) {ForEach(CharacterAvatarOptions.jewelry,id:\.self) {Text($0).tag($0)}}
+                Picker("Jewelry",selection:jewelry) {ForEach(CharacterAvatarOptions.jewelry,id:\.self) {Text(L10n.t($0)).tag($0)}}
                 option("Accent",\.accent,CharacterAvatarOptions.accents)
                 option("Background",\.background,CharacterAvatarOptions.backgrounds)
             }.themedRow()

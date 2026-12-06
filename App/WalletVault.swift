@@ -271,6 +271,17 @@ actor WalletVault {
         input["journal_directory"]=try PaymentStorage.directory(root:record.address).path
         return try await core.call(input,master:record.master)
     }
+    /// Build 61/257: a cold signer's approval. Same wallet core review and signing as any payment; only the record goes
+    /// to its own folder (see ColdWallet.signingDirectory), because a phone that never goes online can't settle it.
+    func authorizeColdPayment(_ request:[String:Any],context:LAContext) async throws -> [String:Any] {
+        try enter();defer{busy=false}
+        guard let record=try read(context),record.recoveryVerified else{throw AppFailure("Complete recovery verification first.")}
+        let selected=try await accountSummary(record)
+        guard request["owner"] as? String==selected.address,let review=request["review_id"] as? String else{throw AppFailure("Selected account changed; review again.")}
+        var input=request;input["op"]="payment_authorize";input["approval_source"]=ApprovalSource.phone.rawValue;input["account_index"]=selected.selectedIndex
+        input["journal_directory"]=try ColdWallet.signingDirectory(reviewID:review).path
+        return try await core.call(input,master:record.master)
+    }
     func authorizeNative(_ request:[String:Any],context:LAContext) async throws -> [String:Any] {
         try enter();defer{busy=false}
         guard let record=try read(context),record.recoveryVerified else{throw AppFailure("Complete recovery verification first.")}

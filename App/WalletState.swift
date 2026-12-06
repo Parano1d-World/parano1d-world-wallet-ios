@@ -20,7 +20,8 @@ struct AppFailure: LocalizedError {
     }
     @Published var autoLockSeconds: Int = {
         guard let saved = UserDefaults.standard.object(forKey: "autoLockSeconds") as? Int else { return 60 }
-        return [0, 30, 60, 300, 900].contains(saved) ? saved : 60
+        // Build 57/253 (owner, 5 Dec: "min auto lock should be at least 1 minute"): 30 seconds is gone; it becomes 1 minute.
+        return [0, 60, 300, 900].contains(saved) ? saved : 60
     }() {
         didSet { UserDefaults.standard.set(autoLockSeconds, forKey: "autoLockSeconds") }
     }
@@ -45,14 +46,30 @@ struct AppFailure: LocalizedError {
         }catch{notice=error.localizedDescription}
     }
     private var unlocking=false
+    static let waitingForPhoneUnlock="Unlock your iPhone to continue."
+    private var appCodeLoading=false
     func loadAppCode() async {
+        guard !appCodeLoading else{return}
+        appCodeLoading=true;defer{appCodeLoading=false}
+        // The phone's protected storage can be closed for a moment after the app is opened or woken: wait for it
+        // (up to about 20 s) instead of showing an error. The lock screen asks again when the phone unlocks.
+        for attempt in 0..<40 {
+            do {_=try await AppLockStore.shared.kind();break}
+            catch is AppLockNotReady {
+                if attempt==39 {notice=Self.waitingForPhoneUnlock;return}
+                try? await Task.sleep(nanoseconds:500_000_000)
+            }
+            catch {break}
+        }
         do {
             try await AppLockStore.shared.completePendingErasure()
             appCodeKind=try await AppLockStore.shared.kind()
             eraseOnTenFailures=try await AppLockStore.shared.erasureEnabled()
             if try await AppLockStore.shared.erasureCompleted() {notice="The local wallet key was erased after ten wrong app-code entries. Reset the app code with device authentication, then restore your original master key."}
+            if notice==Self.waitingForPhoneUnlock {notice=nil}
             appCodeLoaded=true
         }
+        catch is AppLockNotReady {notice=Self.waitingForPhoneUnlock}
         catch {notice=error.localizedDescription;appCodeLoaded=true}
     }
     func setAppCode(_ code:String,kind:AppCodeKind) async throws {
@@ -130,6 +147,18 @@ struct AppFailure: LocalizedError {
         }
         touch()
         return context
+    }
+    /// Build 60/256 (owner: "do I really need to unlock … switching wallets within same key and to send messages and
+    /// open chats"): while the app is unlocked, the unlock already proved it's you, so switching between wallets of the
+    /// key that's open and checking the chat inbox reuse it instead of asking again. Anything that spends, signs a
+    /// payment, shows or copies a key, adds/removes wallets or switches to another master key still asks.
+    func unlockedSessionContext() -> LAContext? {
+        guard !locked, !authenticating, let context = authenticatedContext else { return nil }
+        touch(); return context
+    }
+    func sessionOrAuthenticate(_ reason: String) async throws -> LAContext {
+        if let open = unlockedSessionContext() { return open }
+        return try await requireAuthentication(reason)
     }
     func touch(now:ContinuousClock.Instant = ContinuousClock().now) { lastActivity = now }
     func setRecoveryKeyVisible(_ visible: Bool) {

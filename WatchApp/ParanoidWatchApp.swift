@@ -825,19 +825,21 @@ struct WatchConversationView: View {
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(spacing: 6) {
-                    // Newest first: write at the top, the latest message sits right under it.
-                    TextField("Message", text: $draft).submitLabel(.send).onSubmit { send(draft) }.id("compose")
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack { ForEach(quickReplies, id: \.self) { reply in Button(reply) { send(reply) }.buttonStyle(.bordered).font(.caption2) } }
-                    }
+                    // Build 59/255 (owner): oldest at the top, newest at the bottom, like the phone, iPad and Mac.
+                    // The reply box sits under the newest message and the view opens scrolled to it.
+                    NavigationLink { WatchRequestView(contact: contact) } label: { Label("Request NOID", systemImage: "arrow.down.circle") }.font(.caption)
+                    if messages.isEmpty && loading { ProgressView().padding(.vertical, 8) }
+                    ForEach(messages) { message in bubble(message).id(message.id) }
                     if busy { ProgressView() }
                     if let error { Text(error).font(.caption2).foregroundStyle(.orange) }
-                    if messages.isEmpty && loading { ProgressView().padding(.vertical, 8) }
-                    ForEach(messages.reversed()) { message in bubble(message).id(message.id) }
-                    NavigationLink { WatchRequestView(contact: contact) } label: { Label("Request NOID", systemImage: "arrow.down.circle") }.font(.caption)
+                    TextField("Message", text: $draft).submitLabel(.send).onSubmit { send(draft) }
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack { ForEach(quickReplies, id: \.self) { reply in Button(reply) { send(reply) }.buttonStyle(.bordered).font(.caption2) } }
+                    }.id("compose")
                 }
             }
-            .onChange(of: messages.last?.id) { _, _ in withAnimation { proxy.scrollTo("compose", anchor: .top) } }
+            .onAppear { proxy.scrollTo("compose", anchor: .bottom) }
+            .onChange(of: messages.last?.id) { _, _ in withAnimation { proxy.scrollTo("compose", anchor: .bottom) } }
         }
         .navigationTitle(contact.name)
         .onAppear {

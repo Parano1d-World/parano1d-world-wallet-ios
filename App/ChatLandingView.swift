@@ -36,12 +36,15 @@ struct ChatLandingView: View {
     /// Public room off: Private-only chat, or paused while Parano1d mode is on.
     private var paranoidMode:Bool {privateOnlyChat || peersMode}
     @State private var privateMessages = false
+    @ObservedObject private var unread = ChatUnread.shared
+    /// Build 60/256: each side of the switch shows its own count, e.g. "#parano1d · 4" and "Private · 2".
+    private func titled(_ name: String, _ count: Int) -> String { count > 0 ? name + " · " + ChatUnread.label(count) : name }
     var body: some View {
         VStack(spacing: 0) {
             ChatConnectionBar()
             Picker("Chat channel", selection: Binding(get:{privateMessages || paranoidMode},set:{privateMessages=$0})) {
-                if !paranoidMode {Text("#parano1d").tag(false)}
-                Text("Private").tag(true)
+                if !paranoidMode {Text(titled("#parano1d", unread.publicCount)).tag(false)}
+                Text(titled(L10n.t("Private"), unread.privateCount)).tag(true)
             }.pickerStyle(.segmented).padding(.horizontal,16).padding(.vertical,10)
             if privateMessages || paranoidMode { PrivateChatListView() }
             else { CommunityChatView() }
@@ -173,8 +176,8 @@ struct PrivateChatListView: View {
                 if requestCount>0,!ownIdentity.isEmpty {
                     NavigationLink {MessageRequestsView(identity:ownIdentity)} label: {
                         HStack(spacing:10) {
-                            Image(systemName:"tray").foregroundStyle(Theme.secondary)
-                            Text("Message requests (\(requestCount))").font(Theme.subheadline)
+                            Image(systemName:"person.crop.circle.badge.questionmark").foregroundStyle(Theme.mint)
+                            Text("Requests (\(requestCount))").font(Theme.subheadline)
                             Spacer();Image(systemName:"chevron.right").font(Theme.caption).foregroundStyle(Theme.secondary)
                         }.padding(12).themedCard(14)
                     }.buttonStyle(.plain)
@@ -232,7 +235,7 @@ struct PrivateChatListView: View {
                         NavigationLink("Connect a contact"){ConnectedContactsView()}.buttonStyle(MintButtonStyle()).disabled(!ready)
                     }.frame(maxWidth:.infinity).padding(.vertical,32)
                 }
-                if let error {Text(error).font(Theme.caption).foregroundStyle(.orange)}
+                if let error {Text(L10n.t(error)).font(Theme.caption).foregroundStyle(.orange)}
                 if orderedContacts.count>1 {Button("Reorder conversations",systemImage:"arrow.up.arrow.down") {showReorder=true}.font(Theme.caption).foregroundStyle(Theme.mint).disabled(!ready)}
                 Text("Drag to reorder. Press and hold for more.").font(Theme.caption).foregroundStyle(Theme.secondary)
             }.padding(20).frame(maxWidth:720).frame(maxWidth:.infinity)
@@ -282,7 +285,7 @@ struct PrivateChatListView: View {
         let address=wallet.address
         loading=true;defer{loading=false}
         do {
-            let saved=try await ContactBook.shared.load()
+            var saved=try await ContactBook.shared.load()
             guard !Task.isCancelled,!wallet.locked,wallet.address==address else{return}
             contacts=saved
             var messages:[MessageArchive.Packet]=[]
@@ -308,6 +311,9 @@ struct PrivateChatListView: View {
                     guard !Task.isCancelled,!wallet.locked,wallet.address==address,screenVisible,tabActive,phase == .active else{return}
                     try await MessageArchive.shared.commit(validated.packets,identity:own.id,after:after,cursor:validated.cursor)
                 }
+                // Build 58/254: people who accepted a private chat request from this phone become contacts.
+                await ChatRequest.completeAccepted(identity:own.id,wallet:wallet)
+                saved=try await ContactBook.shared.load()
                 messages=try await MessageArchive.shared.packets(identity:own.id)
                 unreadCounts=try await MessageArchive.shared.unreadCounts(identity:own.id)
                 let requests=try await MessageArchive.shared.requestPackets(identity:own.id)

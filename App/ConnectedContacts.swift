@@ -176,7 +176,7 @@ struct ConnectedContactsView:View {
             }.themedRow()
             Section {Text("A phone number only delivers the invitation.").font(Theme.footnote)}.themedRow()
             if busy {ProgressView()}
-            if let error {Text(error).foregroundStyle(.orange)}
+            if let error {Text(L10n.t(error)).foregroundStyle(.orange)}
         }.scrollContentBackground(.hidden).background(AmbientBackground()).navigationTitle(select == nil ? "Connected contacts" : "Choose recipient")
         // Build 51/247 (owner, 4 Dec: the Add step was easy to miss): once their invitation checks out, a confirmation
         // opens by itself with one big Add button. Nothing is saved until Add is tapped.
@@ -271,7 +271,7 @@ struct ConnectedContactsView:View {
                     }.buttonStyle(MintButtonStyle()).disabled(busy).padding(.top,6)
                         .accessibilityLabel(select == nil ? "Add \(contact.name) as a contact" : "Use \(contact.name) as the recipient")
                     if busy {ProgressView()}
-                    if let error {Text(error).font(Theme.footnote).foregroundStyle(.orange).multilineTextAlignment(.center)}
+                    if let error {Text(L10n.t(error)).font(Theme.footnote).foregroundStyle(.orange).multilineTextAlignment(.center)}
                     Text("Confirm it's really them before paying.").font(Theme.footnote).foregroundStyle(Theme.secondary)
                     DisclosureGroup("Full address and identity") {
                         VStack(alignment:.leading,spacing:8) {
@@ -293,6 +293,9 @@ struct ConnectedContactsView:View {
                 _=try await wallet.requireAuthentication("Approve this wallet contact")
                 guard token==generation,!wallet.locked else{return}
                 try await ContactBook.shared.approve(contact)
+                // Build 58/254 (owner: "One side scans and adds, the other party receives approval request"): they get
+                // a private chat request; when they accept, they have you too. Nothing is sent if online delivery is off.
+                await ChatRequest.sendAfterAdding(contact,wallet:wallet)
                 let saved=try await ContactBook.shared.load()
                 guard token==generation,!wallet.locked else{return};contacts=saved;candidate=nil;invitation=""
                 try? await Task.sleep(nanoseconds:450_000_000)   // let the confirmation close first
@@ -386,7 +389,7 @@ private struct ConnectedContactDetail:View {
                 Button("Name address and choose icon") {addressToEdit = .init(address:extraAddress,name:contact.name,favorite:false,contactID:contact.id)}
                     .disabled(!verified || !AddressValidator.valid(extraAddress))
             }.themedRow()
-            if let error {Text(error).foregroundStyle(.orange)}
+            if let error {Text(L10n.t(error)).foregroundStyle(.orange)}
             Section {
                 Text("Sharing your address is a request to pay you; it does not create or track a payment request. Saved encrypted packets appear in chat. Confirm payments on chain before treating them as settled.").font(Theme.footnote)
             }.themedRow()

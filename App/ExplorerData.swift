@@ -6,6 +6,7 @@ actor ExplorerClient {
     private let session = URLSession(configuration: .ephemeral, delegate: RejectRedirects(), delegateQueue: nil)
     func query(_ path: String) async throws -> [String: Any] {
         let url = Self.website.appendingPathComponent("api").appendingPathComponent(path)
+        guard !ParanoidNetwork.blocked(url) else { throw AppFailure(ParanoidNetwork.message) }
         var request = URLRequest(url: url); request.timeoutInterval = 20
         request.cachePolicy = .reloadIgnoringLocalCacheData
         let (stream, response) = try await session.bytes(for: request)
@@ -52,7 +53,10 @@ actor ExplorerClient {
     func transactionHeight(_ id: String) async -> UInt64? {
         guard id.count == 64, id.allSatisfy(\.isHexDigit) else { return nil }
         if let h = minedAt[id] { return h }
-        var request = URLRequest(url: URL(string: "https://parano1dworld.com/api/explorer/tx?id=" + id)!)
+        let lookup = URL(string: "https://parano1dworld.com/api/explorer/tx?id=" + id)!
+        // Parano1d mode: the phone's own receipt check settles the payment instead.
+        guard !ParanoidNetwork.blocked(lookup) else { return nil }
+        var request = URLRequest(url: lookup)
         request.timeoutInterval = 5; request.cachePolicy = .reloadIgnoringLocalCacheData
         guard let (data, response) = try? await session.data(for: request), (response as? HTTPURLResponse)?.statusCode == 200, data.count < 512 * 1024,
               let body = try? JSONSerialization.jsonObject(with: data) as? [String: Any], let tx = body["tx"] as? [String: Any],
@@ -65,8 +69,7 @@ actor ExplorerClient {
     private func addressOnce(_ address: String) async throws -> [String: Any] {
         guard AddressValidator.valid(address) else { throw AppFailure("Invalid explorer address.") }
         if NodeEndpoints.paranoid {
-            do { return try await ownAddress(address) }
-            catch { throw AppFailure("The Parano1d World node isn’t answering right now. Saved history is shown.") }
+            throw AppFailure("Explorer history is off in Parano1d mode. Saved history and payments from this phone are shown.")
         }
         let found: [String: Any]? = await withTaskGroup(of: Answer?.self) { group in
             group.addTask { (try? await self.ownAddress(address)).map(Answer.init(value:)) }
@@ -84,6 +87,7 @@ actor ExplorerClient {
     private func ownAddress(_ address: String) async throws -> [String: Any] {
         var parts = URLComponents(url: Self.ownExplorer, resolvingAgainstBaseURL: false)!
         parts.queryItems = [URLQueryItem(name: "id", value: address), URLQueryItem(name: "page", value: "1")]
+        guard !ParanoidNetwork.blocked(parts.url!) else { throw AppFailure(ParanoidNetwork.message) }
         var request = URLRequest(url: parts.url!); request.timeoutInterval = 12
         request.cachePolicy = .reloadIgnoringLocalCacheData; request.setValue("application/json", forHTTPHeaderField: "Accept")
         let (data, response) = try await session.data(for: request)
@@ -346,7 +350,7 @@ struct ActivityView: View {
                 }.font(Theme.subheadline).foregroundStyle(Theme.mint)
                 if let error {
                     // With saved history on screen, a missed refresh is a quiet note, not a warning.
-                    if displayedRows.isEmpty { Text(error).font(Theme.footnote).foregroundStyle(.orange) }
+                    if displayedRows.isEmpty { Text(L10n.t(error)).font(Theme.footnote).foregroundStyle(.orange) }
                     else { Label("Couldn’t update just now · showing saved history", systemImage: "clock.arrow.circlepath").font(Theme.caption).foregroundStyle(Theme.secondary) }
                 }
                 ForEach(Array(displayedRows.prefix(embedded ? 5 : visibleCount).enumerated()), id: \.element.stableRowID) { _, transaction in
@@ -461,7 +465,7 @@ private struct ActivityTransactionRow:View {
                     .foregroundStyle(Theme.mint).frame(width:26)
                 VStack(alignment:.leading,spacing:3) {
                     Text(HistoryRows.summary(transaction,hideAmounts:hideAmounts)).font(Theme.subheadline.weight(.semibold)).lineLimit(1)
-                    Text(subtitle).font(Theme.caption2).foregroundStyle(Theme.secondary).lineLimit(1)
+                    Text(L10n.t(subtitle)).font(Theme.caption2).foregroundStyle(Theme.secondary).lineLimit(1)
                 }
                 Spacer(minLength:4)
                 if let phase=HistoryRows.phase(transaction) {
@@ -517,15 +521,7 @@ private struct ActivityTransactionDetails:View {
                 } else if received > spent,let increase=Amounts.format(String(received-spent)) {
                     LabeledContent("Total increase",value:wallet.amount(increase+" NOID")).font(Theme.caption)
                 }
-                if spent > 0 {
-                    DisclosureGroup("How this transaction used your NOID") {
-                        VStack(alignment:.leading,spacing:8) {
-                            if let amount=Amounts.format(String(spent)) {LabeledContent("Inputs from your address",value:wallet.amount(amount+" NOID"))}
-                            if let amount=Amounts.format(String(received)) {LabeledContent("Returned to your address",value:wallet.amount(amount+" NOID"))}
-                            Text("Change returns to your own address. The amount sent is what left minus change.").foregroundStyle(Theme.secondary)
-                        }.font(Theme.caption).padding(.top,6)
-                    }.font(Theme.caption)
-                }
+                // Build 56/252 (owner: "remove"): the coin-by-coin breakdown (inputs and change) is gone; the totals above stay.
             }
             if let raw=transaction["verified_balance_micronoid"] as? String,
                let balance=Amounts.format(raw),

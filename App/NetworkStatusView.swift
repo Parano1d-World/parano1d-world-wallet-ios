@@ -25,8 +25,8 @@ struct NetworkStatusView: View {
                     if let height = node.nativeStateHeight { LabeledContent("Token and NFT data block", value: String(height)).font(Theme.subheadline) }
                     if let height = data.holdingsHeight { LabeledContent("Holdings checked at block", value: String(height)).font(Theme.subheadline) }
                     LabeledContent("Wallet route", value: NodeEndpoints.paranoid ? "Peers only" : "Endpoint, then peers").font(Theme.subheadline)
-                    if let issue = node.nativeStateIssue { Text(issue).font(Theme.caption).foregroundStyle(.orange) }
-                    if let error = node.error { Text(error).font(Theme.caption).foregroundStyle(.orange) }
+                    if let issue = node.nativeStateIssue { Text(L10n.t(issue)).font(Theme.caption).foregroundStyle(.orange) }
+                    if let error = node.error { Text(L10n.t(error)).font(Theme.caption).foregroundStyle(.orange) }
                     NavigationLink("Node controls") { DeviceNodeView() }.font(Theme.subheadline)
                 }
                 Text("Everything here runs on this phone. It checks the chain's proofs itself, with no account needed. Fees come from the exact payment you sign.")
@@ -93,8 +93,8 @@ struct NetworkStatusView: View {
             Image(systemName: level == .ok ? "checkmark.circle.fill" : level == .warn ? "exclamationmark.circle.fill" : "xmark.circle.fill")
                 .foregroundStyle(level == .ok ? Theme.mint : level == .warn ? .orange : .red)
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(Theme.subheadline.weight(.medium))
-                Text(detail).font(Theme.caption).foregroundStyle(Theme.secondary).fixedSize(horizontal: false, vertical: true)
+                Text(L10n.t(title)).font(Theme.subheadline.weight(.medium))
+                Text(L10n.t(detail)).font(Theme.caption).foregroundStyle(Theme.secondary).fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 0)
         }.accessibilityElement(children: .combine)

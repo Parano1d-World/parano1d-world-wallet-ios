@@ -1,6 +1,6 @@
-# Security review: Parano1d World Wallet 1.0.0 (build 55)
+# Security review: Parano1d World Wallet 1.0.0 (build 61)
 
-**Date:** 4 December 2026 · **Scope:** the source in this repository (App Store edition) and the Parano1d World alert service it can optionally use.
+**Date:** 5 December 2026 · **Scope:** the source in this repository (App Store edition) and the Parano1d World alert service it can optionally use.
 
 **What this is, and what it is not.** This is the publisher's own review, written by the team that builds the wallet. It is not an independent third-party audit, and it should not be read as one. It is published so that anyone can check the claims against the code. If you find something wrong, see `SECURITY.md`.
 
@@ -8,7 +8,7 @@
 
 | Area | How it was checked | Result |
 | --- | --- | --- |
-| App behaviour | The full XCTest suite (`Scripts/test-public.sh`) | 230 tests, 0 failures |
+| App behaviour | The full XCTest suite (`Scripts/test-public.sh`) | 246 tests, 0 failures |
 | Wallet core and on-device node | `cargo test --locked` for `Node/` and `Native/` | Node: 52 tests, 0 failures. The wallet core's tests run as part of every build |
 | Verifier additions | Verifier tests for the sealed verification record and the asset State guard | passed |
 | Live chain | A fresh sync from an empty folder, a second sync on saved data, and a peer-only balance check, all against mainnet | passed (see "What went wrong during this review") |
@@ -43,7 +43,7 @@ Without instant wallet alerts, nothing about your wallets is sent to the alert s
 
 ## What went wrong during this review, and what was done
 
-Problems found while preparing builds 36 to 55. Each was fixed before the build that carries it was released.
+Problems found while preparing builds 36 to 61. Each was fixed before the build that carries it was released.
 
 | Finding | Fix |
 | --- | --- |
@@ -68,9 +68,16 @@ Problems found while preparing builds 36 to 55. Each was fixed before the build 
 | A packet another phone refused once was skipped for good, and only a broken packet should be refused | A refusal lasts two minutes; the receiving phone refuses only a packet that fails its own checks |
 | An offline payment could be signed from a chain check so old that its 144-block validity period had already ended, so it could never confirm | Before signing offline, the time left is estimated from the age of the last verified block; with under 10 minutes left nothing is signed |
 | A payment saved offline was sent only after other checks finished, so it could stay unsent after the connection came back | Saved payments are sent first, as soon as the phone is online, using the exact bytes already approved |
+| Parano1d mode still asked servers about the wallet in four places: explorer address history, transaction lookups, NFT artwork and token price history | Blocked while Parano1d mode is on; a test fails if any of those requests is allowed. Saved artwork and history still show |
+| At launch, before the phone had finished unlocking, the lock screen could show a Keychain error (-25308) although nothing was wrong | The app waits for the phone to unlock and shows no error |
+| After a transfer between two of the user's own wallets, the wallet list briefly counted the amount in both | The list subtracts a pending send from the sending wallet's saved balance |
+| The public room offered "Report" and "Hide and block" on the user's own posts | Those actions appear only on other members' posts |
+| Two lines of the new cold wallet screen did not compile on the first attempt | Fixed, and the whole test chain was run again from the start |
 
 ## Known limits
 
+- **The cold wallet is new in build 61 and had not been tried on physical devices when this was written.** It signs only while the phone reports no network path and Bluetooth off, after the same payment review as an ordinary send. A phone's radios are switched off, not removed, so it is below a dedicated hardware wallet.
+- **The Bluetooth hand-off to the internet is new in build 61** and had not been tried across three physical phones when this was written. It passes on only signed, encrypted packets exactly as received.
 - **No independent audit yet.** Treat this document as a description to verify, not as proof.
 - **The first launch after each update verifies in full.** The sealed record is tied to the app build on purpose.
 - **Background checks depend on iOS.** iOS decides when an app may run in the background and stops it when the app is swiped closed. Alerts from the device's own checks can therefore be late. Instant wallet alerts exist for people who accept the privacy difference described above.

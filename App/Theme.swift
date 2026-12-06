@@ -381,6 +381,9 @@ struct AppTabBar: View {
     @AppStorage(ParanoidLook.key) private var paranoid=false
     @Binding var selected: Int
     @AppStorage(TabLayout.storageKey) private var rawTabs = TabLayout.encoded(TabLayout.defaults)
+    /// Build 60/256: unread private + new public messages on the Chat tab.
+    @ObservedObject private var unread = ChatUnread.shared
+    private func chatCount(_ index: Int) -> Int { index > 0 && TabLayout.read(rawTabs)[index - 1] == .chat ? unread.total : 0 }
     var body: some View {
         let _ = websiteRevision
         Group {
@@ -396,9 +399,9 @@ struct AppTabBar: View {
             ForEach(0..<4) { index in
                 Button {selected=index} label: {
                     VStack(spacing:3) {
-                        WorldIcon(tab: index == 0 ? "home" : TabLayout.read(rawTabs)[index-1].icon, size: 30)
+                        WorldIcon(tab: index == 0 ? "home" : TabLayout.read(rawTabs)[index-1].icon, size: 30).overlay(alignment:.topTrailing){UnreadBubble(count:chatCount(index)).offset(x:11,y:-5)}
                             .opacity(selected == index ? 1 : 0.72)
-                        Text((index == 0 ? "Home" : TabLayout.read(rawTabs)[index-1].title).uppercased()).font(.system(size:9.5,weight:.heavy)).tracking(0.8).lineLimit(1).minimumScaleFactor(0.7)
+                        Text(L10n.t(index == 0 ? "Home" : TabLayout.read(rawTabs)[index-1].title).uppercased()).font(.system(size:9.5,weight:.heavy)).tracking(0.8).lineLimit(1).minimumScaleFactor(0.7)
                             .foregroundStyle(selected == index ? Theme.accent2 : Theme.secondary)
                     }.frame(maxWidth:.infinity).padding(.vertical,5)
                         .background {
@@ -423,8 +426,8 @@ struct AppTabBar: View {
             ForEach(0..<4) { index in
                 Button {selected=index} label: {
                     VStack(spacing:5) {
-                        TabSymbol(name:index == 0 ? "house" : TabLayout.read(rawTabs)[index-1].icon,size:19,weight:.regular).frame(height:22)
-                        Text(index == 0 ? "Home" : TabLayout.read(rawTabs)[index-1].title).font(Theme.pixel(11)).lineLimit(1).minimumScaleFactor(0.7)
+                        TabSymbol(name:index == 0 ? "house" : TabLayout.read(rawTabs)[index-1].icon,size:19,weight:.regular).frame(height:22).overlay(alignment:.topTrailing){UnreadBubble(count:chatCount(index)).offset(x:11,y:-5)}
+                        Text(L10n.t(index == 0 ? "Home" : TabLayout.read(rawTabs)[index-1].title)).font(Theme.pixel(11)).lineLimit(1).minimumScaleFactor(0.7)
                     }.frame(maxWidth:.infinity).padding(.vertical,8)
                         .foregroundStyle(Theme.mint)
                         .background(selected == index ? Theme.soft : .clear,in:RoundedRectangle(cornerRadius:10))
@@ -440,8 +443,8 @@ struct AppTabBar: View {
             ForEach(0..<4) { index in
                 Button {selected=index} label: {
                     VStack(spacing:4) {
-                        TabSymbol(name:index == 0 ? "house" : TabLayout.read(rawTabs)[index-1].icon,size:18,weight:.regular).frame(height:22)
-                        Text(index == 0 ? "Home" : TabLayout.read(rawTabs)[index-1].title).font(.caption2.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.7)
+                        TabSymbol(name:index == 0 ? "house" : TabLayout.read(rawTabs)[index-1].icon,size:18,weight:.regular).frame(height:22).overlay(alignment:.topTrailing){UnreadBubble(count:chatCount(index)).offset(x:11,y:-5)}
+                        Text(L10n.t(index == 0 ? "Home" : TabLayout.read(rawTabs)[index-1].title)).font(.caption2.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.7)
                     }.frame(maxWidth:.infinity).padding(.vertical,8)
                         .foregroundStyle(selected == index ? Theme.mint : Theme.secondary)
                         .background(selected == index ? Theme.soft : .clear,in:RoundedRectangle(cornerRadius:12))
@@ -457,8 +460,8 @@ struct AppTabBar: View {
             ForEach(0..<4) { index in
                 Button { selected = index } label: {
                     VStack(spacing: 5) {
-                        TabSymbol(name: index == 0 ? "house" : TabLayout.read(rawTabs)[index - 1].icon, size: 19, weight: .light).frame(height: 23)
-                        Text(index == 0 ? "Home" : TabLayout.read(rawTabs)[index - 1].title).font(.caption2.weight(.medium))
+                        TabSymbol(name: index == 0 ? "house" : TabLayout.read(rawTabs)[index - 1].icon, size: 19, weight: .light).frame(height: 23).overlay(alignment:.topTrailing){UnreadBubble(count:chatCount(index)).offset(x:11,y:-5)}
+                        Text(L10n.t(index == 0 ? "Home" : TabLayout.read(rawTabs)[index - 1].title)).font(.caption2.weight(.medium))
                         Circle().fill(selected == index ? Theme.mint : .clear).frame(width: 3, height: 3)
                     }.foregroundStyle(selected == index ? Theme.mint : Theme.secondary).frame(maxWidth: .infinity).padding(.top, 13).padding(.bottom, 5)
                 }.buttonStyle(.plain).accessibilityAddTraits(selected == index ? .isSelected : [])
@@ -685,9 +688,9 @@ struct ThemedLabel: View {
     init(_ title: String, systemImage: String) { self.title = title; self.systemImage = systemImage }
     var body: some View {
         if Theme.world, WorldIcon.match(systemImage) != nil {
-            Label { Text(title) } icon: { WorldIcon(tab: systemImage, size: 30) }
+            Label { Text(L10n.t(title)) } icon: { WorldIcon(tab: systemImage, size: 30) }
         } else {
-            Label(title, systemImage: systemImage)
+            Label(L10n.t(title), systemImage: systemImage)
         }
     }
 }
