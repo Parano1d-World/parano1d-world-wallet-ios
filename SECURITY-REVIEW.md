@@ -1,4 +1,4 @@
-# Security review: Parano1d World Wallet 1.0.0 (build 61)
+# Security review: Parano1d World Wallet 1.0.0 (build 62)
 
 **Date:** 5 December 2026 · **Scope:** the source in this repository (App Store edition) and the Parano1d World alert service it can optionally use.
 
@@ -43,7 +43,7 @@ Without instant wallet alerts, nothing about your wallets is sent to the alert s
 
 ## What went wrong during this review, and what was done
 
-Problems found while preparing builds 36 to 61. Each was fixed before the build that carries it was released.
+Problems found while preparing builds 36 to 62. Each was fixed before the build that carries it was released.
 
 | Finding | Fix |
 | --- | --- |
@@ -73,11 +73,13 @@ Problems found while preparing builds 36 to 61. Each was fixed before the build 
 | After a transfer between two of the user's own wallets, the wallet list briefly counted the amount in both | The list subtracts a pending send from the sending wallet's saved balance |
 | The public room offered "Report" and "Hide and block" on the user's own posts | Those actions appear only on other members' posts |
 | Two lines of the new cold wallet screen did not compile on the first attempt | Fixed, and the whole test chain was run again from the start |
+| Published dependencies carried known advisories (RustSec), several in networking code that talks to untrusted peers: QUIC (quinn-proto, quinn-udp) memory exhaustion and remote panics, Tokio, zstd, url, TLS root certificates, snow, crossbeam-epoch, rustix, anyhow | Updated to fixed patch releases in the wallet's own lock files (`Node/`, `Native/`) in build 62. The full test chain and the live mainnet node check were run again |
 
 ## Known limits
 
 - **The cold wallet is new in build 61 and had not been tried on physical devices when this was written.** It signs only while the phone reports no network path and Bluetooth off, after the same payment review as an ordinary send. A phone's radios are switched off, not removed, so it is below a dedicated hardware wallet.
 - **The Bluetooth hand-off to the internet is new in build 61** and had not been tried across three physical phones when this was written. It passes on only signed, encrypted packets exactly as received.
+- **Some advisories need an upstream update.** The libp2p networking stack used by the pinned Parano1d verifier (libp2p 0.55, with gossipsub, QUIC, DNS and lru) has fixed releases only in newer major versions. The fixes involve a hostile peer or DNS server causing a crash or high memory use in the node, not access to keys. They will be taken when the upstream verifier moves to the newer libp2p. `Vendor/paramo1d/Cargo.lock` and `Vendor/parano1d-sdk/Cargo.lock` are upstream files kept byte-for-byte as pinned; the app is built from `Node/Cargo.lock` and `Native/Cargo.lock`.
 - **No independent audit yet.** Treat this document as a description to verify, not as proof.
 - **The first launch after each update verifies in full.** The sealed record is tied to the app build on purpose.
 - **Background checks depend on iOS.** iOS decides when an app may run in the background and stops it when the app is swiped closed. Alerts from the device's own checks can therefore be late. Instant wallet alerts exist for people who accept the privacy difference described above.
