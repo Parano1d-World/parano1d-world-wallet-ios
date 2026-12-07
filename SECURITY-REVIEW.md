@@ -1,4 +1,4 @@
-# Security review: Parano1d World Wallet 1.0.0 (build 71)
+# Security review: Parano1d World Wallet 1.0.0 (build 72)
 
 **Date:** 6 December 2026 · **Scope:** the source in this repository (App Store edition) and the Parano1d World alert service it can optionally use.
 
@@ -43,7 +43,7 @@ Without instant wallet alerts, nothing about your wallets is sent to the alert s
 
 ## What went wrong during this review, and what was done
 
-Problems found while preparing builds 36 to 71. Each was fixed before the build that carries it was released.
+Problems found while preparing builds 36 to 72. Each was fixed before the build that carries it was released.
 
 | Finding | Fix |
 | --- | --- |
@@ -104,6 +104,8 @@ Problems found while preparing builds 36 to 71. Each was fixed before the build 
 | The app explained how to use a VPN but never showed whether one was on | A live VPN on/off line on the Privacy level and VPN screens, read from the phone's own network settings and never sent anywhere |
 | The Settings list said "Hides your IP address" on the VPN row whether a VPN was on or not, and Notifications didn't say that tap payment problems always alert | The VPN row shows VPN on or VPN off live. Notifications has a Tap payments section: Not accepted and Confirmed late always alert; Confirmed follows NOID received |
 | In the orange looks (Parano1d), on and off states shared the theme's orange, so VPN on and VPN off looked alike | On and confirmed use the look's own colour, like Synced; off and not accepted are always red, never orange, and each has its own icon and words |
+| There was no clear, public way to report a security issue, and the GitHub commits weren't signed or tied to a build | Settings > Help and legal > Report a security issue (mail with the subject Security; never asks for keys). The public repo gets a full SECURITY.md: reporting, response times, scope, how to check the source. Commits are signed with a key kept only on the publishing Mac, and each commit names its App Store build and the SHA-256 of the source manifest and pinned verifier list |
+| There was no single way to delete everything the app keeps on the phone | Settings > Security > Delete data: type DELETE, approve with a fresh unlock (and the key passphrase when Ask before every approval is on). Refused while a payment may still settle. Removes this phone's addresses from the instant alert service first, then every Keychain item and setting at once; files are removed at the next launch before anything opens them. Public #parano1d posts stay, with an email route to ask for them to be hidden |
 
 ## Known limits
 

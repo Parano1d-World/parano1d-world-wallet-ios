@@ -113,6 +113,9 @@ struct SettingsView: View {
                 SettingsSection("Large payments") {
                     LargePaymentSafeguardSettings()
                 }.themedRow()
+                SettingsSection("Delete data") {
+                    NavigationLink { DeleteDataView() } label: { SettingsLabel(title:"Delete everything from this phone",subtitle:"Wallets, keys, chats, contacts and settings",icon:"trash",tint:SettingsTint.color("danger")) }
+                }.themedRow()
                 SettingsSection("If the phone is lost") {
                     Toggle(isOn:Binding(
                         get:{wallet.eraseOnTenFailures},

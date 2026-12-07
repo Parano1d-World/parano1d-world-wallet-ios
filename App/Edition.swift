@@ -157,6 +157,13 @@ struct SupportSection: View {
             Button { if let url = URL(string: "mailto:" + SupportLinks.email) { openURL(url) } } label: {
                 LabeledContent { Text(SupportLinks.email).foregroundStyle(Theme.secondary) } label: { SettingsLabel(title:"Contact support",icon:"envelope",tint:SettingsTint.color("about")) }
             }
+            // Build 72 (owner, 7 Dec): a clear way to report a security issue, matching SECURITY.md on GitHub.
+            Button {
+                let subject = "Security".addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? "Security"
+                if let url = URL(string: "mailto:" + SupportLinks.email + "?subject=" + subject) { openURL(url) }
+            } label: {
+                SettingsLabel(title:"Report a security issue",subtitle:"Never include your master key, recovery words or passphrase. We never ask for them.",icon:"exclamationmark.shield",tint:SettingsTint.color("about"))
+            }
             if let url = SupportLinks.website { Button { openURL(url) } label: { SettingsLabel(title:"Support website",icon:"globe",tint:SettingsTint.color("about")) } }
             if let url = SupportLinks.privacyPolicy { Button { openURL(url) } label: { SettingsLabel(title:"Privacy policy",icon:"hand.raised",tint:SettingsTint.color("about")) } }
             if let url = SupportLinks.terms { Button { openURL(url) } label: { SettingsLabel(title:"Terms of use",icon:"doc.text",tint:SettingsTint.color("about")) } }

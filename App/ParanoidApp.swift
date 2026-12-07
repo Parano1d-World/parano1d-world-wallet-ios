@@ -16,6 +16,8 @@ import WebKit
     @AppStorage(ParanoidLook.key) private var paranoidStyle = false
     @Environment(\.scenePhase) private var scenePhase
     init() {
+        // Build 72: finish a "Delete everything" whose keys are already gone, before anything else reads files.
+        DeleteData.finishPendingAtLaunch()
         // Migrate the earlier separate style preference once, preserving the
         // user's explicit Cyber choice and existing System/Light/Dark choices.
         if UserDefaults.standard.string(forKey:"displayStyle") == "cyber" {

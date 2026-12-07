@@ -675,6 +675,11 @@ actor WalletVault {
         guard try readPortfolio(context)?.selectedRoot == root else { throw AppFailure("Wallet selection was not saved.") }
         return try await decoratedSummary(record, context: context)
     }
+    /// Build 72 ("Delete my data"): refuses while any wallet on this phone has a payment that may still settle.
+    func ensureNothingUnsettled(context: LAContext) async throws {
+        guard let portfolio = try readPortfolio(context) else { return }
+        for item in portfolio.wallets { try await ensureNoUnresolvedPayment(root: item.address) }
+    }
     private func ensureNoUnresolvedPayment(root: String) async throws {
         let directory = try PaymentStorage.directory(root: root)
         let response = try await core.call(["op": "payment_pending", "journal_directory": directory.path])
