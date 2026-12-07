@@ -3349,3 +3349,15 @@
 "Ask before every approval" = "Pedir antes de cada aprobación";
 "Payments, revealing your master key and other protected actions ask for the key passphrase too, not only unlocking." = "Los pagos, mostrar tu clave maestra y otras acciones protegidas también piden la frase de clave, no solo al desbloquear.";
 "Enter your key passphrase." = "Introduce tu frase de clave.";
+"Sending to the network… (about a minute at most)" = "Enviando a la red… (un minuto como máximo)";
+"Offline: not sent yet. It keeps trying for 3 hours. Don't hand over goods until it's sent." = "Sin conexión: aún no se ha enviado. Seguirá intentándolo durante 3 horas. No entregues nada hasta que se envíe.";
+"Sent to the network · not confirmed yet" = "Enviado a la red · aún sin confirmar";
+"Not accepted. Ask the payer to pay again." = "No aceptado. Pide al pagador que vuelva a pagar.";
+"Not in your balance until the network confirms it." = "No está en tu saldo hasta que la red lo confirme.";
+"It didn't reach the network within a minute." = "No llegó a la red en un minuto.";
+"Confirmed after it was reported as not accepted. If the payer paid again, refund one payment." = "Confirmado después de haberse indicado como no aceptado. Si el pagador volvió a pagar, reembolsa uno de los pagos.";
+"Tap payment confirmed late" = "Pago por toque confirmado tarde";
+"VPN on" = "VPN activada";
+"VPN off" = "VPN desactivada";
+"This app's internet connections go through your VPN. Bluetooth doesn't." = "Las conexiones a internet de esta app pasan por tu VPN. Bluetooth no.";
+"Peers, the chat relay and, in Fast, our nodes can see your IP address." = "Los pares, el relé del chat y, en Rápido, nuestros nodos pueden ver tu dirección IP.";

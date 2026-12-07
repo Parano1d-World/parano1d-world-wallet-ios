@@ -318,7 +318,7 @@ struct RootView: View {
         let offline: Bool = wallet.offlineMode
         let locked: Bool = wallet.locked
         // Tap to pay: a payment received over Bluetooth goes to the network as soon as this phone is online.
-        if !offline && !locked { Task { await TapPay.sendWaiting(node: node, offline: offline) } }
+        if !locked { Task { await TapPay.sendWaiting(node: node, offline: offline || !NetworkReach.shared.online) } }
         // Mesh refresh: help nearby offline phones only while the owner allows it and this phone is online.
         let allowedByOwner: Bool = UserDefaults.standard.bool(forKey: MeshRefresh.helpKey)
         let notColdSigner: Bool = UserDefaults.standard.string(forKey: ColdWallet.roleKey) != "signer"

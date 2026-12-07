@@ -167,6 +167,11 @@ import UserNotifications
             post(id:"tap-failed-"+txid,title:"Tap payment not accepted",body:(amountsHidden ? "A payment" : amount+" NOID")+" received by tap didn't go through. Ask the payer to pay again.")
         }
     }
+    /// Build 70: a tap payment reported Not accepted for time later reached a block. Always posted: the payer may have
+    /// paid twice.
+    static func tapLateConfirmed(txid:String,amount:String) {
+        post(id:"tap-late-"+txid,title:"Tap payment confirmed late",body:(amountsHidden ? "A payment" : amount+" NOID")+" was confirmed after it was reported as not accepted. If the payer paid again, refund one payment.")
+    }
     /// Right after a send is accepted by the network (before final confirmation).
     static func sent(txid:String,amountMicronoid:String?=nil,fee:String?=nil,recipient:String?=nil,item:String?=nil,title:String="Payment sent") {
         lastLocalSend=Date()

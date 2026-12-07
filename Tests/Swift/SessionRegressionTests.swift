@@ -68,6 +68,30 @@ final class SessionRegressionTests:XCTestCase {
         XCTAssertEqual((shown["v"] as? Int), 1); XCTAssertEqual(shown["speaks"] as? [Int], ColdQR.speaks)
     }
     /// Build 69: a received tap payment is followed to the end; old saved entries still load; only a real refusal ends it.
+    /// Build 70: 1 minute online (2 if a send is still running), 3 hours offline, late landing only after a time-out.
+    /// Build 70: VPN tunnel interfaces are recognised; ordinary Wi-Fi and cellular are not.
+    func testVPNStatusRecognisesTunnels() {
+        XCTAssertTrue(VPNStatus.isTunnel("utun3"))
+        XCTAssertTrue(VPNStatus.isTunnel("ipsec0"))
+        XCTAssertTrue(VPNStatus.isTunnel("ppp0"))
+        XCTAssertFalse(VPNStatus.isTunnel("en0"))
+        XCTAssertFalse(VPNStatus.isTunnel("pdp_ip0"))
+    }
+    func testTapPaymentOneMinuteOnlineThreeHoursOffline() {
+        let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+        XCTAssertEqual(TapPay.waitingAction(received: t0, onlineSince: t0, now: t0.addingTimeInterval(59), offline: false, sending: false), "broadcast")
+        XCTAssertEqual(TapPay.waitingAction(received: t0, onlineSince: t0, now: t0.addingTimeInterval(60), offline: false, sending: false), "fail")
+        XCTAssertEqual(TapPay.waitingAction(received: t0, onlineSince: t0, now: t0.addingTimeInterval(90), offline: false, sending: true), "broadcast")
+        XCTAssertEqual(TapPay.waitingAction(received: t0, onlineSince: t0, now: t0.addingTimeInterval(120), offline: false, sending: true), "fail")
+        XCTAssertEqual(TapPay.waitingAction(received: t0, onlineSince: nil, now: t0.addingTimeInterval(2 * 3600), offline: true, sending: false), "wait")
+        XCTAssertEqual(TapPay.waitingAction(received: t0, onlineSince: nil, now: t0.addingTimeInterval(3 * 3600), offline: true, sending: false), "fail")
+        let back = t0.addingTimeInterval(2 * 3600)
+        XCTAssertEqual(TapPay.waitingAction(received: t0, onlineSince: back, now: back.addingTimeInterval(30), offline: false, sending: false), "broadcast")
+        XCTAssertEqual(TapPay.waitingAction(received: t0, onlineSince: back, now: back.addingTimeInterval(60), offline: false, sending: false), "fail")
+        XCTAssertEqual(TapPay.lateAction(failedForTime: true, stage: "included"), "confirm_late")
+        XCTAssertEqual(TapPay.lateAction(failedForTime: false, stage: "included"), "none")
+        XCTAssertEqual(TapPay.lateAction(failedForTime: true, stage: "unknown"), "none")
+    }
     func testTapPaymentFollowThroughStatesAndRefusals() throws {
         let old = Data(#"[{"txid":"\#(String(repeating: "a", count: 64))","intent":"00","amount":"1.5","date":0}]"#.utf8)
         let decoded = try JSONDecoder().decode([TapPay.Incoming].self, from: old)

@@ -3349,3 +3349,15 @@
 "Ask before every approval" = "每次批准前都询问";
 "Payments, revealing your master key and other protected actions ask for the key passphrase too, not only unlocking." = "付款、显示主密钥及其他受保护的操作也会要求输入密钥口令，而不仅是解锁时。";
 "Enter your key passphrase." = "请输入你的密钥口令。";
+"Sending to the network… (about a minute at most)" = "正在发送到网络…（最多约一分钟）";
+"Offline: not sent yet. It keeps trying for 3 hours. Don't hand over goods until it's sent." = "离线：尚未发送。将持续尝试 3 小时。发送前请勿交付商品。";
+"Sent to the network · not confirmed yet" = "已发送到网络 · 尚未确认";
+"Not accepted. Ask the payer to pay again." = "未被接受。请付款人重新付款。";
+"Not in your balance until the network confirms it." = "网络确认前不会计入你的余额。";
+"It didn't reach the network within a minute." = "一分钟内未能到达网络。";
+"Confirmed after it was reported as not accepted. If the payer paid again, refund one payment." = "在被报告为未接受后已确认。如果付款人再次付款，请退还其中一笔。";
+"Tap payment confirmed late" = "触碰付款延迟确认";
+"VPN on" = "VPN 已开启";
+"VPN off" = "VPN 已关闭";
+"This app's internet connections go through your VPN. Bluetooth doesn't." = "此应用的网络连接经过你的 VPN。蓝牙不经过。";
+"Peers, the chat relay and, in Fast, our nodes can see your IP address." = "节点对等方、聊天中继以及（快速模式下）我们的节点可以看到你的 IP 地址。";

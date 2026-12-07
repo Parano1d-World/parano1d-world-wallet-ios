@@ -1,4 +1,5 @@
 import SwiftUI
+import CFNetwork
 
 /// Privacy levels (owner, 6 Dec: "by default it is set up for most secure and private with easy switch control";
 /// "Parano1d stays locked"; "if it recommends a VPN it should link to that setup screen").
@@ -142,6 +143,7 @@ struct PrivacyLevelView: View {
                 }
             }.themedRow()
             SettingsSection("Hide your IP address") {
+                VPNStatusRow()
                 NavigationLink { VPNGuideView() } label: { SettingsLabel(title: "Use a VPN", subtitle: level.vpnLine, icon: "network.badge.shield.half.filled") }
             }.themedRow()
         }.modifier(WalletSettingsSurface()).navigationTitle("Privacy level").navigationBarTitleDisplayMode(.inline)
@@ -195,6 +197,7 @@ struct VPNGuideView: View {
     var body: some View {
         Form {
             Section { SettingsHero(icon: "network.badge.shield.half.filled", title: L10n.t("Use a VPN"), subtitle: L10n.t("A VPN hides your IP address, and with it your rough location, from the servers and peers this app talks to.")) }.themedRow()
+            Section { VPNStatusRow() }.themedRow()
             SettingsSection("What it hides, and what it doesn't") {
                 SettingsLabel(title: "Hides your IP address", subtitle: "From our Parano1d World nodes (Fast), blockchain peers and the chat relay.", icon: "checkmark.circle")
                 SettingsLabel(title: "Doesn't hide the addresses you look up", subtitle: "In Fast, our nodes still see them. Private and Parano1d don't share them with us at all.", icon: "xmark.circle")
@@ -207,5 +210,36 @@ struct VPNGuideView: View {
                 Button { if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) } } label: { SettingsLabel(title: "Open iPhone Settings", icon: "arrow.up.forward.app") }
             }.themedRow()
         }.modifier(WalletSettingsSurface()).navigationTitle("Use a VPN").navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+/// Build 70 (owner, 6 Dec 21:02: "I am not seeing where VPN is displayed when on"): whether this phone's traffic is
+/// going through a VPN right now. Read on the phone from the system's network settings; never sent anywhere.
+enum VPNStatus {
+    /// Interface name prefixes iOS uses for VPN tunnels (Personal VPN, IKEv2/IPsec, WireGuard and other app VPNs).
+    static let tunnelPrefixes = ["utun", "ipsec", "ppp", "tap", "tun"]
+    static func isTunnel(_ name: String) -> Bool { tunnelPrefixes.contains { name.lowercased().hasPrefix($0) } }
+    static var on: Bool {
+        guard let settings = CFNetworkCopySystemProxySettings()?.takeRetainedValue() as? [String: Any],
+              let scoped = settings["__SCOPED__"] as? [String: Any] else { return false }
+        return scoped.keys.contains { isTunnel($0) }
+    }
+}
+
+struct VPNStatusRow: View {
+    @State private var on = VPNStatus.on
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: on ? "checkmark.shield.fill" : "exclamationmark.shield").foregroundStyle(on ? Theme.mint : .orange).font(.title3)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(L10n.t(on ? "VPN on" : "VPN off")).font(Theme.body.weight(.semibold)).foregroundStyle(on ? Theme.mint : .orange)
+                Text(L10n.t(on ? "This app's internet connections go through your VPN. Bluetooth doesn't." : "Peers, the chat relay and, in Fast, our nodes can see your IP address."))
+                    .font(Theme.caption).foregroundStyle(Theme.secondary)
+            }
+        }.accessibilityElement(children: .combine)
+        .onAppear { on = VPNStatus.on }
+        .onReceive(NotificationCenter.default.publisher(for: NetworkReach.changed)) { _ in on = VPNStatus.on }
+        .onReceive(NotificationCenter.default.publisher(for: NetworkReach.reachChanged)) { _ in on = VPNStatus.on }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in on = VPNStatus.on }
     }
 }

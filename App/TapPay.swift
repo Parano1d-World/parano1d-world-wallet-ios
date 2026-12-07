@@ -99,6 +99,8 @@ enum TapPay {
         var status: String? = nil      // nil or "waiting", "sent", "confirmed", "failed"
         var sentAt: Date? = nil
         var note: String? = nil
+        var onlineSince: Date? = nil     // build 70: when the 1-minute clock started (first moment online)
+        var failedForTime: Bool? = nil   // build 70: failed for time, not refused; still watched for a late landing
         var id: String { txid }
         var state: String { status ?? "waiting" }
     }
@@ -119,48 +121,98 @@ enum TapPay {
         return ["spent", "conflict", "double", "rejected", "invalid", "refused"].contains(where: text.contains)
     }
     private static var following = false
-    /// Sends every received tap payment to the network once this phone is online (same bytes; it can't pay twice), then
-    /// follows it until it is in a block. A refused payment, or one that can't be sent for 3 hours, is marked
-    /// "Not accepted" and the person is notified. Finished entries stay listed for 3 days.
+    /// Build 70 (owner, 6 Dec 20:31–20:45): a shop can't wait 3 hours. Online, a received payment gets 1 minute to
+    /// reach the network; a send still running at 1 minute gets its answer, up to 2 minutes. Offline, it keeps trying
+    /// for 3 hours, and the minute starts again when the phone comes back online. Returns "broadcast", "wait" or "fail".
+    static func waitingAction(received: Date, onlineSince: Date?, now: Date, offline: Bool, sending: Bool) -> String {
+        if offline { return now.timeIntervalSince(received) >= 3 * 3600 ? "fail" : "wait" }
+        let elapsed = now.timeIntervalSince(onlineSince ?? now)
+        if sending { return elapsed >= 120 ? "fail" : "broadcast" }
+        return elapsed >= 60 ? "fail" : "broadcast"
+    }
+    /// What happens to a payment that failed earlier and is later seen by the network: one failed for time can still
+    /// land (its bytes may already be with peers), so it is watched; a real refusal is final.
+    static func lateAction(failedForTime: Bool, stage: String?) -> String {
+        failedForTime && stage == "included" ? "confirm_late" : "none"
+    }
+    @MainActor private final class SendBox { var result: Result<[String: Any], Error>? }
+    @MainActor private static func failForTime(_ item: inout Incoming, offline: Bool) {
+        item.status = "failed"; item.failedForTime = true
+        item.note = offline ? "It couldn't be sent to the network for 3 hours." : "It didn't reach the network within a minute."
+        WalletActivityNotifications.tapPayment(txid: item.txid, amount: item.amount, confirmed: false)
+    }
+    /// Sends every received tap payment to the network (same bytes; it can't pay twice), then follows it until it is in
+    /// a block. Not reaching the network in time, or a refusal, marks it "Not accepted" and always notifies. A payment
+    /// failed for time stays watched: if it lands later, it becomes Confirmed with a notice to refund a second payment.
     @MainActor static func sendWaiting(node: DeviceNode, offline: Bool) async {
-        guard !offline, !following else { return }
+        guard !following else { return }
         following = true; defer { following = false }
-        var list = incoming(); guard !list.isEmpty else { return }
-        for index in list.indices {
-            let item = list[index]
+        let snapshot = incoming(); guard !snapshot.isEmpty else { return }
+        var changed: [String: Incoming] = [:]
+        for original in snapshot {
+            var item = original
             switch item.state {
             case "waiting":
-                do {
-                    let sent = try await node.paymentOperation(["op": "broadcast_send", "intent_hex": item.intent, "txid": item.txid])
-                    if sent["txid"] as? String == item.txid { list[index].status = "sent"; list[index].sentAt = Date() }
-                } catch {
-                    if refused(error.localizedDescription) {
-                        list[index].status = "failed"; list[index].note = "The network refused it: the payer's coins were already spent or the payment isn't valid."
-                        WalletActivityNotifications.tapPayment(txid: item.txid, amount: item.amount, confirmed: false)
-                    } else if Date().timeIntervalSince(item.date) > 3 * 3600 {
-                        list[index].status = "failed"; list[index].note = "It couldn't be sent to the network for 3 hours."
-                        WalletActivityNotifications.tapPayment(txid: item.txid, amount: item.amount, confirmed: false)
-                    }
+                if offline {
+                    item.onlineSince = nil
+                    if waitingAction(received: item.date, onlineSince: nil, now: Date(), offline: true, sending: false) == "fail" { failForTime(&item, offline: true) }
+                    break
+                }
+                let start = item.onlineSince ?? Date(); item.onlineSince = start
+                if waitingAction(received: item.date, onlineSince: start, now: Date(), offline: false, sending: false) == "fail" { failForTime(&item, offline: false); break }
+                let box = SendBox()
+                let request: [String: Any] = ["op": "broadcast_send", "intent_hex": item.intent, "txid": item.txid]
+                Task { @MainActor in
+                    do { box.result = .success(try await node.paymentOperation(request)) } catch { box.result = .failure(error) }
+                }
+                // A send still running at 1 minute gets its answer, up to 2 minutes from the start.
+                while box.result == nil && waitingAction(received: item.date, onlineSince: start, now: Date(), offline: false, sending: true) != "fail" {
+                    try? await Task.sleep(nanoseconds: 250_000_000)
+                }
+                switch box.result {
+                case .success(let sent)? where sent["txid"] as? String == item.txid:
+                    item.status = "sent"; item.sentAt = Date()
+                case .failure(let error)? where refused(error.localizedDescription):
+                    item.status = "failed"; item.note = "The network refused it: the payer's coins were already spent or the payment isn't valid."
+                    WalletActivityNotifications.tapPayment(txid: item.txid, amount: item.amount, confirmed: false)
+                case nil:
+                    failForTime(&item, offline: false)
+                default:
+                    if waitingAction(received: item.date, onlineSince: start, now: Date(), offline: false, sending: false) == "fail" { failForTime(&item, offline: false) }
                 }
             case "sent":
-                guard let status = try? await node.paymentOperation(["op": "transaction_status", "txid": item.txid]),
-                      status["txid"] as? String == item.txid, let stage = status["stage"] as? String else { continue }
+                guard !offline, let status = try? await node.paymentOperation(["op": "transaction_status", "txid": item.txid]),
+                      status["txid"] as? String == item.txid, let stage = status["stage"] as? String else { break }
                 if stage == "included" {
-                    list[index].status = "confirmed"; list[index].note = nil
+                    item.status = "confirmed"; item.note = nil
                     WalletActivityNotifications.tapPayment(txid: item.txid, amount: item.amount, confirmed: true)
                 } else if stage == "unknown", let sentAt = item.sentAt, Date().timeIntervalSince(sentAt) > 20 * 60 {
                     // The network no longer has it: send the same bytes again once; a refusal means it can't confirm.
                     do {
                         _ = try await node.paymentOperation(["op": "broadcast_send", "intent_hex": item.intent, "txid": item.txid])
-                        list[index].sentAt = Date()
+                        item.sentAt = Date()
                     } catch let failure where refused(failure.localizedDescription) {
-                        list[index].status = "failed"; list[index].note = "The network refused it: the payer's coins were already spent."
+                        item.status = "failed"; item.note = "The network refused it: the payer's coins were already spent."
                         WalletActivityNotifications.tapPayment(txid: item.txid, amount: item.amount, confirmed: false)
                     } catch {}
                 }
+            case "failed":
+                guard !offline, item.failedForTime == true,
+                      let status = try? await node.paymentOperation(["op": "transaction_status", "txid": item.txid]),
+                      status["txid"] as? String == item.txid else { break }
+                if lateAction(failedForTime: true, stage: status["stage"] as? String) == "confirm_late" {
+                    item.status = "confirmed"; item.failedForTime = nil
+                    item.note = "Confirmed after it was reported as not accepted. If the payer paid again, refund one payment."
+                    WalletActivityNotifications.tapLateConfirmed(txid: item.txid, amount: item.amount)
+                }
             default: break
             }
+            if item.status != original.status || item.sentAt != original.sentAt || item.onlineSince != original.onlineSince || item.note != original.note {
+                changed[item.txid] = item
+            }
         }
+        // Merge into the list as it is now, so a payment received during this pass is never lost.
+        var list = incoming().map { changed[$0.txid] ?? $0 }
         list.removeAll { ($0.state == "confirmed" || $0.state == "failed") && Date().timeIntervalSince($0.date) > 3 * 86400 }
         saveIncoming(list)
     }
@@ -250,6 +302,15 @@ struct TapReceiveView: View {
     @State private var error: String?
     @State private var recent: [TapPay.Incoming] = []
     private func icon(_ state: String) -> String { ["sent": "arrow.up.circle", "confirmed": "checkmark.circle.fill", "failed": "exclamationmark.triangle.fill"][state] ?? "clock" }
+    /// Build 70: what the shop sees right after the tap, live.
+    private func liveStatus(_ item: TapPay.Incoming, offline: Bool) -> String {
+        switch item.state {
+        case "sent": return "Sent to the network · not confirmed yet"
+        case "confirmed": return "Confirmed"
+        case "failed": return "Not accepted. Ask the payer to pay again."
+        default: return offline ? "Offline: not sent yet. It keeps trying for 3 hours. Don't hand over goods until it's sent." : "Sending to the network… (about a minute at most)"
+        }
+    }
     private func label(_ state: String) -> String {
         ["sent": "Sent to the network · waiting for a block", "confirmed": "Confirmed in a block", "failed": "Not accepted"][state] ?? "Received · waiting to send to the network"
     }
@@ -261,10 +322,15 @@ struct TapReceiveView: View {
                         Text(active.amount + " NOID").font(.system(size: 40, weight: .semibold, design: .rounded)).minimumScaleFactor(0.5).lineLimit(1)
                         Text("Code").font(Theme.caption).foregroundStyle(Theme.secondary)
                         Text(receiver.code).font(.system(size: 44, weight: .bold, design: .monospaced)).foregroundStyle(Theme.mint)
-                        Text(L10n.t(receiver.state)).font(Theme.subheadline).multilineTextAlignment(.center)
+                        if receiver.received == nil { Text(L10n.t(receiver.state)).font(Theme.subheadline).multilineTextAlignment(.center) }
                         if let failure = receiver.failure { Text(L10n.t(failure)).font(Theme.caption).foregroundStyle(.orange).multilineTextAlignment(.center) }
-                        if receiver.received != nil {
-                            Text("Not in your balance until the network confirms it. This phone sends it to the network when it's online.")
+                        if let got = receiver.received {
+                            let item = recent.first { $0.txid == got.txid } ?? got
+                            let offlineNow = wallet.offlineMode || !NetworkReach.shared.online
+                            Text(L10n.t(liveStatus(item, offline: offlineNow))).font(Theme.subheadline.weight(.semibold))
+                                .foregroundStyle(item.state == "failed" || (item.state == "waiting" && offlineNow) ? .orange : (item.state == "confirmed" ? Theme.mint : Color.primary))
+                                .multilineTextAlignment(.center)
+                            Text("Not in your balance until the network confirms it.")
                                 .font(Theme.caption).foregroundStyle(Theme.secondary).multilineTextAlignment(.center)
                         }
                     }.frame(maxWidth: .infinity).padding(.vertical, 8)
@@ -297,7 +363,15 @@ struct TapReceiveView: View {
             }
         }.scrollContentBackground(.hidden).background(AmbientBackground()).navigationTitle("Get paid by tap")
             .onAppear { recent = TapPay.incoming() }
-            .task { while !Task.isCancelled { await TapPay.sendWaiting(node: node, offline: wallet.offlineMode); recent = TapPay.incoming(); try? await Task.sleep(nanoseconds: 30_000_000_000) } }
+            .task {
+                // Every 5 seconds while a payment is waiting (so the shop knows within the minute), otherwise every 30.
+                while !Task.isCancelled {
+                    await TapPay.sendWaiting(node: node, offline: wallet.offlineMode || !NetworkReach.shared.online)
+                    recent = TapPay.incoming()
+                    let busy = recent.contains { $0.state == "waiting" }
+                    try? await Task.sleep(nanoseconds: busy ? 5_000_000_000 : 30_000_000_000)
+                }
+            }
             .onDisappear { receiver.stop() }
             .onChange(of: receiver.received?.txid) { _, id in if id != nil { Task { await TapPay.sendWaiting(node: node, offline: wallet.offlineMode) } } }
     }

@@ -1,4 +1,4 @@
-# Security review: Parano1d World Wallet 1.0.0 (build 69)
+# Security review: Parano1d World Wallet 1.0.0 (build 70)
 
 **Date:** 6 December 2026 · **Scope:** the source in this repository (App Store edition) and the Parano1d World alert service it can optionally use.
 
@@ -8,7 +8,7 @@
 
 | Area | How it was checked | Result |
 | --- | --- | --- |
-| App behaviour | The full XCTest suite (`Scripts/test-public.sh`) | 256 tests, 0 failures |
+| App behaviour | The full XCTest suite (`Scripts/test-public.sh`) | 258 tests, 0 failures |
 | Wallet core and on-device node | `cargo test --locked` for `Node/` and `Native/` | Node: 52 tests, 0 failures. The wallet core's tests run as part of every build |
 | Verifier additions | Verifier tests for the sealed verification record and the asset State guard | passed |
 | Live chain | A fresh sync from an empty folder, a second sync on saved data, and a peer-only balance check, all against mainnet | passed (see "What went wrong during this review") |
@@ -43,7 +43,7 @@ Without instant wallet alerts, nothing about your wallets is sent to the alert s
 
 ## What went wrong during this review, and what was done
 
-Problems found while preparing builds 36 to 69. Each was fixed before the build that carries it was released.
+Problems found while preparing builds 36 to 70. Each was fixed before the build that carries it was released.
 
 | Finding | Fix |
 | --- | --- |
@@ -100,6 +100,8 @@ Problems found while preparing builds 36 to 69. Each was fixed before the build 
 | An offline phone whose saved data was from an earlier payment period could not sign until it went online itself | Mesh chain refresh (new): a nearby online phone, only if its owner turned helping on, carries a newer chain point and coin proofs. The offline phone appends the headers to its own finalized chain, verifies everything with the same verifier as a mainnet peer download, checks each coin proof against that chain, and installs only by atomic rename; anything wrong is discarded and the old data stays. Off in Parano1d mode |
 | Tap to pay: the receiving phone retried sending a received payment for 3 hours, then dropped it without telling anyone. If the payer had already spent the same coins from another device holding the same key, the receiver never learned the payment failed | The receiving phone follows each tap payment to the end: sent, then confirmed in a block, or Not accepted. It rebroadcasts the same bytes if the network loses it. A refusal (coins already spent, invalid) or 3 hours without reaching the network marks it Not accepted and always posts a notification. The paying phone already reserves the coins in its own pending ledger, so it can't spend them twice; the remaining case is a payer spending the same key elsewhere first, which only the network can settle |
 | With the key passphrase on, an unlocked everyday wallet approved payments with Face ID or the app code alone | Optional Ask before every approval: payments, revealing the key and other protected actions also need the key passphrase, checked against the sealed record. Off by default; a cold signer always asks before each signature |
+| Tap to pay: a received payment that couldn't reach the network kept trying for 3 hours before the shop was told, long after the payer had left | Online, a received payment gets 1 minute to reach the network (2 if a send is still running), then it is marked Not accepted with an always-posted notice, while the payer is still there. Offline, the screen says at once not to hand over goods, and it keeps trying for 3 hours. A payment failed for time stays watched; if it lands later it becomes Confirmed with an always-posted notice to refund a second payment. A real refusal is final |
+| The app explained how to use a VPN but never showed whether one was on | A live VPN on/off line on the Privacy level and VPN screens, read from the phone's own network settings and never sent anywhere |
 
 ## Known limits
 
