@@ -1,4 +1,4 @@
-# Security review: Parano1d World Wallet 1.0.0 (build 70)
+# Security review: Parano1d World Wallet 1.0.0 (build 71)
 
 **Date:** 6 December 2026 · **Scope:** the source in this repository (App Store edition) and the Parano1d World alert service it can optionally use.
 
@@ -43,7 +43,7 @@ Without instant wallet alerts, nothing about your wallets is sent to the alert s
 
 ## What went wrong during this review, and what was done
 
-Problems found while preparing builds 36 to 70. Each was fixed before the build that carries it was released.
+Problems found while preparing builds 36 to 71. Each was fixed before the build that carries it was released.
 
 | Finding | Fix |
 | --- | --- |
@@ -102,6 +102,8 @@ Problems found while preparing builds 36 to 70. Each was fixed before the build 
 | With the key passphrase on, an unlocked everyday wallet approved payments with Face ID or the app code alone | Optional Ask before every approval: payments, revealing the key and other protected actions also need the key passphrase, checked against the sealed record. Off by default; a cold signer always asks before each signature |
 | Tap to pay: a received payment that couldn't reach the network kept trying for 3 hours before the shop was told, long after the payer had left | Online, a received payment gets 1 minute to reach the network (2 if a send is still running), then it is marked Not accepted with an always-posted notice, while the payer is still there. Offline, the screen says at once not to hand over goods, and it keeps trying for 3 hours. A payment failed for time stays watched; if it lands later it becomes Confirmed with an always-posted notice to refund a second payment. A real refusal is final |
 | The app explained how to use a VPN but never showed whether one was on | A live VPN on/off line on the Privacy level and VPN screens, read from the phone's own network settings and never sent anywhere |
+| The Settings list said "Hides your IP address" on the VPN row whether a VPN was on or not, and Notifications didn't say that tap payment problems always alert | The VPN row shows VPN on or VPN off live. Notifications has a Tap payments section: Not accepted and Confirmed late always alert; Confirmed follows NOID received |
+| In the orange looks (Parano1d), on and off states shared the theme's orange, so VPN on and VPN off looked alike | On and confirmed use the look's own colour, like Synced; off and not accepted are always red, never orange, and each has its own icon and words |
 
 ## Known limits
 

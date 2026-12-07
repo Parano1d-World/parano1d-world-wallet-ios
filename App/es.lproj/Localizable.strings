@@ -3361,3 +3361,9 @@
 "VPN off" = "VPN desactivada";
 "This app's internet connections go through your VPN. Bluetooth doesn't." = "Las conexiones a internet de esta app pasan por tu VPN. Bluetooth no.";
 "Peers, the chat relay and, in Fast, our nodes can see your IP address." = "Los pares, el relé del chat y, en Rápido, nuestros nodos pueden ver tu dirección IP.";
+"Not accepted: always on" = "No aceptado: siempre activado";
+"A tap payment that doesn't reach the network, or is refused, always alerts. You may have handed over goods." = "Un pago por toque que no llega a la red, o es rechazado, siempre avisa. Puede que ya hayas entregado algo.";
+"Confirmed late: always on" = "Confirmado tarde: siempre activado";
+"If a payment reported as not accepted lands later, you're told so you can refund a second payment." = "Si un pago indicado como no aceptado llega más tarde, se te avisa para que puedas reembolsar un segundo pago.";
+"Confirmed: follows NOID received" = "Confirmado: según NOID recibido";
+"VPN off: your IP address is visible" = "VPN desactivada: tu dirección IP es visible";

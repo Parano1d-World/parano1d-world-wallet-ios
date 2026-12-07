@@ -230,9 +230,9 @@ struct VPNStatusRow: View {
     @State private var on = VPNStatus.on
     var body: some View {
         HStack(spacing: 12) {
-            Image(systemName: on ? "checkmark.shield.fill" : "exclamationmark.shield").foregroundStyle(on ? Theme.mint : .orange).font(.title3)
+            Image(systemName: on ? "checkmark.shield.fill" : "exclamationmark.shield").foregroundStyle(on ? StatusColor.good : StatusColor.bad).font(.title3)
             VStack(alignment: .leading, spacing: 2) {
-                Text(L10n.t(on ? "VPN on" : "VPN off")).font(Theme.body.weight(.semibold)).foregroundStyle(on ? Theme.mint : .orange)
+                Text(L10n.t(on ? "VPN on" : "VPN off")).font(Theme.body.weight(.semibold)).foregroundStyle(on ? StatusColor.good : StatusColor.bad)
                 Text(L10n.t(on ? "This app's internet connections go through your VPN. Bluetooth doesn't." : "Peers, the chat relay and, in Fast, our nodes can see your IP address."))
                     .font(Theme.caption).foregroundStyle(Theme.secondary)
             }
@@ -242,4 +242,25 @@ struct VPNStatusRow: View {
         .onReceive(NotificationCenter.default.publisher(for: NetworkReach.reachChanged)) { _ in on = VPNStatus.on }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in on = VPNStatus.on }
     }
+}
+
+/// Build 71: the Settings list row shows the live VPN state, so it can be seen without opening the screen.
+struct VPNSettingsRow: View {
+    @State private var on = VPNStatus.on
+    var body: some View {
+        SettingsLabel(title:"Use a VPN",subtitle:on ? "VPN on" : "VPN off: your IP address is visible",icon:on ? "checkmark.shield.fill" : "exclamationmark.shield",tint:on ? StatusColor.good : StatusColor.bad)
+            .onAppear { on = VPNStatus.on }
+            .onReceive(NotificationCenter.default.publisher(for: NetworkReach.changed)) { _ in on = VPNStatus.on }
+            .onReceive(NotificationCenter.default.publisher(for: NetworkReach.reachChanged)) { _ in on = VPNStatus.on }
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in on = VPNStatus.on }
+    }
+}
+
+/// Build 71 (owner, 6 Dec 21:54 and 22:11): "on" uses the look's own colour, as Synced does, so it is orange in the
+/// Parano1d look. "Off" and "not accepted" are always red, never orange, so the two can't look alike in any look. Each
+/// also has its own icon and words, so colour is never the only sign.
+enum StatusColor {
+    /// "On" follows the look's own colour, like Synced does (orange in the Parano1d look; owner, 22:11).
+    static var good: Color { Theme.mint }
+    static let bad = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 1.0, green: 0.42, blue: 0.42, alpha: 1) : UIColor(red: 0.80, green: 0.16, blue: 0.18, alpha: 1) })
 }

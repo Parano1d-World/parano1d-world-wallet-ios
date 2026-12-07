@@ -180,6 +180,12 @@ struct SettingsView: View {
                 Toggle(isOn:$nftChangeAlerts){SettingsLabel(title:"NFTs",icon:"square.stack",tint:Theme.mint)}
                 Text("When a send goes out, when it confirms, and if anything leaves from elsewhere.").font(Theme.caption).foregroundStyle(Theme.secondary)
             }.themedRow()
+            SettingsSection("Tap payments") {
+                // Build 71 (owner, 6 Dec 21:53): say on screen which tap alerts can't be missed.
+                SettingsLabel(title:"Not accepted: always on",subtitle:"A tap payment that doesn't reach the network, or is refused, always alerts. You may have handed over goods.",icon:"exclamationmark.triangle",tint:StatusColor.bad)
+                SettingsLabel(title:"Confirmed late: always on",subtitle:"If a payment reported as not accepted lands later, you're told so you can refund a second payment.",icon:"arrow.uturn.backward.circle",tint:StatusColor.bad)
+                SettingsLabel(title:"Confirmed: follows NOID received",subtitle:balanceAlerts ? "On" : "Off",icon:"checkmark.circle",tint:StatusColor.good)
+            }.themedRow()
             SettingsSection("When the app is closed") {
                 // Build 40/239 (owner, 3 Dec): opt-in only; turning it on first shows what changes for privacy.
                 Toggle(isOn:Binding(get:{instantWalletAlerts},set:{wanted in
@@ -310,7 +316,7 @@ struct SettingsView: View {
             // One choice for how the wallet connects. Same setting as Parano1d mode at the top of Settings.
             SettingsSection("Privacy") {
                 NavigationLink { PrivacyLevelView() } label: { SettingsLabel(title:"Privacy level",subtitle:levelSubtitle,icon:PrivacyLevel.current.icon,tint:SettingsTint.color("network")) }
-                NavigationLink { VPNGuideView() } label: { SettingsLabel(title:"Use a VPN",subtitle:"Hides your IP address",icon:"network.badge.shield.half.filled",tint:SettingsTint.color("network")) }
+                NavigationLink { VPNGuideView() } label: { VPNSettingsRow() }
             }.themedRow()
             SettingsSection("Internet") {
                 Toggle(isOn:$wallet.offlineMode){SettingsLabel(title:"Offline mode",icon:"airplane",tint:Theme.mint)}

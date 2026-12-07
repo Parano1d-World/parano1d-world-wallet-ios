@@ -328,7 +328,7 @@ struct TapReceiveView: View {
                             let item = recent.first { $0.txid == got.txid } ?? got
                             let offlineNow = wallet.offlineMode || !NetworkReach.shared.online
                             Text(L10n.t(liveStatus(item, offline: offlineNow))).font(Theme.subheadline.weight(.semibold))
-                                .foregroundStyle(item.state == "failed" || (item.state == "waiting" && offlineNow) ? .orange : (item.state == "confirmed" ? Theme.mint : Color.primary))
+                                .foregroundStyle(item.state == "failed" || (item.state == "waiting" && offlineNow) ? StatusColor.bad : (item.state == "confirmed" ? StatusColor.good : Color.primary))
                                 .multilineTextAlignment(.center)
                             Text("Not in your balance until the network confirms it.")
                                 .font(Theme.caption).foregroundStyle(Theme.secondary).multilineTextAlignment(.center)
@@ -348,11 +348,11 @@ struct TapReceiveView: View {
                     Section("Tap payments") {
                         ForEach(recent) { item in
                             HStack(alignment: .top, spacing: 12) {
-                                Image(systemName: icon(item.state)).foregroundStyle(item.state == "failed" ? .orange : (item.state == "confirmed" ? Theme.mint : Theme.secondary))
+                                Image(systemName: icon(item.state)).foregroundStyle(item.state == "failed" ? StatusColor.bad : (item.state == "confirmed" ? StatusColor.good : Theme.secondary))
                                 VStack(alignment: .leading, spacing: 3) {
                                     Text(item.amount + " NOID").font(Theme.body.weight(.semibold))
                                     Text(L10n.t(label(item.state))).font(Theme.caption).foregroundStyle(Theme.secondary)
-                                    if let note = item.note { Text(L10n.t(note)).font(Theme.caption).foregroundStyle(.orange) }
+                                    if let note = item.note { Text(L10n.t(note)).font(Theme.caption).foregroundStyle(item.state == "confirmed" ? StatusColor.good : StatusColor.bad) }
                                 }
                                 Spacer()
                                 Text(item.date, style: .time).font(Theme.caption).foregroundStyle(Theme.secondary)

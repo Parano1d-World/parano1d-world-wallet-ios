@@ -3361,3 +3361,9 @@
 "VPN off" = "VPN 已關閉";
 "This app's internet connections go through your VPN. Bluetooth doesn't." = "此 App 的網路連線經過你的 VPN。藍牙不經過。";
 "Peers, the chat relay and, in Fast, our nodes can see your IP address." = "節點對等方、聊天中繼以及（快速模式下）我們的節點可以看到你的 IP 位址。";
+"Not accepted: always on" = "未被接受：一律開啟";
+"A tap payment that doesn't reach the network, or is refused, always alerts. You may have handed over goods." = "未能到達網路或被拒絕的觸碰付款一律會提醒。你可能已經交付了商品。";
+"Confirmed late: always on" = "延遲確認：一律開啟";
+"If a payment reported as not accepted lands later, you're told so you can refund a second payment." = "如果被回報為未接受的付款後來到帳，會通知你，以便退還第二筆付款。";
+"Confirmed: follows NOID received" = "已確認：跟隨「收到 NOID」";
+"VPN off: your IP address is visible" = "VPN 已關閉：你的 IP 位址可見";
