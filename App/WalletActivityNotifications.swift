@@ -157,6 +157,16 @@ import UserNotifications
                  body:walletPrefix(label)+removed.prefix(3).joined(separator:", ")+(removed.count>3 ? " and more" : "")+" is no longer in your verified holdings at block \(height). If you didn't send or sell it, check Activity.")
         }
     }
+    /// Build 69: a payment received by tap either reached a block or was refused. A refusal is always reported, since the
+    /// person may have handed over goods; a confirmation follows the "NOID received" switch.
+    static func tapPayment(txid:String,amount:String,confirmed:Bool) {
+        if confirmed {
+            guard on(balanceKey) else{return}
+            post(id:"tap-ok-"+txid,title:"Tap payment confirmed",body:(amountsHidden ? "A payment" : amount+" NOID")+" received by tap is in a block.")
+        } else {
+            post(id:"tap-failed-"+txid,title:"Tap payment not accepted",body:(amountsHidden ? "A payment" : amount+" NOID")+" received by tap didn't go through. Ask the payer to pay again.")
+        }
+    }
     /// Right after a send is accepted by the network (before final confirmation).
     static func sent(txid:String,amountMicronoid:String?=nil,fee:String?=nil,recipient:String?=nil,item:String?=nil,title:String="Payment sent") {
         lastLocalSend=Date()

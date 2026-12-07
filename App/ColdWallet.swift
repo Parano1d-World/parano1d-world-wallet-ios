@@ -376,7 +376,7 @@ private struct ColdSignerView: View {
                 guard connection.offline else { throw AppFailure("This phone isn't offline. Nothing was signed.") }
                 let phrase = signPassphrase; signPassphrase = ""
                 try await KeySeal.confirm(phrase)
-                let context = try await wallet.requireAuthentication("Approve this cold wallet payment", fresh: true)
+                let context = try await wallet.requireAuthentication("Approve this cold wallet payment", fresh: true, keyPassphraseChecked: true)
                 // Checked again after Face ID or the PIN, right before the key is used.
                 guard connection.offline, !wallet.locked, request["owner"] as? String == wallet.address else { throw AppFailure("This phone isn't offline. Nothing was signed.") }
                 var authorization = request; authorization["offline_delivery"] = true

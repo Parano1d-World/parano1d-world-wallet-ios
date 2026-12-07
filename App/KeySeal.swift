@@ -22,6 +22,10 @@ enum KeySeal {
     /// Shown on the lock screen and in Settings. Not a secret, and not trusted: the record itself says whether it is sealed.
     static let enabledKey = "wallet.keyPassphrase.v1"
     static var enabled: Bool { UserDefaults.standard.bool(forKey: enabledKey) }
+    /// Build 69: optional on an everyday wallet. Every protected approval (payments, revealing the key, …) asks for the
+    /// key passphrase too, not only unlocking. A cold signer always asks before each signature, whatever this says.
+    static let everyApprovalKey = "wallet.keyPassphrase.everyApproval.v1"
+    static var asksEveryApproval: Bool { enabled && UserDefaults.standard.bool(forKey: everyApprovalKey) }
 
     struct Header: Equatable { let memoryKiB: UInt32; let passes: UInt8; let salt: Data }
 

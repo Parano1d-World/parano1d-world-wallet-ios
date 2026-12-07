@@ -3336,3 +3336,16 @@
 "Online once before GrapheneOS goes on, never after. The app arrives by USB." = "En línea una vez antes de instalar GrapheneOS, nunca después. La app llega por USB.";
 "From its releases page: github.com/Parano1d-World/parano1d-world-wallet-android. Add nothing else." = "Desde su página de versiones: github.com/Parano1d-World/parano1d-world-wallet-android. No añadas nada más.";
 "Open the download page" = "Abrir la página de descarga";
+"Tap payments" = "Pagos por toque";
+"Sent to the network · waiting for a block" = "Enviado a la red · esperando un bloque";
+"Confirmed in a block" = "Confirmado en un bloque";
+"Not accepted" = "No aceptado";
+"Received · waiting to send to the network" = "Recibido · esperando enviarlo a la red";
+"The network refused it: the payer's coins were already spent or the payment isn't valid." = "La red lo rechazó: las monedas del pagador ya se gastaron o el pago no es válido.";
+"It couldn't be sent to the network for 3 hours." = "No se pudo enviar a la red durante 3 horas.";
+"The network refused it: the payer's coins were already spent." = "La red lo rechazó: las monedas del pagador ya se gastaron.";
+"Tap payment confirmed" = "Pago por toque confirmado";
+"Tap payment not accepted" = "Pago por toque no aceptado";
+"Ask before every approval" = "Pedir antes de cada aprobación";
+"Payments, revealing your master key and other protected actions ask for the key passphrase too, not only unlocking." = "Los pagos, mostrar tu clave maestra y otras acciones protegidas también piden la frase de clave, no solo al desbloquear.";
+"Enter your key passphrase." = "Introduce tu frase de clave.";

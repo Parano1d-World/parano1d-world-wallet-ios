@@ -1,10 +1,12 @@
 import SwiftUI
+import UIKit
 
 /// Settings › Security › Key passphrase. Required on a cold signer; optional everywhere else.
 struct KeyPassphraseView: View {
     @EnvironmentObject private var wallet: WalletState
     @AppStorage(KeySeal.enabledKey) private var enabled = false
     @AppStorage(ColdWallet.roleKey) private var coldRole = ""
+    @AppStorage(KeySeal.everyApprovalKey) private var everyApproval = false
     @State private var current = ""
     @State private var first = ""
     @State private var second = ""
@@ -37,6 +39,11 @@ struct KeyPassphraseView: View {
             }.themedRow()
             if enabled && !signer {
                 Section {
+                    Toggle("Ask before every approval", isOn: $everyApproval).tint(Theme.mint)
+                } footer: {
+                    Text("Payments, revealing your master key and other protected actions ask for the key passphrase too, not only unlocking.")
+                }.themedRow()
+                Section {
                     SecureField("Current key passphrase", text: $current).textContentType(.password)
                     Button("Turn off key passphrase", role: .destructive) { confirmOff = true }.disabled(current.isEmpty || working)
                 }.themedRow()
@@ -54,7 +61,7 @@ struct KeyPassphraseView: View {
         working = true; error = nil; done = nil; defer { working = false }
         do {
             if enabled { try await KeySeal.confirm(current) }
-            let context = try await wallet.requireAuthentication(enabled ? "Change your key passphrase" : "Seal your wallet with a key passphrase", fresh: true)
+            let context = try await wallet.requireAuthentication(enabled ? "Change your key passphrase" : "Seal your wallet with a key passphrase", fresh: true, keyPassphraseChecked: true)
             try await WalletVault.shared.setKeyPassphrase(first, context: context)
             enabled = KeySeal.enabled
             done = "Key passphrase saved. You'll need it the next time you unlock."
@@ -65,9 +72,63 @@ struct KeyPassphraseView: View {
         working = true; error = nil; done = nil; defer { working = false }
         do {
             try await KeySeal.confirm(current)
-            let context = try await wallet.requireAuthentication("Turn off your key passphrase", fresh: true)
+            let context = try await wallet.requireAuthentication("Turn off your key passphrase", fresh: true, keyPassphraseChecked: true)
             try await WalletVault.shared.removeKeyPassphrase(context: context)
-            enabled = KeySeal.enabled; current = ""; done = "Key passphrase turned off."
+            enabled = KeySeal.enabled; everyApproval = false; current = ""; done = "Key passphrase turned off."
         } catch { self.error = error.localizedDescription }
+    }
+}
+
+/// Build 69: the key passphrase sheet shown after Face ID or the app code when "Ask before every approval" is on.
+/// Presented above whatever is on screen, like the app's approval sheet.
+@MainActor enum PassphraseChoice {
+    private static var completion: ((Result<String, Error>) -> Void)?
+    private static weak var controller: UIViewController?
+    static func request(reason: String) async throws -> String {
+        guard completion == nil else { throw AppFailure("Authentication is already in progress.") }
+        guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first(where: { $0.activationState == .foregroundActive }),
+              var presenter = scene.windows.first(where: { $0.isKeyWindow })?.rootViewController else { throw AppFailure("Return to the app to authenticate.") }
+        while let presented = presenter.presentedViewController { presenter = presented }
+        guard !presenter.isBeingDismissed else { throw AppFailure("Wait for the current screen to close, then try again.") }
+        return try await withCheckedThrowingContinuation { continuation in
+            completion = { continuation.resume(with: $0) }
+            let host = UIHostingController(rootView: PassphrasePromptView(reason: reason) { finish($0) })
+            host.modalPresentationStyle = .pageSheet
+            host.isModalInPresentation = true
+            if let sheet = host.sheetPresentationController { sheet.detents = [.large()]; sheet.prefersGrabberVisible = false }
+            host.overrideUserInterfaceStyle = AppApprovalView.interfaceStyle
+            controller = host
+            presenter.present(host, animated: true)
+        }
+    }
+    private static func finish(_ result: Result<String, Error>) {
+        let done = completion; completion = nil
+        let shown = controller; controller = nil
+        if let shown, shown.presentingViewController != nil { shown.dismiss(animated: true) { done?(result) } } else { done?(result) }
+    }
+}
+
+struct PassphrasePromptView: View {
+    let reason: String
+    let finish: (Result<String, Error>) -> Void
+    @State private var phrase = ""
+    @FocusState private var focused: Bool
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 22) {
+                Image(systemName: "lock.shield.fill").font(.system(size: 40)).foregroundStyle(Theme.mint).padding(.top, 28).accessibilityHidden(true)
+                Text(L10n.t(reason)).font(Theme.editorial(26)).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.isHeader)
+                Text("Enter your key passphrase.").font(Theme.subheadline).foregroundStyle(Theme.secondary)
+                SecureField("Key passphrase", text: $phrase).textContentType(.password).focused($focused)
+                    .padding(14).themedCard(14).submitLabel(.done).onSubmit { submit() }
+                Button("Continue") { submit() }.buttonStyle(MintButtonStyle()).disabled(phrase.count < KeySeal.minimumLength)
+                Button("Cancel", role: .cancel) { phrase = ""; finish(.failure(AppFailure("Authentication cancelled."))) }
+            }.padding(.horizontal, 24)
+        }.background(AmbientBackground()).onAppear { focused = true }
+    }
+    private func submit() {
+        guard phrase.count >= KeySeal.minimumLength else { return }
+        let value = phrase; phrase = ""; finish(.success(value))
     }
 }

@@ -3336,3 +3336,16 @@
 "Online once before GrapheneOS goes on, never after. The app arrives by USB." = "安裝 GrapheneOS 之前連網一次，之後永不連網。App 透過 USB 傳入。";
 "From its releases page: github.com/Parano1d-World/parano1d-world-wallet-android. Add nothing else." = "從其發布頁：github.com/Parano1d-World/parano1d-world-wallet-android。不要加入其他任何東西。";
 "Open the download page" = "打開下載頁面";
+"Tap payments" = "觸碰付款";
+"Sent to the network · waiting for a block" = "已傳送到網路 · 等待區塊";
+"Confirmed in a block" = "已在區塊中確認";
+"Not accepted" = "未被接受";
+"Received · waiting to send to the network" = "已收到 · 等待傳送到網路";
+"The network refused it: the payer's coins were already spent or the payment isn't valid." = "網路拒絕了它：付款人的幣已被花費，或該付款無效。";
+"It couldn't be sent to the network for 3 hours." = "3 小時內都無法傳送到網路。";
+"The network refused it: the payer's coins were already spent." = "網路拒絕了它：付款人的幣已被花費。";
+"Tap payment confirmed" = "觸碰付款已確認";
+"Tap payment not accepted" = "觸碰付款未被接受";
+"Ask before every approval" = "每次核准前都詢問";
+"Payments, revealing your master key and other protected actions ask for the key passphrase too, not only unlocking." = "付款、顯示主金鑰及其他受保護的操作也會要求輸入金鑰口令，而不僅是解鎖時。";
+"Enter your key passphrase." = "請輸入你的金鑰口令。";

@@ -200,7 +200,7 @@ struct AppFailure: LocalizedError {
         activeAuthenticationContext?.invalidate()
         activeAuthenticationContext = nil
     }
-    func requireAuthentication(_ reason: String,biometricsOnly:Bool=false,fresh:Bool=false,deviceOnly:Bool=false) async throws -> LAContext {
+    func requireAuthentication(_ reason: String,biometricsOnly:Bool=false,fresh:Bool=false,deviceOnly:Bool=false,keyPassphraseChecked:Bool=false) async throws -> LAContext {
         guard !authenticating else { throw AppFailure("Authentication is already in progress.") }
         if !fresh && !biometricsOnly && !deviceOnly && !locked,
            let authenticatedContext, Date().timeIntervalSince(authenticatedAt) >= 0,
@@ -236,6 +236,12 @@ struct AppFailure: LocalizedError {
                 guard try await context.evaluatePolicy(biometricsOnly ? .deviceOwnerAuthenticationWithBiometrics : .deviceOwnerAuthentication,localizedReason:reason) else { throw AppFailure("Authentication cancelled.") }
             }
             guard token == generation else { throw AppFailure("Authentication cancelled.") }
+            // Build 69: "Ask before every approval" adds the key passphrase to every fresh approval.
+            if fresh && !keyPassphraseChecked && KeySeal.asksEveryApproval {
+                let phrase = try await PassphraseChoice.request(reason: reason)
+                guard token == generation else { throw AppFailure("Authentication cancelled.") }
+                try await KeySeal.confirm(phrase)
+            }
             if !fresh && !biometricsOnly && !locked { authenticatedContext = context; authenticatedAt = Date() }
             touch(); return context
         } catch {

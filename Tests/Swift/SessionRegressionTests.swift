@@ -67,6 +67,20 @@ final class SessionRegressionTests:XCTestCase {
         let shown = ColdWallet.addressMessage("x")
         XCTAssertEqual((shown["v"] as? Int), 1); XCTAssertEqual(shown["speaks"] as? [Int], ColdQR.speaks)
     }
+    /// Build 69: a received tap payment is followed to the end; old saved entries still load; only a real refusal ends it.
+    func testTapPaymentFollowThroughStatesAndRefusals() throws {
+        let old = Data(#"[{"txid":"\#(String(repeating: "a", count: 64))","intent":"00","amount":"1.5","date":0}]"#.utf8)
+        let decoded = try JSONDecoder().decode([TapPay.Incoming].self, from: old)
+        XCTAssertEqual(decoded.first?.state, "waiting")
+        var item = decoded[0]; item.status = "failed"; item.note = "x"
+        let again = try JSONDecoder().decode([TapPay.Incoming].self, from: JSONEncoder().encode([item]))
+        XCTAssertEqual(again.first?.state, "failed")
+        XCTAssertTrue(TapPay.refused("Input already spent"))
+        XCTAssertTrue(TapPay.refused("Transaction rejected: conflict with mempool"))
+        XCTAssertFalse(TapPay.refused("The request timed out."))
+        XCTAssertFalse(TapPay.refused("Network connection was lost (invalid response)"))
+        XCTAssertFalse(KeySeal.asksEveryApproval && !KeySeal.enabled)
+    }
     func testTapToPayRequestCodeClosestPhoneAndPaymentCheck() throws {
         let address = "o1hk70wqcqkxjx7stha3xaz8g0mz7akz2wzf49z2dwce3wxmy2jveqqnx9sy"
         let now = Date()
