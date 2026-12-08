@@ -16,7 +16,7 @@ extension UserDefaults: KeyValueStore {}
 final class ProtectedStore: KeyValueStore, @unchecked Sendable {
     static let shared = ProtectedStore()
     /// Keys that moved here from UserDefaults; their old copies are removed on first read.
-    static let moved: Set<String> = ["send.recent.v1", "cold.signed.v1"]
+    static let moved: Set<String> = ["send.recent.v1", "cold.signed.v1", "giftcards.made.v1"]
     private let lock = NSLock()
     private var values: [String: Data]?
     private let url: URL?

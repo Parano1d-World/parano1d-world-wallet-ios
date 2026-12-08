@@ -63,6 +63,20 @@ final class GiftCardsTests: XCTestCase {
         GiftCardStore.add(MadeGiftCard(address: "o1x", micro: "1", design: "shield", to: "", message: "", created: Date()))
         GiftCardStore.clear()
         XCTAssertNil(UserDefaults.standard.data(forKey: GiftCardStore.key))
+        XCTAssertNil(ProtectedStore.shared.data(forKey: GiftCardStore.key))
+    }
+
+    /// Peer review 8 Dec (AF-04): who a card is for, its message and amount live in the protected file, not app settings.
+    func testCardListIsKeptInTheProtectedFileAndMovesThereOnce() throws {
+        GiftCardStore.clear()
+        let old = MadeGiftCard(address: "o1mkkwhlqj7hgaljlacl7lgrs7g7vshrectev6cxw3ccuja0up9flsu9hd7m", micro: "5", design: "shield", to: "Sam", message: "Hi", created: Date(timeIntervalSince1970: 0))
+        UserDefaults.standard.set(try JSONEncoder().encode([old]), forKey: GiftCardStore.key)
+        XCTAssertEqual(GiftCardStore.all().map(\.to), ["Sam"], "a list saved by an older build is still shown")
+        XCTAssertNil(UserDefaults.standard.data(forKey: GiftCardStore.key), "and its old copy in app settings is removed")
+        GiftCardStore.add(MadeGiftCard(address: "o1hk70wqcqkxjx7stha3xaz8g0mz7akz2wzf49z2dwce3wxmy2jveqqnx9sy", micro: "1", design: "shield", to: "Ana", message: "", created: Date()))
+        XCTAssertNil(UserDefaults.standard.data(forKey: GiftCardStore.key))
+        XCTAssertNotNil(ProtectedStore.shared.data(forKey: GiftCardStore.key))
+        GiftCardStore.clear()
     }
 
     // Website kit 0946 themes and display fields

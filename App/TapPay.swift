@@ -75,12 +75,20 @@ enum TapPay {
     }
 
     /// The phone held against this one, or nil ("move closer").
+    /// Build 75/272 (owner, 7 Dec: "works best about 3 inches apart, a little finicky"): judged on the average of the
+    /// last 3 readings (at least 2), so one weak reading from a moving hand doesn't reset the pairing.
+    static func level(_ values: [Int]) -> Double? {
+        let recent = values.suffix(3).filter { $0 < 0 }
+        guard recent.count >= 2 else { return nil }
+        return Double(recent.reduce(0, +)) / Double(recent.count)
+    }
     static func closest(_ readings: [UUID: [Int]]) -> UUID? {
-        let near = readings.filter { $0.value.count >= 2 && $0.value.suffix(2).allSatisfy { $0 >= nearRSSI && $0 < 0 } }
-        guard let best = near.max(by: { ($0.value.last ?? -127) < ($1.value.last ?? -127) }) else { return nil }
-        let bestRSSI = best.value.last ?? -127
+        let levels = readings.compactMapValues { level($0) }
+        guard let best = levels.max(by: { $0.value < $1.value }), best.value >= Double(nearRSSI) else { return nil }
+        // Any other phone counts, even one seen only once: a second phone nearly as close blocks pairing.
         for (id, values) in readings where id != best.key {
-            if let other = values.last, bestRSSI - other < margin { return nil }
+            guard let other = level(values) ?? values.last.map(Double.init) else { continue }
+            if best.value - other < Double(margin) { return nil }
         }
         return best.key
     }

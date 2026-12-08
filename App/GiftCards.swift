@@ -146,23 +146,25 @@ struct MadeGiftCard: Codable, Identifiable, Equatable {
     var lang: String? = nil
     var id: String { address }
 }
+/// Peer review 8 Dec (AF-04): names, messages and amounts are kept in the protected file (unlocked phone only,
+/// never backed up) rather than app settings. A restored phone gets its cards back with "Find my cards".
 enum GiftCardStore {
     static let key = "giftcards.made.v1", limit = 50
     static func all() -> [MadeGiftCard] {
-        guard let data = UserDefaults.standard.data(forKey: key), let list = try? JSONDecoder().decode([MadeGiftCard].self, from: data) else { return [] }
+        guard let data = ProtectedStore.shared.data(forKey: key), let list = try? JSONDecoder().decode([MadeGiftCard].self, from: data) else { return [] }
         return list.filter { AddressValidator.valid($0.address) }
     }
     static func add(_ card: MadeGiftCard) {
         let list = [card] + all().filter { $0.address != card.address }
-        UserDefaults.standard.set(try? JSONEncoder().encode(Array(list.prefix(limit))), forKey: key)
+        ProtectedStore.shared.set(try? JSONEncoder().encode(Array(list.prefix(limit))), forKey: key)
     }
     /// Keeps a card's place in the list and updates its amount (after NOID was added to it).
     static func setAmount(_ address: String, micro: String) {
         let list = all().map { var c = $0; if c.address == address { c.micro = micro }; return c }
-        UserDefaults.standard.set(try? JSONEncoder().encode(list), forKey: key)
+        ProtectedStore.shared.set(try? JSONEncoder().encode(list), forKey: key)
     }
-    static func remove(_ address: String) { UserDefaults.standard.set(try? JSONEncoder().encode(all().filter { $0.address != address }), forKey: key) }
-    static func clear() { UserDefaults.standard.removeObject(forKey: key) }
+    static func remove(_ address: String) { ProtectedStore.shared.set(try? JSONEncoder().encode(all().filter { $0.address != address }), forKey: key) }
+    static func clear() { ProtectedStore.shared.removeObject(forKey: key); UserDefaults.standard.removeObject(forKey: key) }
 }
 
 // MARK: - Card numbers (take-back keys) and the App Store link
@@ -243,7 +245,7 @@ enum AppLinks {
         guard appStore == nil, let url = URL(string: "https://itunes.apple.com/lookup?bundleId=\(bundleID)") else { return }
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 10)
         request.httpShouldHandleCookies = false
-        guard let (data, response) = try? await URLSession(configuration: .ephemeral).data(for: request),
+        guard let (data, response) = try? await URLSession(configuration: .ephemeral, delegate: RejectRedirects(), delegateQueue: nil).data(for: request),
               (response as? HTTPURLResponse)?.statusCode == 200, let store = storeURL(fromLookup: data) else { return }
         UserDefaults.standard.set(store, forKey: key)
     }

@@ -121,6 +121,8 @@ final class SessionRegressionTests:XCTestCase {
         XCTAssertNil(TapPay.closest([a: [-50, -50], b: [-56, -55]]), "8 dB stronger than any other")
         XCTAssertNil(TapPay.closest([a: [-62, -61]]), "-60 or stronger")
         XCTAssertEqual(TapPay.closest([a: [-60, -58]]), a, "build 75: -60 is close enough")
+        XCTAssertEqual(TapPay.closest([a: [-55, -75, -50]]), a, "one weak reading averages out")
+        XCTAssertNil(TapPay.closest([a: [-50, -52, -51], b: [-56, -57]]), "a second phone nearly as close still blocks")
         let paid: [String: Any] = ["authorized": true, "outputs": [["address": address, "amount_micronoid": "5000000"], ["address": "o1other", "amount_micronoid": "7"]]]
         XCTAssertNil(TapPay.problem(paid, request: made.request))
         let short: [String: Any] = ["authorized": true, "outputs": [["address": address, "amount_micronoid": "4999999"]]]

@@ -1,6 +1,6 @@
-# Security review: Parano1d World Wallet 1.0.0 (build 75)
+# Security review: Parano1d World Wallet 1.0.0 (build 76)
 
-**Date:** 6 December 2026 · **Scope:** the source in this repository (App Store edition) and the Parano1d World alert service it can optionally use.
+**Date:** 8 December 2026 · **Scope:** the source in this repository (App Store edition) and the Parano1d World alert service it can optionally use.
 
 **What this is, and what it is not.** This is the publisher's own review, written by the team that builds the wallet. It is not an independent third-party audit, and it should not be read as one. It is published so that anyone can check the claims against the code. If you find something wrong, see `SECURITY.md`.
 
@@ -8,8 +8,8 @@
 
 | Area | How it was checked | Result |
 | --- | --- | --- |
-| App behaviour | The full XCTest suite (`Scripts/test-public.sh`) | 258 tests, 0 failures |
-| Wallet core and on-device node | `cargo test --locked` for `Node/` and `Native/` | Node: 52 tests, 0 failures. The wallet core's tests run as part of every build |
+| App behaviour | The full XCTest suite (`Scripts/test-public.sh`) | 259 tests, 0 failures |
+| Wallet core and on-device node | `cargo test --locked` for `Node/` and `Native/` | Node: 58 tests, 0 failures. A dependency advisory gate (`Scripts/audit-deps.sh`) runs first and passed. The wallet core's tests run as part of every build |
 | Verifier additions | Verifier tests for the sealed verification record and the asset State guard | passed |
 | Live chain | A fresh sync from an empty folder, a second sync on saved data, and a peer-only balance check, all against mainnet | passed (see "What went wrong during this review") |
 | Edition rules | `Scripts/check-public-edition.py`: no exchange, token market, NFT sale, in-app website browser or key export to websites | passed |
@@ -110,13 +110,14 @@ Problems found while preparing builds 36 to 75. Each was fixed before the build 
 | Delete data couldn't ask for the person's public #parano1d posts to be hidden | Optional step, on by default: one request to parano1dworld.com signed by the chat identity before anything is deleted. The core signs only /v1/chat/forget/<own identity> and refuses any other. If it can't be sent, the erase still happens and the person is told to email support |
 | The node's networking library (libp2p 0.55) had 21 published advisories: a hostile peer could crash or stall the phone's node (gossipsub backoff overflow, yamux frame panic, DNS resolver loops, QUIC races) | Upgraded to libp2p 0.57.1 (gossipsub 0.50.1, yamux 0.14.1, hickory 0.26.4, quinn-proto 0.11.19, rustls 0.23.48). Only the networking glue changed; consensus, verification and wallet code are untouched. 58 app node tests, 215 networking tests and 63 node tests pass, and the live mainnet node check passes before upload |
 | Tap to pay: holding phones top to top started AirDrop/NameDrop, which delayed the connection, and the message flickered between states | The phones are held close together (back to back if AirDrop opens). Closeness is −60 dBm twice with an 8 dB margin, and both people still match the 4-digit code. Retries wait between attempts, so the message stays steady. Pay an amount: one Face ID approval held 60 seconds for that exact amount and the tapped phone's address only; anything else asks again |
+| An outside peer review of this repository (8 Dec 2026; source review, Rust builds, tests, fuzzing and proof-of-concept checks; not a certified audit) found no critical or high issues and no drainer, backdoor or key exfiltration. It reported stale dependency pins with published advisories and no advisory check in the build, gift-card records (recipient, message, amount) kept in app settings, and one App Store link lookup that followed redirects | Dependencies updated to patched releases in every lock file (serde_json 1.0.157, url 2.5.9, crossbeam-epoch 0.9.20, quinn-udp 0.5.16, webpki-roots 1.0.10, zstd 0.13.4 with the same zstd 1.5.7 library, anyhow 1.0.103, rustix 1.1.6). `Scripts/audit-deps.sh` now fails the build on any known advisory except the two listed under Known limits. Gift-card records moved into the protected file (readable only while the phone is unlocked, never backed up); a restored phone gets its cards back with Find my cards. The App Store lookup refuses redirects like every other request. The reviewer's proofs showed the serde_json advisories are not reachable here (no RawValue or bool-keyed maps; the 128-level nesting limit holds at the 4 MB request cap) |
 
 ## Known limits
 
 - **The cold wallet is new in build 61 and had not been tried on physical devices when this was written.** It signs only while the phone reports no network path and Bluetooth off, after the same payment review as an ordinary send. A phone's radios are switched off, not removed, so it is below a dedicated hardware wallet.
 - **The Bluetooth hand-off to the internet is new in build 61** and had not been tried across three physical phones when this was written. It passes on only signed, encrypted packets exactly as received.
-- **Some advisories need an upstream update.** The libp2p networking stack used by the pinned Parano1d verifier (libp2p 0.55, with gossipsub, QUIC, DNS and lru) has fixed releases only in newer major versions. The fixes involve a hostile peer or DNS server causing a crash or high memory use in the node, not access to keys. They will be taken when the upstream verifier moves to the newer libp2p. `Vendor/paramo1d/Cargo.lock` and `Vendor/parano1d-sdk/Cargo.lock` are upstream files kept byte-for-byte as pinned; the app is built from `Node/Cargo.lock` and `Native/Cargo.lock`.
-- **No independent audit yet.** Treat this document as a description to verify, not as proof.
+- **Two advisories need a major upgrade in the pinned upstream verifier.** curve25519-dalek 4.x (RUSTSEC-2026-0620) affects only its AVX-512 code, which iPhones, iPads and Apple-silicon Macs do not have. libsqlite3-sys 0.30 (RUSTSEC-2026-0459) is in the verifier's dependency tree; the app's own code opens no SQLite database. Both will be taken when the upstream verifier moves to the newer major versions. `bincode` 1.x and `paste` are flagged as unmaintained (no known vulnerability).
+- **No certified audit yet.** One outside peer review has been done (see the table above). Treat this document as a description to verify, not as proof.
 - **The first launch after each update verifies in full.** The sealed record is tied to the app build on purpose.
 - **Background checks depend on iOS.** iOS decides when an app may run in the background and stops it when the app is swiped closed. Alerts from the device's own checks can therefore be late. Instant wallet alerts exist for people who accept the privacy difference described above.
 - **Instant wallet alerts cover incoming NOID payments,** not tokens or NFTs, and they are a hint: the device still verifies everything when the app is opened.
