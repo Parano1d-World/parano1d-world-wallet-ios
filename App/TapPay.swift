@@ -318,15 +318,17 @@ struct TapReceiveView: View {
         List {
             if let active {
                 Section {
-                    VStack(spacing: 10) {
-                        Text(active.amount + " NOID").font(.system(size: 40, weight: .semibold, design: .rounded)).minimumScaleFactor(0.5).lineLimit(1)
-                        Text("Code").font(Theme.caption).foregroundStyle(Theme.secondary)
-                        Text(receiver.code).font(.system(size: 44, weight: .bold, design: .monospaced)).foregroundStyle(Theme.mint)
+                    VStack(spacing: 14) {
+                        if receiver.received == nil { TapPulse(symbol: "wave.3.left", active: true) }
+                        Text(active.amount + " NOID").font(.system(size: 44, weight: .bold, design: .rounded)).minimumScaleFactor(0.5).lineLimit(1)
+                        if !active.name.isEmpty { Text(active.name).font(Theme.subheadline).foregroundStyle(Theme.secondary) }
+                        TapCodeView(code: receiver.code)
                         if receiver.received == nil { Text(L10n.t(receiver.state)).font(Theme.subheadline).multilineTextAlignment(.center) }
                         if let failure = receiver.failure { Text(L10n.t(failure)).font(Theme.caption).foregroundStyle(.orange).multilineTextAlignment(.center) }
                         if let got = receiver.received {
                             let item = recent.first { $0.txid == got.txid } ?? got
                             let offlineNow = wallet.offlineMode || !NetworkReach.shared.online
+                            TapSteps(state: item.state).padding(.top, 4)
                             Text(L10n.t(liveStatus(item, offline: offlineNow))).font(Theme.subheadline.weight(.semibold))
                                 .foregroundStyle(item.state == "failed" || (item.state == "waiting" && offlineNow) ? StatusColor.bad : (item.state == "confirmed" ? StatusColor.good : Color.primary))
                                 .multilineTextAlignment(.center)
@@ -338,9 +340,16 @@ struct TapReceiveView: View {
                 Section { Button(receiver.received == nil ? "Cancel" : "Done") { receiver.stop(); self.active = nil } }.themedRow()
             } else {
                 Section {
-                    TextField("Amount in NOID", text: $amount).keyboardType(.decimalPad)
+                    VStack(spacing: 6) {
+                        TapPulse(symbol: "wave.3.left", active: false)
+                        HStack(alignment: .firstTextBaseline, spacing: 6) {
+                            TextField("0", text: $amount).keyboardType(.decimalPad).multilineTextAlignment(.center)
+                                .font(.system(size: 44, weight: .bold, design: .rounded)).fixedSize()
+                            Text("NOID").font(Theme.headline).foregroundStyle(Theme.secondary)
+                        }.frame(maxWidth: .infinity).accessibilityElement(children: .combine).accessibilityLabel(L10n.t("Amount in NOID"))
+                    }.frame(maxWidth: .infinity).padding(.vertical, 4)
                     TextField("Your name (optional)", text: $name).textInputAutocapitalization(.words)
-                    Button { start() } label: { Label("Get paid by tap", systemImage: "wave.3.right").frame(maxWidth: .infinity) }
+                    Button { start() } label: { Label("Ask to be paid", systemImage: "wave.3.left").frame(maxWidth: .infinity) }
                         .buttonStyle(MintButtonStyle()).disabled(Amounts.parse(amount).flatMap { UInt64($0) }.map { $0 == 0 } ?? true || wallet.address.isEmpty)
                 } footer: { Text("Works without internet. The other phone pays over Bluetooth; the payment counts once it's in a block.") }.themedRow()
                 if let error { Section { Text(L10n.t(error)).foregroundStyle(.orange) }.themedRow() }
@@ -349,8 +358,9 @@ struct TapReceiveView: View {
                         ForEach(recent) { item in
                             HStack(alignment: .top, spacing: 12) {
                                 Image(systemName: icon(item.state)).foregroundStyle(item.state == "failed" ? StatusColor.bad : (item.state == "confirmed" ? StatusColor.good : Theme.secondary))
-                                VStack(alignment: .leading, spacing: 3) {
+                                VStack(alignment: .leading, spacing: 4) {
                                     Text(item.amount + " NOID").font(Theme.body.weight(.semibold))
+                                    TapPill(state: item.state)
                                     Text(L10n.t(label(item.state))).font(Theme.caption).foregroundStyle(Theme.secondary)
                                     if let note = item.note { Text(L10n.t(note)).font(Theme.caption).foregroundStyle(item.state == "confirmed" ? StatusColor.good : StatusColor.bad) }
                                 }
@@ -361,7 +371,7 @@ struct TapReceiveView: View {
                     }.themedRow()
                 }
             }
-        }.scrollContentBackground(.hidden).background(AmbientBackground()).navigationTitle("Get paid by tap")
+        }.scrollContentBackground(.hidden).background(AmbientBackground())
             .onAppear { recent = TapPay.incoming() }
             .task {
                 // Every 5 seconds while a payment is waiting (so the shop knows within the minute), otherwise every 30.
@@ -477,22 +487,31 @@ struct TapPayView: View {
     var body: some View {
         List {
             Section {
-                VStack(spacing: 10) {
-                    Image(systemName: "wave.3.right.circle").font(.system(size: 48)).foregroundStyle(Theme.mint)
+                VStack(spacing: 12) {
+                    if scanner.delivered {
+                        Image(systemName: "checkmark.circle.fill").font(.system(size: 64)).foregroundStyle(StatusColor.good).accessibilityHidden(true)
+                    } else {
+                        TapPulse(symbol: "wave.3.right", active: scanner.request == nil)
+                    }
                     Text(L10n.t(scanner.state)).font(Theme.headline).multilineTextAlignment(.center)
+                    if scanner.request == nil && !scanner.delivered {
+                        Text("Hold your phone next to theirs, top to top.").font(Theme.caption).foregroundStyle(Theme.secondary).multilineTextAlignment(.center)
+                    }
                     if let failure = scanner.failure { Text(L10n.t(failure)).font(Theme.caption).foregroundStyle(.orange).multilineTextAlignment(.center) }
                 }.frame(maxWidth: .infinity).padding(.vertical, 8)
             }.themedRow()
             if let request = scanner.request, !scanner.delivered {
                 Section {
-                    if !request.name.isEmpty { LabeledContent("To", value: request.name) }
-                    LabeledContent("Amount", value: request.amount + " NOID")
-                    LabeledContent("Code") { Text(scanner.code).font(.system(.title2, design: .monospaced).weight(.bold)).foregroundStyle(Theme.mint) }
-                    Text(request.address).font(.caption.monospaced()).textSelection(.enabled)
+                    VStack(spacing: 10) {
+                        Text(request.amount + " NOID").font(.system(size: 40, weight: .bold, design: .rounded)).minimumScaleFactor(0.5).lineLimit(1)
+                        if !request.name.isEmpty { Text(L10n.f("To %@", request.name)).font(Theme.subheadline).foregroundStyle(Theme.secondary) }
+                        TapCodeView(code: scanner.code)
+                        Text(request.address).font(.caption.monospaced()).foregroundStyle(Theme.secondary).multilineTextAlignment(.center).textSelection(.enabled)
+                    }.frame(maxWidth: .infinity).padding(.vertical, 6)
                     Button { reviewing = true } label: { Label("Review payment", systemImage: "arrow.right").frame(maxWidth: .infinity) }.buttonStyle(MintButtonStyle())
                 } header: { Text("Payment request") } footer: { Text("Check the code matches their screen. You'll see the fee and approve with Face ID or your PIN.") }.themedRow()
             }
-        }.scrollContentBackground(.hidden).background(AmbientBackground()).navigationTitle("Tap to pay")
+        }.scrollContentBackground(.hidden).background(AmbientBackground())
             .onAppear { scanner.start() }.onDisappear { scanner.stop() }
             .sheet(isPresented: $reviewing) {
                 if let request = scanner.request {
@@ -502,5 +521,111 @@ struct TapPayView: View {
                     }
                 }
             }
+    }
+}
+
+// MARK: - Build 73 (owner, 7 Dec: "tap to pay and get paid by tap should live together under separate tabs … make them look really nice")
+
+/// One place for both sides of a tap payment, with a Pay / Get paid switch at the top.
+struct TapHubView: View {
+    enum Side: Hashable { case pay, receive }
+    @State private var side: Side
+    init(start: Side = .pay) { _side = State(initialValue: start) }
+    var body: some View {
+        VStack(spacing: 0) {
+            Picker(L10n.t("Tap to pay"), selection: $side) {
+                Text(L10n.t("Pay")).tag(Side.pay)
+                Text(L10n.t("Get paid")).tag(Side.receive)
+            }.pickerStyle(.segmented).labelsHidden().padding(.horizontal, 16).padding(.vertical, 10)
+            // Only one side runs at a time, so Bluetooth never scans and advertises together.
+            switch side {
+            case .pay: TapPayView()
+            case .receive: TapReceiveView()
+            }
+        }.background(AmbientBackground()).navigationTitle("Tap to pay").navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+/// Soft rings that spread out while the phone is looking for the other one. Still when Reduce Motion is on.
+struct TapPulse: View {
+    let symbol: String
+    let active: Bool
+    @State private var spread = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    var body: some View {
+        ZStack {
+            ForEach(0..<3, id: \.self) { ring in
+                Circle().stroke(Theme.mint.opacity(0.45), lineWidth: 2)
+                    .scaleEffect(spread ? 1.0 : 0.55).opacity(spread ? 0 : 0.9)
+                    .animation(active && !reduceMotion ? .easeOut(duration: 2.4).repeatForever(autoreverses: false).delay(Double(ring) * 0.8) : .default, value: spread)
+            }
+            Circle().fill(Theme.mint.opacity(0.14)).frame(width: 92, height: 92)
+            Circle().stroke(Theme.mint.opacity(0.6), lineWidth: 1.5).frame(width: 92, height: 92)
+            Image(systemName: symbol).font(.system(size: 38, weight: .semibold)).foregroundStyle(Theme.mint)
+        }
+        .frame(width: 168, height: 168)
+        .onAppear { spread = active && !reduceMotion }
+        .onChange(of: active) { _, on in spread = on && !reduceMotion }
+        .accessibilityHidden(true)
+    }
+}
+
+/// The 4-digit match code, one large box per digit, so both people can compare it at a glance.
+struct TapCodeView: View {
+    let code: String
+    var body: some View {
+        VStack(spacing: 6) {
+            Text("Match this code").font(Theme.caption).foregroundStyle(Theme.secondary)
+            HStack(spacing: 8) {
+                ForEach(Array(code.enumerated()), id: \.offset) { _, digit in
+                    Text(String(digit)).font(.system(size: 34, weight: .bold, design: .monospaced)).foregroundStyle(Theme.mint)
+                        .frame(width: 50, height: 62)
+                        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Theme.mint.opacity(0.12)))
+                        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Theme.mint.opacity(0.55), lineWidth: 1))
+                }
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(L10n.t("Match this code") + " " + code.map(String.init).joined(separator: " "))
+    }
+}
+
+/// Received → Sent → Confirmed (or Not accepted), filled in as the payment moves.
+struct TapSteps: View {
+    let state: String
+    var body: some View {
+        let failed = state == "failed"
+        let reached = ["sent": 2, "confirmed": 3][state] ?? 1
+        HStack(alignment: .top, spacing: 0) {
+            step("Received", done: true, bad: false)
+            line(reached >= 2)
+            step("Sent", done: reached >= 2, bad: false)
+            line(reached >= 3 || failed)
+            step(failed ? "Not accepted" : "Confirmed", done: reached >= 3, bad: failed)
+        }
+        .accessibilityElement(children: .combine)
+    }
+    private func step(_ title: String, done: Bool, bad: Bool) -> some View {
+        VStack(spacing: 4) {
+            Image(systemName: bad ? "xmark.circle.fill" : (done ? "checkmark.circle.fill" : "circle"))
+                .font(.title3).foregroundStyle(bad ? StatusColor.bad : (done ? StatusColor.good : Theme.secondary))
+            Text(L10n.t(title)).font(Theme.caption).foregroundStyle(bad ? StatusColor.bad : (done ? Color.primary : Theme.secondary))
+                .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+        }.frame(width: 84)
+    }
+    private func line(_ on: Bool) -> some View {
+        Capsule().fill(on ? StatusColor.good.opacity(0.8) : Theme.secondary.opacity(0.25)).frame(height: 3).frame(maxWidth: .infinity).padding(.top, 10)
+    }
+}
+
+/// A small coloured label for a tap payment's state.
+struct TapPill: View {
+    let state: String
+    var body: some View {
+        let text = ["sent": "Sent", "confirmed": "Confirmed", "failed": "Not accepted"][state] ?? "Waiting"
+        let colour: Color = state == "failed" ? StatusColor.bad : (state == "confirmed" ? StatusColor.good : Theme.secondary)
+        Text(L10n.t(text)).font(.caption2.weight(.semibold)).foregroundStyle(colour)
+            .padding(.horizontal, 8).padding(.vertical, 3)
+            .background(Capsule().fill(colour.opacity(0.14)))
     }
 }

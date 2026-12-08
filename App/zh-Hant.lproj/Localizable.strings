@@ -3382,3 +3382,14 @@
 "Everything was deleted from this phone." = "已從此手機刪除所有內容。";
 "Close the app completely (swipe it away), then open it again to start fresh." = "請完全關閉 App（向上滑走），然後重新開啟以重新開始。";
 "Couldn't start deleting. Nothing was removed." = "無法開始刪除。未刪除任何內容。";
+"Get paid" = "收款";
+"Ask to be paid" = "請求付款";
+"Match this code" = "核對此代碼";
+"Waiting" = "等待中";
+"To %@" = "付給 %@";
+"Hold your phone next to theirs, top to top." = "將手機靠近對方手機，頂部對頂部。";
+"Pay or get paid by holding phones together · works without internet" = "手機靠近即可付款或收款 · 無需連網";
+"Also ask to hide my public #parano1d posts" = "同時請求隱藏我在 #parano1d 的公開貼文";
+"Sends one signed request to parano1dworld.com before anything is deleted. It also removes this phone from instant alerts." = "在刪除任何內容之前，向 parano1dworld.com 傳送一則簽名請求。同時將此手機從即時提醒中移除。";
+"Your request to hide your posts could not be sent. Email support@koajent.com to ask." = "無法傳送隱藏貼文的請求。請寄信至 support@koajent.com 提出。";
+"Posts you made in the public #parano1d room stay there unless you ask below to hide them. You can also email support@koajent.com." = "除非你在下方請求隱藏，你在公開 #parano1d 聊天室的貼文會保留。你也可以寄信至 support@koajent.com。";

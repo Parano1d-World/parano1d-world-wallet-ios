@@ -1,4 +1,4 @@
-# Security review: Parano1d World Wallet 1.0.0 (build 72)
+# Security review: Parano1d World Wallet 1.0.0 (build 73)
 
 **Date:** 6 December 2026 · **Scope:** the source in this repository (App Store edition) and the Parano1d World alert service it can optionally use.
 
@@ -43,7 +43,7 @@ Without instant wallet alerts, nothing about your wallets is sent to the alert s
 
 ## What went wrong during this review, and what was done
 
-Problems found while preparing builds 36 to 72. Each was fixed before the build that carries it was released.
+Problems found while preparing builds 36 to 73. Each was fixed before the build that carries it was released.
 
 | Finding | Fix |
 | --- | --- |
@@ -106,6 +106,8 @@ Problems found while preparing builds 36 to 72. Each was fixed before the build 
 | In the orange looks (Parano1d), on and off states shared the theme's orange, so VPN on and VPN off looked alike | On and confirmed use the look's own colour, like Synced; off and not accepted are always red, never orange, and each has its own icon and words |
 | There was no clear, public way to report a security issue, and the GitHub commits weren't signed or tied to a build | Settings > Help and legal > Report a security issue (mail with the subject Security; never asks for keys). The public repo gets a full SECURITY.md: reporting, response times, scope, how to check the source. Commits are signed with a key kept only on the publishing Mac, and each commit names its App Store build and the SHA-256 of the source manifest and pinned verifier list |
 | There was no single way to delete everything the app keeps on the phone | Settings > Security > Delete data: type DELETE, approve with a fresh unlock (and the key passphrase when Ask before every approval is on). Refused while a payment may still settle. Removes this phone's addresses from the instant alert service first, then every Keychain item and setting at once; files are removed at the next launch before anything opens them. Public #parano1d posts stay, with an email route to ask for them to be hidden |
+| Tap to pay and Get paid by tap were two separate screens with plain layouts | One Tap to pay screen with a Pay / Get paid switch; only one side runs at a time, so Bluetooth never scans and advertises together. Spreading rings while searching (still with Reduce Motion), a large 4-digit match code in boxes, and a Received > Sent > Confirmed (or Not accepted) tracker |
+| Delete data couldn't ask for the person's public #parano1d posts to be hidden | Optional step, on by default: one request to parano1dworld.com signed by the chat identity before anything is deleted. The core signs only /v1/chat/forget/<own identity> and refuses any other. If it can't be sent, the erase still happens and the person is told to email support |
 
 ## Known limits
 

@@ -3382,3 +3382,14 @@
 "Everything was deleted from this phone." = "已从此手机删除所有内容。";
 "Close the app completely (swipe it away), then open it again to start fresh." = "请完全关闭应用（向上滑走），然后重新打开以重新开始。";
 "Couldn't start deleting. Nothing was removed." = "无法开始删除。未删除任何内容。";
+"Get paid" = "收款";
+"Ask to be paid" = "请求付款";
+"Match this code" = "核对此代码";
+"Waiting" = "等待中";
+"To %@" = "付给 %@";
+"Hold your phone next to theirs, top to top." = "将手机靠近对方手机，顶部对顶部。";
+"Pay or get paid by holding phones together · works without internet" = "手机靠近即可付款或收款 · 无需联网";
+"Also ask to hide my public #parano1d posts" = "同时请求隐藏我在 #parano1d 的公开帖子";
+"Sends one signed request to parano1dworld.com before anything is deleted. It also removes this phone from instant alerts." = "在删除任何内容之前，向 parano1dworld.com 发送一条签名请求。同时将此手机从即时提醒中移除。";
+"Your request to hide your posts could not be sent. Email support@koajent.com to ask." = "无法发送隐藏帖子的请求。请发邮件至 support@koajent.com 提出。";
+"Posts you made in the public #parano1d room stay there unless you ask below to hide them. You can also email support@koajent.com." = "除非你在下方请求隐藏，你在公共 #parano1d 聊天室的帖子会保留。你也可以发邮件至 support@koajent.com。";

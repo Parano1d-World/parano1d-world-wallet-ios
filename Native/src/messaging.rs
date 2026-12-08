@@ -55,6 +55,16 @@ fn execute(request:&Value,secret:Option<&[u8]>)->Result<Value,Box<dyn std::error
             Ok(json!({"path":path,"signature":identity.read_authorization(&path,now),"time_ms":now.to_string(),"limit":limit}))
         },
         "chat_push_auth"=>{
+            // "Delete my data" (build 73): signs only /v1/chat/forget/<this phone's own chat identity>, the request to
+            // hide its public posts and drop its alert registration. Any other identity is refused.
+            if request["purpose"].as_str()==Some("forget") {
+                let own=identity.contact("Local".into(),String::new())?;
+                if let Some(target)=request.get("target").filter(|v|!v.is_null()) {
+                    if target.as_str()!=Some(own.id.as_str()) {return Err("Invalid forget target".into());}
+                }
+                let path=format!("/v1/chat/forget/{}",own.id);
+                return Ok(json!({"id":own.id,"path":path,"signature":identity.read_authorization(&path,now),"time_ms":now.to_string()}));
+            }
             // Instant-alert service: signs only /v1/push/register/<sha256 of this device's push token>
             // or /v1/push/ping/<recipient chat identity>. Never an inbox or relay path.
             let target=request["target"].as_str().ok_or("Missing push target")?;
@@ -227,6 +237,17 @@ mod tests {
         }
         for (purpose,target) in [("inbox",json!(target.clone())),("ping",json!("CD".repeat(32))),("ping",json!("../inbox")),("register",Value::Null)] {
             assert!(run(&json!({"op":"chat_push_auth","purpose":purpose,"target":target,"now_ms":NOW}),Some(&seed)).is_err());
+        }
+    }
+    #[test] fn forget_authorization_signs_only_the_own_identity() {
+        let seed=[1;32];let own=contact(&seed,"Alice");
+        for target in [Value::Null,json!(own.id.clone())] {
+            let result=run(&json!({"op":"chat_push_auth","purpose":"forget","target":target,"now_ms":NOW}),Some(&seed)).unwrap();
+            let path=format!("/v1/chat/forget/{}",own.id);assert_eq!(result["path"],path);assert_eq!(result["id"],own.id);
+            paramo1d_courier::verify_read(&own.id,&path,NOW,result["signature"].as_str().unwrap(),NOW).unwrap();
+        }
+        for bad in [json!("cd".repeat(32)),json!("../inbox"),json!(7)] {
+            assert!(run(&json!({"op":"chat_push_auth","purpose":"forget","target":bad,"now_ms":NOW}),Some(&seed)).is_err());
         }
     }
     #[test] fn inbox_page_limit_is_bounded_and_signed() {

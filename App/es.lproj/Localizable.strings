@@ -3382,3 +3382,14 @@
 "Everything was deleted from this phone." = "Se eliminó todo de este teléfono.";
 "Close the app completely (swipe it away), then open it again to start fresh." = "Cierra la app por completo (deslízala hacia arriba) y vuelve a abrirla para empezar de nuevo.";
 "Couldn't start deleting. Nothing was removed." = "No se pudo empezar a eliminar. No se eliminó nada.";
+"Get paid" = "Cobrar";
+"Ask to be paid" = "Pedir el pago";
+"Match this code" = "Comprueba este código";
+"Waiting" = "Esperando";
+"To %@" = "Para %@";
+"Hold your phone next to theirs, top to top." = "Acerca tu teléfono al suyo, parte superior con parte superior.";
+"Pay or get paid by holding phones together · works without internet" = "Paga o cobra acercando los teléfonos · funciona sin internet";
+"Also ask to hide my public #parano1d posts" = "Pedir también que se oculten mis publicaciones en #parano1d";
+"Sends one signed request to parano1dworld.com before anything is deleted. It also removes this phone from instant alerts." = "Envía una solicitud firmada a parano1dworld.com antes de eliminar nada. También quita este teléfono de las alertas instantáneas.";
+"Your request to hide your posts could not be sent. Email support@koajent.com to ask." = "No se pudo enviar tu solicitud para ocultar tus publicaciones. Escribe a support@koajent.com para pedirlo.";
+"Posts you made in the public #parano1d room stay there unless you ask below to hide them. You can also email support@koajent.com." = "Tus publicaciones en la sala pública #parano1d se quedan allí salvo que pidas abajo que se oculten. También puedes escribir a support@koajent.com.";
