@@ -1085,8 +1085,8 @@ struct MessagingView:View {
     }
     private var requestSection:some View {
         Section("Request NOID from this contact") {
-            TextField("Amount in NOID",text:$requestAmount).keyboardType(.decimalPad)
-            TextField("Note (optional)",text:$requestMemo).lineLimit(1...3)
+            // Build 75: the Send-style amount with the note below (owner, 7 Dec).
+            AmountEntry(mode:.receive,amount:$requestAmount,note:$requestMemo,noteLimit:120,accessibility:"Amount to request")
             Button("Send payment request",systemImage:"arrow.up.circle") {sealInvoice()}.buttonStyle(MintButtonStyle())
                 .disabled(busy || (Amounts.parse(requestAmount).flatMap { UInt64($0) } ?? 0)==0 || requestMemo.utf8.count>256)
             DisclosureGroup("How payment requests work") {

@@ -891,17 +891,16 @@ private struct MakeGiftCardView: View {
                 chip("Other", on: usd == nil) { usd = nil }
             }.accessibilityIdentifier("giftcards.amounts")
             if usd == nil {
-                HStack(spacing: 10) {
-                    Group {
-                        if otherNOID { TextField("25", text: $exactNOID).accessibilityIdentifier("giftcards.amount") }
-                        else { TextField("$40", text: $otherUSD).accessibilityIdentifier("giftcards.otherUSD") }
-                    }
-                    .keyboardType(.decimalPad).focused($typing).padding(14).themedCard(14)
-                    Picker("Unit", selection: $otherNOID) { Text("USD").tag(false); Text("NOID").tag(true) }
-                        .pickerStyle(.segmented).frame(width: 130).accessibilityIdentifier("giftcards.unit")
+                // Build 75: the Send-style amount (owner, 7 Dec), with the available balance always shown.
+                Picker("Unit", selection: $otherNOID) { Text("USD").tag(false); Text("NOID").tag(true) }
+                    .pickerStyle(.segmented).accessibilityIdentifier("giftcards.unit")
+                Group {
+                    if otherNOID { AmountEntry(mode: .pay, amount: $exactNOID, placeholder: "25", accessibility: "Gift amount in NOID").accessibilityIdentifier("giftcards.amount") }
+                    else { AmountEntry(mode: .receive, amount: $otherUSD, unit: "USD", placeholder: "40", accessibility: "Gift amount in dollars", showsAvailable: true).accessibilityIdentifier("giftcards.otherUSD") }
                 }
             }
             Text(conversion).font(Theme.caption).foregroundStyle(Theme.secondary)
+            if usd != nil { AvailableBalanceLine() }
             field("FOR (OPTIONAL)") { TextField("Their name", text: $to).focused($typing).onChange(of: to) { _, v in if v.count > 30 { to = String(v.prefix(30)) } } }
             field("FROM (OPTIONAL)") { TextField("Your name", text: $from).focused($typing).onChange(of: from) { _, v in if v.count > 30 { from = String(v.prefix(30)) } } }
             field("MESSAGE (OPTIONAL)") {
@@ -1081,7 +1080,9 @@ private struct MakeGiftCardView: View {
     private func field<Content: View>(_ title: String, @ViewBuilder _ content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(L10n.t(title)).font(Theme.caption).tracking(1.4).foregroundStyle(Theme.secondary)
-            content().textInputAutocapitalization(.sentences).padding(14).themedCard(14)
+            // Build 75: the soft note style used under every amount, instead of a boxed card.
+            content().textInputAutocapitalization(.sentences).padding(12)
+                .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Theme.mint.opacity(0.07)))
         }
     }
 

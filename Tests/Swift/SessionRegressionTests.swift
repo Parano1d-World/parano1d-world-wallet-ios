@@ -119,12 +119,21 @@ final class SessionRegressionTests:XCTestCase {
         XCTAssertEqual(TapPay.closest([a: [-50, -48], b: [-70, -71]]), a)
         XCTAssertNil(TapPay.closest([a: [-50], b: [-80]]), "seen twice first")
         XCTAssertNil(TapPay.closest([a: [-50, -50], b: [-56, -55]]), "8 dB stronger than any other")
-        XCTAssertNil(TapPay.closest([a: [-60, -58]]), "-55 or stronger")
+        XCTAssertNil(TapPay.closest([a: [-62, -61]]), "-60 or stronger")
+        XCTAssertEqual(TapPay.closest([a: [-60, -58]]), a, "build 75: -60 is close enough")
         let paid: [String: Any] = ["authorized": true, "outputs": [["address": address, "amount_micronoid": "5000000"], ["address": "o1other", "amount_micronoid": "7"]]]
         XCTAssertNil(TapPay.problem(paid, request: made.request))
         let short: [String: Any] = ["authorized": true, "outputs": [["address": address, "amount_micronoid": "4999999"]]]
         XCTAssertNotNil(TapPay.problem(short, request: made.request))
         XCTAssertNotNil(TapPay.problem(["authorized": false], request: made.request))
+        // Build 75: an empty amount asks for any amount ("0"); any payment above zero to this address pays it.
+        let open = try XCTUnwrap(TapPay.newRequest(address: address, amount: "", name: "Coffee", now: now))
+        XCTAssertEqual(open.request.amount, "0"); XCTAssertTrue(TapPay.anyAmount(open.request))
+        XCTAssertEqual(try TapPay.parse(open.bytes, now: now), open.request)
+        XCTAssertNil(TapPay.problem(short, request: open.request))
+        XCTAssertNotNil(TapPay.problem(["authorized": true, "outputs": [["address": "o1other", "amount_micronoid": "5"]]], request: open.request))
+        XCTAssertEqual(TapPay.paidMicro(paid, address: address), 5_000_000)
+        XCTAssertFalse(TapPay.anyAmount(made.request))
         let message = try XCTUnwrap(TapPay.paymentMessage(requestID: made.request.request_id, intentHex: "ab"))
         let object = try XCTUnwrap(JSONSerialization.jsonObject(with: message) as? [String: Any])
         XCTAssertEqual(object["type"] as? String, "tap_payment"); XCTAssertEqual(object["intent_hex"] as? String, "ab")

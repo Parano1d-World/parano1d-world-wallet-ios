@@ -247,6 +247,11 @@ struct AppFailure: LocalizedError {
         } catch {
             context.setCredential(nil,type:.applicationPassword); context.invalidate()
             if (try? await AppLockStore.shared.erasureCompleted()) == true { lock() }
+            // Build 75 (owner, 7 Dec: "Biometry is locked out"): iOS locks Face ID after 5 failed scans in every app.
+            // Say what to do instead of Apple's raw text. The iPhone passcode or the app PIN still works.
+            if let failure = error as? LAError, failure.code == .biometryLockout {
+                throw AppFailure("Face ID is locked after too many tries. Unlock your iPhone with its passcode once, or use your app PIN.")
+            }
             throw error
         }
     }

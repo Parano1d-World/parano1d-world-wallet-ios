@@ -443,7 +443,8 @@ private struct ColdWatchView: View {
                         }
                         Toggle("Send everything", isOn: $sendAll)
                         if sendAll { Text("Moves the whole balance, minus the network fee. Use this to move savings to a new cold wallet.").font(Theme.caption).foregroundStyle(Theme.secondary) }
-                        else { TextField("Amount in NOID", text: $amount).keyboardType(.decimalPad) }
+                        // Build 75: Send-style amount; "available" is the cold wallet's own checked balance.
+                        else { AmountEntry(mode: .pay, amount: $amount, accessibility: "Amount to send from the cold wallet", balanceMicro: balance?.amount, otherWallet: true) }
                         Button { prepare(cold) } label: { Group { if working { ProgressView() } else { Label("Prepare payment", systemImage: "qrcode") } }.frame(maxWidth: .infinity) }
                             .buttonStyle(MintButtonStyle()).disabled(!canPrepare)
                         if wallet.offlineMode { Text("This phone is in Offline mode. Go online to prepare and send.").font(Theme.caption).foregroundStyle(.orange) }

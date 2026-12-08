@@ -1,4 +1,4 @@
-# Security review: Parano1d World Wallet 1.0.0 (build 73)
+# Security review: Parano1d World Wallet 1.0.0 (build 75)
 
 **Date:** 6 December 2026 · **Scope:** the source in this repository (App Store edition) and the Parano1d World alert service it can optionally use.
 
@@ -43,7 +43,7 @@ Without instant wallet alerts, nothing about your wallets is sent to the alert s
 
 ## What went wrong during this review, and what was done
 
-Problems found while preparing builds 36 to 73. Each was fixed before the build that carries it was released.
+Problems found while preparing builds 36 to 75. Each was fixed before the build that carries it was released.
 
 | Finding | Fix |
 | --- | --- |
@@ -108,6 +108,8 @@ Problems found while preparing builds 36 to 73. Each was fixed before the build 
 | There was no single way to delete everything the app keeps on the phone | Settings > Security > Delete data: type DELETE, approve with a fresh unlock (and the key passphrase when Ask before every approval is on). Refused while a payment may still settle. Removes this phone's addresses from the instant alert service first, then every Keychain item and setting at once; files are removed at the next launch before anything opens them. Public #parano1d posts stay, with an email route to ask for them to be hidden |
 | Tap to pay and Get paid by tap were two separate screens with plain layouts | One Tap to pay screen with a Pay / Get paid switch; only one side runs at a time, so Bluetooth never scans and advertises together. Spreading rings while searching (still with Reduce Motion), a large 4-digit match code in boxes, and a Received > Sent > Confirmed (or Not accepted) tracker |
 | Delete data couldn't ask for the person's public #parano1d posts to be hidden | Optional step, on by default: one request to parano1dworld.com signed by the chat identity before anything is deleted. The core signs only /v1/chat/forget/<own identity> and refuses any other. If it can't be sent, the erase still happens and the person is told to email support |
+| The node's networking library (libp2p 0.55) had 21 published advisories: a hostile peer could crash or stall the phone's node (gossipsub backoff overflow, yamux frame panic, DNS resolver loops, QUIC races) | Upgraded to libp2p 0.57.1 (gossipsub 0.50.1, yamux 0.14.1, hickory 0.26.4, quinn-proto 0.11.19, rustls 0.23.48). Only the networking glue changed; consensus, verification and wallet code are untouched. 58 app node tests, 215 networking tests and 63 node tests pass, and the live mainnet node check passes before upload |
+| Tap to pay: holding phones top to top started AirDrop/NameDrop, which delayed the connection, and the message flickered between states | The phones are held close together (back to back if AirDrop opens). Closeness is −60 dBm twice with an 8 dB margin, and both people still match the 4-digit code. Retries wait between attempts, so the message stays steady. Pay an amount: one Face ID approval held 60 seconds for that exact amount and the tapped phone's address only; anything else asks again |
 
 ## Known limits
 

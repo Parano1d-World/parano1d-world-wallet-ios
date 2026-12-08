@@ -3393,3 +3393,30 @@
 "Sends one signed request to parano1dworld.com before anything is deleted. It also removes this phone from instant alerts." = "在删除任何内容之前，向 parano1dworld.com 发送一条签名请求。同时将此手机从即时提醒中移除。";
 "Your request to hide your posts could not be sent. Email support@koajent.com to ask." = "无法发送隐藏帖子的请求。请发邮件至 support@koajent.com 提出。";
 "Posts you made in the public #parano1d room stay there unless you ask below to hide them. You can also email support@koajent.com." = "除非你在下方请求隐藏，你在公共 #parano1d 聊天室的帖子会保留。你也可以发邮件至 support@koajent.com。";
+
+/* Build 75: amount entry, tap to pay, Face ID lockout */
+"Hold the phones close together." = "将两部手机靠近。";
+"Closer…" = "再近一点…";
+"If AirDrop opens, hold the phones back to back." = "如果弹出隔空投送，请将两部手机背对背靠在一起。";
+"Still connecting. Check their phone shows Get paid with the screen on." = "仍在连接。请确认对方手机停留在“收款”页面且屏幕亮着。";
+"Ready to receive any amount" = "可接收任意金额";
+"Approve and tap" = "批准并碰一碰";
+"Cancel approval" = "取消批准";
+"Approved for %@ seconds · hold the phones close together" = "已批准，剩余 %@ 秒 · 请将手机靠近";
+"Optional. Leave it empty to pay what they ask. Approving holds this amount for 60 seconds; you still match the code and tap Send." = "可选。留空则按对方要求的金额付款。批准后此金额保留 60 秒；你仍需核对代码并点按“发送”。";
+"They didn't set an amount" = "对方未设置金额";
+"They asked for %@ NOID, not the amount you approved. Review it before paying." = "对方要求 %@ NOID，与你批准的金额不同。付款前请检查。";
+"Check the code matches their screen. Send shows the fee; your earlier approval covers it." = "请核对代码与对方屏幕一致。“发送”会显示手续费；你之前的批准已涵盖。";
+"Approve paying %@ NOID by tap" = "批准碰一碰支付 %@ NOID";
+"Leave the amount empty to receive any amount: the payer chooses it. Works without internet; the payment counts once it's in a block." = "金额留空即可接收任意金额，由付款方决定。无需网络；付款进入区块后才算完成。";
+"Enter an amount above zero, or leave it empty for any amount." = "请输入大于零的金额，或留空以接收任意金额。";
+"Check the balance to see what's available" = "查询余额以查看可用金额";
+"Face ID is locked after too many tries. Unlock your iPhone with its passcode once, or use your app PIN." = "尝试次数过多，面容 ID 已锁定。请用 iPhone 密码解锁一次，或使用 App PIN。";
+"Amount to pay" = "支付金额";
+"Amount to receive" = "收款金额";
+"Amount to request" = "请求金额";
+"Gift amount in NOID" = "礼品金额（NOID）";
+"Gift amount in dollars" = "礼品金额（美元）";
+"Amount to send from the cold wallet" = "从冷钱包发送的金额";
+"Total offer in NOID" = "报价总额（NOID）";
+"Any" = "任意";

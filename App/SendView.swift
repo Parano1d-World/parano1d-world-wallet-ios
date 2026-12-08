@@ -1,3 +1,4 @@
+import LocalAuthentication
 import SwiftUI
 import UIKit
 
@@ -50,6 +51,9 @@ struct SendView:View {
     var onSent:((String)->Void)?=nil
     /// Called once the payment is signed, with its id and exact signed bytes (tap to pay hands them over Bluetooth).
     var onAuthorized:((String,String)->Void)?=nil
+    /// Build 75: tap to pay's held approval (Face ID before the tap, 60 seconds, this amount only). Used instead of a
+    /// second prompt only when the reviewed payment pays exactly that amount to the tapped phone's address.
+    var tapApproval:TapApproval?=nil
     @State private var meshRefresh=false
     @Environment(\.dismiss) private var dismissSend
     @EnvironmentObject private var wallet:WalletState
@@ -350,6 +354,12 @@ struct SendView:View {
             scrollingForm(scroll)
         }
         .onAppear {visible=true;node.transactionFlowActive=tabActive;node.prefetchPayment()}
+        // Build 75: after a pre-approved tap, go straight to the review (the payer tapped Send).
+        .task {
+            guard tapApproval?.live == true else {return}
+            try? await Task.sleep(nanoseconds:600_000_000)
+            if plan == nil && !busy && readyForReview {prepare()}
+        }
         // Token/NFT sends need State, holdings and the verified header at the same block. Bring them
         // up to date as soon as an asset is chosen instead of waiting for the next periodic refresh.
         .task(id:"\(assetSelection)|\(node.verifiedHash ?? "")|\(node.nativeStateHash ?? "")|\(live.holdingsHash ?? "")|\(node.running)|\(live.refreshing)") {prepareAssetsIfNeeded()}
@@ -1327,7 +1337,10 @@ struct SendView:View {
     private func authorize() {
         guard let plan,let expected=review?["txid"] as? String else{return}
         perform {token in
-            let context=try await wallet.requireAuthentication("Approve the reviewed NOID payment",fresh:true)
+            let context:LAContext
+            if let held=tapApproval,held.live,!sendMax,plan["amount_micronoid"] as? String==held.amountMicro,
+               plan["to"] as? String==initialRecipient,!initialRecipient.isEmpty {context=held.context}
+            else {context=try await wallet.requireAuthentication("Approve the reviewed NOID payment",fresh:true)}
             guard valid(token),plan["owner"] as? String==wallet.address else{return}
             // Build 230: optional pause before a large payment (Settings → Wallet → Large payments). Nothing is signed yet.
             if LargePaymentSafeguard.applies(totalMicronoid:review?["total_micronoid"] as? String ?? plan["amount_micronoid"] as? String) {

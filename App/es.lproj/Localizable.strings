@@ -3393,3 +3393,30 @@
 "Sends one signed request to parano1dworld.com before anything is deleted. It also removes this phone from instant alerts." = "Envía una solicitud firmada a parano1dworld.com antes de eliminar nada. También quita este teléfono de las alertas instantáneas.";
 "Your request to hide your posts could not be sent. Email support@koajent.com to ask." = "No se pudo enviar tu solicitud para ocultar tus publicaciones. Escribe a support@koajent.com para pedirlo.";
 "Posts you made in the public #parano1d room stay there unless you ask below to hide them. You can also email support@koajent.com." = "Tus publicaciones en la sala pública #parano1d se quedan allí salvo que pidas abajo que se oculten. También puedes escribir a support@koajent.com.";
+
+/* Build 75: amount entry, tap to pay, Face ID lockout */
+"Hold the phones close together." = "Acerca los teléfonos.";
+"Closer…" = "Más cerca…";
+"If AirDrop opens, hold the phones back to back." = "Si se abre AirDrop, junta los teléfonos por la parte trasera.";
+"Still connecting. Check their phone shows Get paid with the screen on." = "Sigue conectando. Comprueba que su teléfono muestra Cobrar con la pantalla encendida.";
+"Ready to receive any amount" = "Listo para recibir cualquier importe";
+"Approve and tap" = "Aprobar y acercar";
+"Cancel approval" = "Cancelar aprobación";
+"Approved for %@ seconds · hold the phones close together" = "Aprobado durante %@ segundos · acerca los teléfonos";
+"Optional. Leave it empty to pay what they ask. Approving holds this amount for 60 seconds; you still match the code and tap Send." = "Opcional. Déjalo vacío para pagar lo que pidan. Al aprobar, este importe queda reservado 60 segundos; igualmente compruebas el código y tocas Enviar.";
+"They didn't set an amount" = "No indicaron un importe";
+"They asked for %@ NOID, not the amount you approved. Review it before paying." = "Pidieron %@ NOID, no el importe que aprobaste. Revísalo antes de pagar.";
+"Check the code matches their screen. Send shows the fee; your earlier approval covers it." = "Comprueba que el código coincide con su pantalla. Enviar muestra la comisión; tu aprobación anterior la cubre.";
+"Approve paying %@ NOID by tap" = "Aprobar el pago de %@ NOID con un toque";
+"Leave the amount empty to receive any amount: the payer chooses it. Works without internet; the payment counts once it's in a block." = "Deja el importe vacío para recibir cualquier cantidad: la elige quien paga. Funciona sin internet; el pago cuenta cuando está en un bloque.";
+"Enter an amount above zero, or leave it empty for any amount." = "Introduce un importe mayor que cero o déjalo vacío para cualquier importe.";
+"Check the balance to see what's available" = "Consulta el saldo para ver lo disponible";
+"Face ID is locked after too many tries. Unlock your iPhone with its passcode once, or use your app PIN." = "Face ID está bloqueado tras demasiados intentos. Desbloquea el iPhone con su código una vez o usa el PIN de la app.";
+"Amount to pay" = "Importe a pagar";
+"Amount to receive" = "Importe a recibir";
+"Amount to request" = "Importe a solicitar";
+"Gift amount in NOID" = "Importe del regalo en NOID";
+"Gift amount in dollars" = "Importe del regalo en dólares";
+"Amount to send from the cold wallet" = "Importe a enviar desde la billetera fría";
+"Total offer in NOID" = "Oferta total en NOID";
+"Any" = "Cualquiera";

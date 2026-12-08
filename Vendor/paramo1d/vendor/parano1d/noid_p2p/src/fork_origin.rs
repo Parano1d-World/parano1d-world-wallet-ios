@@ -10,7 +10,6 @@ use crate::{
     inbound_budget::process_global_inbound_budget,
     outbound_budget::{OutboundMemoryPermit, OutboundResponseBudget},
 };
-use async_trait::async_trait;
 use futures::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use libp2p::{request_response, PeerId, StreamProtocol};
 use std::{collections::HashMap, io, path::PathBuf, sync::Arc};
@@ -64,7 +63,6 @@ async fn read_key<T: AsyncRead + Unpin>(io: &mut T) -> io::Result<[u8; 32]> {
     Ok(prefix[8..].try_into().unwrap())
 }
 
-#[async_trait]
 impl request_response::Codec for ForkOriginCodec {
     type Protocol = StreamProtocol;
     type Request = [u8; 32];
