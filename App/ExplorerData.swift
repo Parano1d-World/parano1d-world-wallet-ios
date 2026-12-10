@@ -112,7 +112,7 @@ actor ExplorerClient {
             var row: [String: Any] = ["txid": id, "height": NSNumber(value: height), "address_received_micronoid": received,
                                       "address_spent_micronoid": spent, "coinbase": h["coinbase"] as? Bool == true]
             if let t = (h["timestamp"] as? NSNumber)?.doubleValue, t > 0 { row["timestamp"] = NSNumber(value: t) }
-            // Build 41/240 (owner: "separate amount sent plus add fee"): the node's index reports each transaction's fee.
+            // Build 41 (owner: "separate amount sent plus add fee"): the node's index reports each transaction's fee.
             if let fee = digits(h["feeMicro"]), let value = UInt64(fee) { row["fee_micronoid"] = NSNumber(value: value) }
             rows.append(row)
         }
@@ -359,7 +359,7 @@ struct ActivityView: View {
                             get:{expandedIDs.contains(id)},
                             set:{if $0 {expandedIDs.insert(id)} else {expandedIDs.remove(id)}}
                         ))
-                        // Build 237 (owner's recording: rows overlapped and went blank while the list updated): rows
+                        // (seen in testing: rows overlapped and went blank while the list updated): rows
                         // change place without an animation, so they never draw on top of each other mid-move.
                         .transaction { $0.animation = nil }
                     }
@@ -383,7 +383,7 @@ struct ActivityView: View {
                 }
             }
     }
-    /// Build 237 (owner: "missing times on received"): rows that only know their block get that block's time from this
+    /// (owner: "missing times on received"): rows that only know their block get that block's time from this
     /// phone's verified chain headers.
     private func fillBlockTimes(address:String) async {
         let missing=Array(Set(transactions.compactMap { row -> UInt64? in
@@ -493,8 +493,19 @@ private struct ActivityTransactionDetails:View {
             if let collection=transaction["collection_id"] as? String {LabeledContent("Collection",value:collection).font(Theme.caption)}
             if let serial=transaction["serial"] as? String {LabeledContent("NFT number",value:serial).font(Theme.caption)}
             if let asset=transaction["asset_id"] as? String {LabeledContent("Token ID",value:asset).font(Theme.caption)}
+            if transaction["local_kind"] as? String == "Swap",let side=transaction["swap_side"] as? String {
+                VStack(spacing:6) {
+                    if let noid=Amounts.format(transaction["swap_noid_micronoid"] as? String ?? "") {
+                        LabeledContent(side=="buy" ? "NOID paid" : "NOID received (quoted)",value:wallet.amount(noid+" NOID"))
+                    }
+                    if let units=Amounts.format(transaction["swap_token_units"] as? String ?? "") {
+                        LabeledContent(side=="buy" ? "Tokens received (quoted)" : "Tokens paid",value:wallet.amount(units))
+                    }
+                    if let site=(transaction["site_origin"] as? String).flatMap({URL(string:$0)?.host}) {LabeledContent("Asked by",value:site)}
+                }.font(Theme.caption).padding(10).background(Theme.secondary.opacity(0.08),in:RoundedRectangle(cornerRadius:10,style:.continuous))
+            }
             if let height=transaction["height"] as? NSNumber {LabeledContent("Block",value:height.stringValue).font(Theme.caption)}
-            // Build 41/240 (owner: "separate amount sent plus add fee amt"): a send shows three plain lines when its
+            // Build 41 (owner: "separate amount sent plus add fee amt"): a send shows three plain lines when its
             // parts are known (from this phone's own record, or the fee our node's index reports): amount, fee, total.
             let parts=HistoryRows.sendParts(transaction)
             if let parts,let amount=Amounts.format(String(parts.amount)),let fee=Amounts.format(String(parts.fee)),let total=Amounts.format(String(parts.total)) {
@@ -521,7 +532,7 @@ private struct ActivityTransactionDetails:View {
                 } else if received > spent,let increase=Amounts.format(String(received-spent)) {
                     LabeledContent("Total increase",value:wallet.amount(increase+" NOID")).font(Theme.caption)
                 }
-                // Build 56/252 (owner: "remove"): the coin-by-coin breakdown (inputs and change) is gone; the totals above stay.
+                // Build 56 (owner: "remove"): the coin-by-coin breakdown (inputs and change) is gone; the totals above stay.
             }
             if let raw=transaction["verified_balance_micronoid"] as? String,
                let balance=Amounts.format(raw),
@@ -530,7 +541,7 @@ private struct ActivityTransactionDetails:View {
                 LabeledContent("Balance at verification",value:wallet.amount(balance+" NOID")).font(Theme.caption)
                 Text("Wallet balance verified at block \(height.formatted())").font(Theme.caption2).foregroundStyle(Theme.secondary)
             }
-            // Build 55/251 (owner: "a solid workaround for refused payments"): a NOID payment that didn't go through can be
+            // Build 55 (owner: "a solid workaround for refused payments"): a NOID payment that didn't go through can be
             // sent again in one step. It opens Send with the same person and amount for a new review and approval; the
             // failed payment's coins are already verified back in the wallet, so it can't pay twice.
             if HistoryRows.phase(transaction) == "Failed",transaction["local_kind"] as? String == "NOID transfer",
@@ -550,7 +561,7 @@ private struct ActivityTransactionDetails:View {
 /// sends at once instead of blank-then-reload (owner, 1 Dec). Cleared on lock with the rest of the screen.
 @MainActor enum ActivityRowsCache { static var rows:[String:[[String:Any]]]=[:] }
 
-/// Build 231: rows keep their identity across refreshes (txid), so the list doesn't redraw every row when one moves.
+/// rows keep their identity across refreshes (txid), so the list doesn't redraw every row when one moves.
 extension Dictionary where Key == String, Value == Any {
     var stableRowID: String { (self["txid"] as? String) ?? (self["timestamp"].map { "\($0)" } ?? UUID().uuidString) }
 }

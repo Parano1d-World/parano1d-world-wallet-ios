@@ -1,4 +1,4 @@
-/* Parano1d Wallet: es translations (build 250, internal TestFlight only until a native speaker reviews the money and key warnings). */
+/* Parano1d Wallet: es translations (pending native-speaker review of the money and key warnings). */
 
 "#parano1d" = "#parano1d";
 "#parano1d is a public room: anyone can read it and it is not encrypted. Private chats are end-to-end encrypted between connected contacts. To keep chat safe, you agree to these rules." = "#parano1d es una sala pública: cualquiera puede leerla y no está cifrada. Los chats privados están cifrados de extremo a extremo entre contactos conectados. Para mantener el chat seguro, aceptas estas normas.";
@@ -1493,7 +1493,7 @@
 "Customized %@ avatar" = "Avatar %@ personalizado";
 "Customized %lld avatar" = "Avatar %lld personalizado";
 "Customized %llu avatar" = "Avatar %llu personalizado";
-/* Build 58/254: second pass, screens and messages not covered before. */
+/* Build 58: second pass, screens and messages not covered before. */
 "1 NOID = 1,000,000 micronoid. The native SDK checks the exact terms; the device node verifies the reviewed parent." = "1 NOID = 1.000.000 micronoid. El SDK nativo comprueba las condiciones exactas; el nodo del dispositivo verifica el bloque padre revisado.";
 "A Gift For You" = "Un regalo para ti";
 "A contact's NFTs" = "NFT de un contacto";
@@ -2855,7 +2855,7 @@
 "Send %@ NOID to %@ with a %@ NOID network fee (%@ NOID in total). Submitted payments cannot be undone." = "Enviar %@ NOID a %@ con una comisión de red de %@ NOID (%@ NOID en total). Los pagos enviados no se pueden deshacer.";
 "Unverified · %@… · 1 message" = "Sin verificar · %@… · 1 mensaje";
 "Unverified · %@… · %@ messages" = "Sin verificar · %@… · %@ mensajes";
-/* Build 59/255: gift card language */
+/* Build 59: gift card language */
 "(about $%@ when sent)" = "(unos $%@ al enviarla)";
 "%@ sent you a Parano1d gift card" = "%@ te envió una tarjeta de regalo de Parano1d";
 "The sender" = "Quien la envía";
@@ -2868,7 +2868,7 @@
 "PAPER WALLET" = "BILLETERA DE PAPEL";
 "CARD LANGUAGE" = "IDIOMA DE LA TARJETA";
 "Card language" = "Idioma de la tarjeta";
-/* Build 59/255: hidden assets */
+/* Build 59: hidden assets */
 "Hide token" = "Ocultar token";
 "Hide NFT" = "Ocultar NFT";
 "Hide collection" = "Ocultar colección";
@@ -2880,7 +2880,7 @@
 "Nothing is hidden. To hide a token, NFT or collection, touch and hold it on Home or in NFTs." = "No hay nada oculto. Para ocultar un token, un NFT o una colección, mantenlo presionado en Inicio o en NFT.";
 "Hidden items stay in your wallet. They're only left off Home and NFTs on this device, and you can still choose them in Send." = "Los elementos ocultos siguen en tu billetera. Solo dejan de mostrarse en Inicio y en NFT en este dispositivo, y todavía puedes elegirlos en Enviar.";
 "After sending · block %@" = "Después del envío · bloque %@";
-/* Build 60/256: cancel chat request */
+/* Build 60: cancel chat request */
 "Private chat request withdrawn" = "Solicitud de chat privado retirada";
 "You cancelled your chat request" = "Cancelaste tu solicitud de chat";
 "Chat request withdrawn" = "Solicitud de chat retirada";
@@ -2892,19 +2892,19 @@
 "Waiting · sent %@" = "En espera · enviada %@";
 "Withdrew their chat request · %@…" = "Retiró su solicitud de chat · %@…";
 "Unknown" = "Desconocido";
-/* Build 60/256: unread counts */
+/* Build 60: unread counts */
 "%@ unread" = "%@ sin leer";
-/* Build 61/257: Parano1d mode */
+/* Build 61: Parano1d mode */
 "Off in Parano1d mode: it would tell a server which wallet or assets are yours." = "Desactivado en el modo Parano1d: le diría a un servidor qué billetera o activos son tuyos.";
 "Explorer history is off in Parano1d mode. Saved history and payments from this phone are shown." = "El historial del explorador está desactivado en el modo Parano1d. Se muestran el historial guardado y los pagos de este teléfono.";
-/* Build 61/257: mesh bridge */
+/* Build 61: mesh bridge */
 "With both on, encrypted packets this phone is carrying for people nearby are passed on to the chat relay when you have internet. This phone can't read them." = "Con ambos activados, los paquetes cifrados que este teléfono lleva para personas cercanas se entregan al relé de chat cuando tienes internet. Este teléfono no puede leerlos.";
-/* Build 61/257: setup progress */
+/* Build 61: setup progress */
 "Chain checked on this phone · block %@" = "Cadena comprobada en este teléfono · bloque %@";
 "Checking the chain on this phone while you set up…" = "Comprobando la cadena en este teléfono mientras configuras…";
-/* Build 61/257 */
+/* Build 61 */
 "Unlock your iPhone to continue." = "Desbloquea tu iPhone para continuar.";
-/* Build 61/257: cold wallet */
+/* Build 61: cold wallet */
 "This QR code is damaged." = "Este código QR está dañado.";
 "The scan didn't match. Scan again." = "El escaneo no coincidió. Escanea de nuevo.";
 "This is too large to show as a QR code." = "Es demasiado grande para mostrarlo como código QR.";
@@ -3012,7 +3012,7 @@
 "Faster" = "Más rápido";
 "Total leaving this wallet" = "Total que sale de esta billetera";
 
-/* Build 68/264: privacy levels, key passphrase, tap to pay */
+/* Build 68: privacy levels, key passphrase, tap to pay */
 "1. Install a VPN app you trust" = "1. Instala una app de VPN de confianza";
 "2. Turn it on in the VPN app or in iPhone Settings › VPN" = "2. Actívala en la app de VPN o en Ajustes del iPhone › VPN";
 "3. Come back here" = "3. Vuelve aquí";
@@ -3420,3 +3420,11 @@
 "Amount to send from the cold wallet" = "Importe a enviar desde la billetera fría";
 "Total offer in NOID" = "Oferta total en NOID";
 "Any" = "Cualquiera";
+"Every trade is checked on this phone before you approve it." = "Cada operación se comprueba en este teléfono antes de que la apruebes.";
+"Price re-checked just now: unchanged. Approve to continue." = "Precio comprobado de nuevo: sin cambios. Aprueba para continuar.";
+"The price changed. Check the new amounts, then approve." = "El precio cambió. Revisa las nuevas cantidades y luego aprueba.";
+"Approve a large trade" = "Aprobar una operación grande";
+"This token is named like %@ but isn't it. NOID is the chain's own coin, never a token." = "Este token se llama como %@ pero no lo es. NOID es la moneda propia de la cadena, nunca un token.";
+"Price impact about %@%. Over the 15% safety limit, so this trade can't be approved. Try a smaller amount." = "Impacto en el precio de aproximadamente %@%. Supera el límite de seguridad del 15%, así que esta operación no se puede aprobar. Prueba con una cantidad menor.";
+"Turn off Ask before every approval" = "Desactivar Pedir antes de cada aprobación";
+"Ask before every approval is off." = "Pedir antes de cada aprobación está desactivado.";

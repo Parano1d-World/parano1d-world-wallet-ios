@@ -20,6 +20,7 @@ noid_gkr = { path = "../Vendor/paramo1d/vendor/parano1d/noid_gkr" }
 paramo1d-courier = { path = "../Vendor/paramo1d/courier" }
 noid_poseidon2b = { path = "../Vendor/paramo1d/vendor/parano1d/noid_poseidon2b" }
 noid_miner = { path = "../Vendor/paramo1d/vendor/parano1d/noid_miner" }
+noid_mempool = { path = "../Vendor/paramo1d/vendor/parano1d/noid_mempool" }
 noid_recursive = { path = "../Vendor/paramo1d/vendor/parano1d/noid_recursive" }
 blake3 = "1"
 [patch.crates-io]

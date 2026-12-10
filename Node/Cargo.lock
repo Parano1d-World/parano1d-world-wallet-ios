@@ -3080,6 +3080,7 @@ dependencies = [
  "noid_chain",
  "noid_core",
  "noid_gkr",
+ "noid_mempool",
  "noid_miner",
  "noid_poseidon2b",
  "noid_recursive",

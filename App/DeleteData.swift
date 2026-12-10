@@ -61,6 +61,7 @@ import UserNotifications
         UserDefaults.standard.set(false, forKey: InstantAlerts.enabledKey)
         InstantAlerts.turnOff()
         LockoutErase.clearCompanions()
+        WalletLinkCenter.shared.endAll()
         // From here on nothing can be undone: the marker goes first so files are always removed at the next launch.
         guard FileManager.default.createFile(atPath: marker.path, contents: Data()) else { throw AppFailure("Couldn't start deleting. Nothing was removed.") }
         wallet.lock()

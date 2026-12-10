@@ -102,9 +102,39 @@ fn export(prepared:planner::Prepared)->Result<NativeClientPlan,String> {
 }
 
 pub(crate) fn prepare(request:&Value)->Result<Value,String> {prepare_reserving(request,HashSet::new(),0)}
+/// iOS 259: pending swaps from peers' pools (hex `TradeIntent` policies), as `project_trade` needs them.
+fn pending_trades(snapshot:&Value)->Result<noid_mempool::TradeMiningSnapshot,String> {
+    use noid_tx::native_assets::trade::TradeIntent;
+    let mut intents=Vec::new();
+    for item in snapshot["trades"].as_array().into_iter().flatten().take(512) {
+        let Some(text)=item.as_str() else {continue};
+        let Ok(bytes)=hex::decode(text) else {continue};
+        if let Ok(intent)=TradeIntent::from_bytes(&bytes) {intents.push(std::sync::Arc::new(intent));}
+    }
+    let pending_outputs=snapshot["outputs"].as_array().into_iter().flatten().filter_map(|v|v.as_u64()).filter_map(|v|u32::try_from(v).ok()).collect();
+    Ok(noid_mempool::TradeMiningSnapshot{intents,pending_outputs})
+}
+/// iOS 259: can this phone quote a swap the way a miner orders it? Builds the miner's template view from the
+/// installed asset State and nothing else; no network, no keys. The swap screen is shown only when this succeeds.
+pub(crate) fn swap_probe(request:&Value)->Result<Value,String> {
+    let data=Path::new(request["data_dir"].as_str().ok_or("Missing verified node directory")?);
+    let directory=data.join("NativeState");
+    if !directory.exists(){return Ok(serde_json::json!({"ready":false,"reason":"Native State is not installed"}))}
+    let _state_guard=paramo1d::native_state_guard();
+    let mut chain=MdbxChainContext::open_or_create(&directory).map_err(|e|format!("Open native State: {e}"))?;
+    Ok(match noid_miner::template::TemplateChainSnapshot::from_context(&mut chain) {
+        Ok(_)=>serde_json::json!({"ready":true,"height":chain.tip_height()}),
+        Err(error)=>serde_json::json!({"ready":false,"reason":error.to_string()}),
+    })
+}
 /// Plans around slots held by unsettled transactions in this wallet's ledger.
 /// `floor` is the peers' estimated relay fee floor (0 = unknown, consensus fee only).
 pub(crate) fn prepare_reserving(request:&Value,reserved:HashSet<u32>,floor:u64)->Result<Value,String> {
+    prepare_with_pool(request,reserved,floor,None)
+}
+/// `pool` is the peers' pending-pool snapshot; a swap is quoted only with it (other people's waiting swaps on the
+/// same market change the price the swap will get).
+pub(crate) fn prepare_with_pool(request:&Value,reserved:HashSet<u32>,floor:u64,pool:Option<&Value>)->Result<Value,String> {
     checked_envelope(request)?;
     let encoded=serde_json::to_vec(&request["request"]).map_err(|_|"Invalid native request")?;
     if encoded.len()>32*1024 {return Err("Native request exceeds 32 KiB".into())}
@@ -119,13 +149,17 @@ pub(crate) fn prepare_reserving(request:&Value,reserved:HashSet<u32>,floor:u64)-
         return Err("Invalid expected parent".into());
     }
     let action:NativeWalletRequest=serde_json::from_value(request["request"].clone()).map_err(|e|format!("Invalid native action: {e}"))?;
-    if matches!(action,NativeWalletRequest::Trade{..}) {return Err("Trade requires a phone pending-policy projection".into())}
+    let trading=matches!(action,NativeWalletRequest::Trade{..});
+    let pending=if trading {
+        let pool=pool.ok_or("Couldn't read pending swaps from the network, so this swap can't be quoted safely. Try again in a moment.")?;
+        Some(pending_trades(pool)?)
+    } else {None};
     let data=Path::new(request["data_dir"].as_str().ok_or("Missing verified node directory")?);
     let artifacts=Path::new(request["artifacts"].as_str().ok_or("Missing pinned verifier parameters")?);
     let directory=data.join("NativeState");
     if !directory.exists(){return Err("Native State is not installed".into())}
     let _state_guard=paramo1d::native_state_guard();
-    let chain=MdbxChainContext::open_or_create(&directory).map_err(|e|format!("Open native State: {e}"))?;
+    let mut chain=MdbxChainContext::open_or_create(&directory).map_err(|e|format!("Open native State: {e}"))?;
     if hex::encode(chain.tip_hash())!=expected {return Err("Native State is behind the verified parent".into())}
     let bundle=paramo1d::courier_api::accepted_bundle(data).map_err(|e|e.to_string())?;
     let verified=paramo1d::verify_bundle_reusing(artifacts,&bundle).map_err(|e|e.to_string())?;
@@ -133,8 +167,8 @@ pub(crate) fn prepare_reserving(request:&Value,reserved:HashSet<u32>,floor:u64)-
         verified.state_root()!=hex::encode(chain.tip_header().state_root) {
         return Err("Installed State is not at the accepted verifier boundary".into());
     }
-    let parent=chain.tip_header();
-    if block_id(parent)!=chain.tip_hash() {return Err("Native State header identity changed".into())}
+    let parent=*chain.tip_header();
+    if block_id(&parent)!=chain.tip_hash() {return Err("Native State header identity changed".into())}
     let mut cursor=0;
     let mut funding=Vec::new();
     loop {
@@ -151,14 +185,37 @@ pub(crate) fn prepare_reserving(request:&Value,reserved:HashSet<u32>,floor:u64)-
     let mut limit=budget(artifacts)?;
     let next_height=parent.height.checked_add(1).ok_or("Native candidate height overflow")?;
     reserve_system_page(&mut limit,next_height);
-    let prepared=planner::prepare(&chain,key_index,owner,action,funding,reserved,floor,limit)?;
-    if chain.tip_hash()!=block_id(parent) {return Err("Native State changed during planning".into())}
+    let prepared=if let Some(pending)=pending {
+        let template=noid_miner::template::TemplateChainSnapshot::from_context(&mut chain)
+            .map_err(|e|format!("This phone can't quote swaps yet ({e})"))?;
+        if block_id(&template.parent)!=chain.tip_hash() {return Err("Native State changed during swap quoting".into())}
+        let projection_budget=limit.clone();
+        let project=|trade:&noid_tx::native_assets::trade::TradeIntent|{
+            noid_miner::template::project_trade(&template,&pending,trade,projection_budget.clone())
+        };
+        planner::prepare_with_projection(&chain,key_index,owner,action,funding,reserved,floor,limit,Some(&project))?
+    } else {
+        planner::prepare(&chain,key_index,owner,action,funding,reserved,floor,limit)?
+    };
+    if chain.tip_hash()!=block_id(&parent) {return Err("Native State changed during planning".into())}
     let plan=export(prepared)?;
     serde_json::to_value(plan).map_err(|e|e.to_string())
 }
 
 #[cfg(test)] mod tests {
     use super::*;
+    #[test] fn pending_swaps_skip_unreadable_entries_and_keep_pool_outputs() {
+        let pool=serde_json::json!({"trades":["zz","00",42],"outputs":[5,7,4294967296u64]});
+        let pending=pending_trades(&pool).unwrap();
+        assert!(pending.intents.is_empty());
+        assert!(pending.pending_outputs.contains(&5) && pending.pending_outputs.contains(&7));
+        assert_eq!(pending.pending_outputs.len(),2);
+    }
+    #[test] fn swap_probe_reports_missing_state_without_failing() {
+        let empty=std::env::temp_dir().join(format!("swap-probe-{}",std::process::id()));
+        let result=swap_probe(&serde_json::json!({"data_dir":empty.to_str().unwrap()})).unwrap();
+        assert_eq!(result["ready"],false);
+    }
     #[test] fn planning_envelope_rejects_extra_fields_including_secrets() {
         let base=serde_json::json!({"op":"native_prepare","owner":"o1placeholder","account_index":0,
             "expected_parent_hash":"a".repeat(64),"request":{"action":"transfer_nft"},

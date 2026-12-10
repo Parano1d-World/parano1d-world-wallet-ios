@@ -20,7 +20,7 @@ struct CommunityChatView: View {
         let created: Date
         let createdMS: UInt64
         var safetyReason: String? = nil
-        /// The author's signed public card (build 58/254: lets a member be sent a private chat request).
+        /// The author's signed public card (build 58: lets a member be sent a private chat request).
         var card: [String: String]? = nil
     }
     @EnvironmentObject private var wallet: WalletState
@@ -50,7 +50,10 @@ struct CommunityChatView: View {
     @State private var translated: [String: String] = [:]
     @State private var translationTried = Set<String>()
     @State private var translateOne = Set<String>()
-    /// The message just jumped to from a reply, outlined for a moment (build 57/253).
+    /// Languages in this room that could be translated once downloaded (shown as one row, never a popup).
+    @State private var missingLanguages = Set<String>()
+    @State private var downloadingLanguage: String?
+    /// The message just jumped to from a reply, outlined for a moment (build 57).
     @State private var flashed: String?
     private struct MemberRef: Hashable { let identity: String; let name: String; let card: [String: String]? }
     @State private var member: MemberRef?
@@ -64,8 +67,25 @@ struct CommunityChatView: View {
             && post.senderID != (profile?["id"] as? String)
             && moderation.restriction(messageID: post.id, identity: post.senderID) == nil
     }
+    /// "English" for "en", in the phone's own language.
+    private func languageName(_ code: String) -> String { Locale.current.localizedString(forLanguageCode: code) ?? code }
+    /// One row per language this room needs that isn't on the device yet. Tapping Download shows iOS's own download
+    /// prompt; once the language is installed the row never comes back (only languages still missing are listed).
+    @ViewBuilder private var languageDownloadRows: some View {
+        ForEach(missingLanguages.sorted(), id: \.self) { code in
+            Button { downloadingLanguage = code } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "translate")
+                    Text("Translate \(languageName(code)) messages").frame(maxWidth: .infinity, alignment: .leading)
+                    if downloadingLanguage == code { ProgressView() } else { Text("Download").fontWeight(.semibold) }
+                }.font(Theme.caption).foregroundStyle(Theme.mint)
+            }.buttonStyle(.plain).disabled(downloadingLanguage != nil)
+            .accessibilityHint("Downloads \(languageName(code)) once, so chat can translate it on this device")
+            .listRowInsets(EdgeInsets(top:4,leading:20,bottom:4,trailing:20)).listRowBackground(Color.clear).listRowSeparator(.hidden)
+        }
+    }
     private func showsTranslation(_ post: Post) -> Bool { canTranslate(post) && (autoTranslate || translateOne.contains(post.id)) }
-    /// Newest 60 visible posts still to translate (build 53/249), with Apple's on-device translator only.
+    /// Newest 60 visible posts still to translate (build 53), with Apple's on-device translator only.
     private var pendingTranslations: [String: String] {
         var out: [String: String] = [:]
         for post in posts.filter({ !blocked.contains($0.senderID) }).sorted(by: { $0.created > $1.created }).prefix(60)
@@ -73,7 +93,7 @@ struct CommunityChatView: View {
             let body = ChatText.parse(SharedAvatar.displayText(post.text)).body.trimmingCharacters(in: .whitespacesAndNewlines)
             if !body.isEmpty && body.count <= 4000 { out[post.id] = body }
         }
-        // Build 58/254: the quoted part of replies too, including your own replies to someone else's language.
+        // Build 58: the quoted part of replies too, including your own replies to someone else's language.
         if autoTranslate && ChatTranslation.autoAvailable {
             for post in posts.filter({ !blocked.contains($0.senderID) }).sorted(by: { $0.created > $1.created }).prefix(60)
             where post.update == nil && post.safetyReason == nil {
@@ -91,6 +111,9 @@ struct CommunityChatView: View {
         ScrollViewReader { roomScroll in
         List {
             CommunityRoomHeader().listRowInsets(EdgeInsets(top:8,leading:16,bottom:8,trailing:16)).listRowBackground(Color.clear).listRowSeparator(.hidden)
+            if autoTranslate && ChatTranslation.autoAvailable && !missingLanguages.isEmpty {
+                languageDownloadRows
+            }
             if profile == nil {
                 Section("Set up chat") {
                     if wallet.offlineMode { Text("Offline mode is on. Reconnect to post.").foregroundStyle(.orange) }
@@ -119,7 +142,7 @@ struct CommunityChatView: View {
                             Text("Long press to report or block this author.").font(Theme.caption)
                         } else {
                         HStack {
-                            // Build 57/253 (owner: taps on "Show original" opened the member page): a NavigationLink in a list row
+                            // Build 57 (seen in testing: taps on "Show original" opened the member page): a NavigationLink in a list row
                             // makes the whole row open it. Only the avatar and name open the member page now.
                             Button {member = MemberRef(identity:post.senderID,name:post.name,card:post.card)} label: {
                                 HStack(spacing:10) {
@@ -148,11 +171,11 @@ struct CommunityChatView: View {
                                 Button("Reply",systemImage:"arrowshape.turn.up.left") { reply(to:post) }
                                 Button("Copy message",systemImage:"doc.on.doc") { copyMessage(post) }
                                 if canTranslate(post) && !autoTranslate && translated[post.id] == nil {
-                                    // Auto-translate off: translate this one in place, on this iPhone only (build 53/249).
+                                    // Auto-translate off: translate this one in place, on this iPhone only (build 53).
                                     Button("Translate",systemImage:"translate") { translationTried.remove(post.id); translateOne.insert(post.id) }
                                 }
                             }
-                            // Your own posts: no report or block (build 61/257). You can only act on other members.
+                            // Your own posts: no report or block (build 61). You can only act on other members.
                             if !CommunitySelf.isOwn(post.senderID, own: profile?["id"] as? String) {
                                 Button("Report message") { reportCandidate = report(for: post, target: "message") }
                                 Button("Report user") { reportCandidate = report(for: post, target: "user") }
@@ -165,7 +188,7 @@ struct CommunityChatView: View {
         }
         .listStyle(.plain).scrollContentBackground(.hidden).background(AmbientBackground()).keyboardDismissControl()
         .navigationDestination(item: $member) { member in CommunityMemberView(identity:member.identity,name:member.name,card:member.card) }
-        // Oldest at the top, newest at the bottom, opening at the newest (build 53/249). Build 54/250 (owner: "show bottom
+        // Oldest at the top, newest at the bottom, opening at the newest (build 53). Build 54 ("show bottom
         // first"): the room opens already at the newest message instead of scrolling down after it appears.
         .defaultScrollAnchor(.bottom)
         .onAppear { roomScroll.scrollTo("room-bottom",anchor:.bottom) }
@@ -204,7 +227,10 @@ struct CommunityChatView: View {
             Button("Share publicly") { shareAvatar() }
             Button("Cancel",role:.cancel) {}
         } message: { Text("Everyone can see and retain this avatar. NFT selections include their collection and number. Older clients may show the avatar recipe as text. Local edits are not automatically shared.") }
-        .chatAutoTranslate(pendingTranslations) { id, text in
+        .chatLanguageDownload($downloadingLanguage) { missingLanguages = []; translationTried = [] }
+        .chatAutoTranslate(pendingTranslations, missing: { language in
+            Task { @MainActor in missingLanguages.insert(language) }
+        }) { id, text in
             translationTried.insert(id)
             if let text { translated[id] = text }
             else if translateOne.contains(id) { status = "Already in your language, or this language isn't available." }
@@ -216,7 +242,7 @@ struct CommunityChatView: View {
             })
         }
         .onAppear { visible = true }
-        // Build 64/260 (owner, 6 Dec: "When i go offline then back on this is slow to refresh"): coming back online
+        // Build 64 (coming back online was slow to refresh): coming back online
         // reloads the room at once. A request that was left waiting from before the drop is dropped, so it can't hold
         // the room busy until its timeout.
         .task(id:"\(root ?? "")-\(wallet.locked)-\(phase)-\(wallet.offlineMode)") {
@@ -305,7 +331,7 @@ struct CommunityChatView: View {
                          displayName: post.name, message: post.text, created: post.created)
     }
     private func clear() {
-        generation = UUID(); posts = []; translated = [:]; translationTried = []; translateOne = []; profile = nil; draft = ""; replySnippet=nil; showFullReply=false; showRoomSettings=false; name = ""; error = nil; status = nil; busy = false
+        generation = UUID(); posts = []; translated = [:]; translationTried = []; missingLanguages = []; translateOne = []; profile = nil; draft = ""; replySnippet=nil; showFullReply=false; showRoomSettings=false; name = ""; error = nil; status = nil; busy = false
     }
     private var composedText:String {
         CommunityReply.compose(quote:replySnippet,draft:draft)
@@ -339,7 +365,7 @@ struct CommunityChatView: View {
             .background(Theme.background)
             .overlay(alignment:.top) {Divider().overlay(Theme.line)}
     }
-    /// One post's text, built in typed steps so the compiler checks it quickly (build 58/254).
+    /// One post's text, built in typed steps so the compiler checks it quickly (build 58).
     private func postText(_ post: Post, index: Int, candidates: [ChatText.QuoteCandidate], scroll: ScrollViewProxy) -> ChatTextView {
         let text: String = SharedAvatar.displayText(post.text)
         let translation: String? = showsTranslation(post) ? translated[post.id] : nil
@@ -516,7 +542,7 @@ struct CommunityChatView: View {
     }
 }
 
-/// Build 61/257: report and block only ever apply to other members, never to yourself.
+/// Build 61: report and block only ever apply to other members, never to yourself.
 enum CommunitySelf {
     static func isOwn(_ sender:String, own:String?)->Bool {
         guard let own, !own.isEmpty else {return false}

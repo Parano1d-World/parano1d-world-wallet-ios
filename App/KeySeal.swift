@@ -26,6 +26,12 @@ enum KeySeal {
     /// key passphrase too, not only unlocking. A cold signer always asks before each signature, whatever this says.
     static let everyApprovalKey = "wallet.keyPassphrase.everyApproval.v1"
     static var asksEveryApproval: Bool { enabled && UserDefaults.standard.bool(forKey: everyApprovalKey) }
+    /// Build 84: turning it off needs `check` (the current key passphrase) to pass first; turning it on needs nothing.
+    /// If the check fails or is cancelled, the setting stays on.
+    static func setAsksEveryApproval(_ on: Bool, defaults: UserDefaults = .standard, confirmedBy check: () async throws -> Void) async throws {
+        if !on && defaults.bool(forKey: everyApprovalKey) { try await check() }
+        defaults.set(on, forKey: everyApprovalKey)
+    }
 
     struct Header: Equatable { let memoryKiB: UInt32; let passes: UInt8; let salt: Data }
 

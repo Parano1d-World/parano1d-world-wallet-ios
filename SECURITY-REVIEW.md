@@ -1,6 +1,6 @@
-# Security review: Parano1d World Wallet 1.0.0 (build 76)
+# Security review: Parano1d World Wallet 1.0.0 (build 83)
 
-**Date:** 8 December 2026 · **Scope:** the source in this repository (App Store edition) and the Parano1d World alert service it can optionally use.
+**Date:** 9 December 2026 · **Scope:** the source in this repository (App Store edition) and the Parano1d World alert service it can optionally use.
 
 **What this is, and what it is not.** This is the publisher's own review, written by the team that builds the wallet. It is not an independent third-party audit, and it should not be read as one. It is published so that anyone can check the claims against the code. If you find something wrong, see `SECURITY.md`.
 
@@ -8,8 +8,8 @@
 
 | Area | How it was checked | Result |
 | --- | --- | --- |
-| App behaviour | The full XCTest suite (`Scripts/test-public.sh`) | 259 tests, 0 failures |
-| Wallet core and on-device node | `cargo test --locked` for `Node/` and `Native/` | Node: 58 tests, 0 failures. A dependency advisory gate (`Scripts/audit-deps.sh`) runs first and passed. The wallet core's tests run as part of every build |
+| App behaviour | The full XCTest suite (`Scripts/test-public.sh`) | 273 tests, 0 failures |
+| Wallet core and on-device node | `cargo test --locked` for `Node/` and `Native/` | Node: 60 tests, 0 failures. A dependency advisory gate (`Scripts/audit-deps.sh`) runs first and passed. The wallet core's tests run as part of every build |
 | Verifier additions | Verifier tests for the sealed verification record and the asset State guard | passed |
 | Live chain | A fresh sync from an empty folder, a second sync on saved data, and a peer-only balance check, all against mainnet | passed (see "What went wrong during this review") |
 | Edition rules | `Scripts/check-public-edition.py`: no exchange, token market, NFT sale, in-app website browser or key export to websites | passed |
@@ -43,7 +43,7 @@ Without instant wallet alerts, nothing about your wallets is sent to the alert s
 
 ## What went wrong during this review, and what was done
 
-Problems found while preparing builds 36 to 75. Each was fixed before the build that carries it was released.
+Problems found while preparing builds 36 to 83. Each was fixed before the build that carries it was released.
 
 | Finding | Fix |
 | --- | --- |
@@ -111,12 +111,20 @@ Problems found while preparing builds 36 to 75. Each was fixed before the build 
 | The node's networking library (libp2p 0.55) had 21 published advisories: a hostile peer could crash or stall the phone's node (gossipsub backoff overflow, yamux frame panic, DNS resolver loops, QUIC races) | Upgraded to libp2p 0.57.1 (gossipsub 0.50.1, yamux 0.14.1, hickory 0.26.4, quinn-proto 0.11.19, rustls 0.23.48). Only the networking glue changed; consensus, verification and wallet code are untouched. 58 app node tests, 215 networking tests and 63 node tests pass, and the live mainnet node check passes before upload |
 | Tap to pay: holding phones top to top started AirDrop/NameDrop, which delayed the connection, and the message flickered between states | The phones are held close together (back to back if AirDrop opens). Closeness is −60 dBm twice with an 8 dB margin, and both people still match the 4-digit code. Retries wait between attempts, so the message stays steady. Pay an amount: one Face ID approval held 60 seconds for that exact amount and the tapped phone's address only; anything else asks again |
 | An outside peer review of this repository (8 Dec 2026; source review, Rust builds, tests, fuzzing and proof-of-concept checks; not a certified audit) found no critical or high issues and no drainer, backdoor or key exfiltration. It reported stale dependency pins with published advisories and no advisory check in the build, gift-card records (recipient, message, amount) kept in app settings, and one App Store link lookup that followed redirects | Dependencies updated to patched releases in every lock file (serde_json 1.0.157, url 2.5.9, crossbeam-epoch 0.9.20, quinn-udp 0.5.16, webpki-roots 1.0.10, zstd 0.13.4 with the same zstd 1.5.7 library, anyhow 1.0.103, rustix 1.1.6). `Scripts/audit-deps.sh` now fails the build on any known advisory except the two listed under Known limits. Gift-card records moved into the protected file (readable only while the phone is unlocked, never backed up); a restored phone gets its cards back with Find my cards. The App Store lookup refuses redirects like every other request. The reviewer's proofs showed the serde_json advisories are not reachable here (no RawValue or bool-keyed maps; the 128-level nesting limit holds at the 4 MB request cap) |
+| Websites had no safe way to ask this wallet for an approval, so people pasted addresses by hand or used browser wallets | Wallet Link (new): a site shows a QR code or an app link; the phone answers through the site's relay, sealed end to end (P-256 key agreement, HKDF-SHA256, AES-256-GCM with counters that only move forward). Both screens show the same 6-digit code before linking. The site can only read the address and ask; every request gets the wallet's own review and Face ID or the app code, and the site gets back only the transaction id. The key never leaves the phone. Links are kept in the Keychain on this device only, are paused when the wallet locks, and Delete data ends them all |
+| A linked site could ask for a swap the person never meant to allow | Swap approvals are off for every site until the person turns them on for that site (Settings > Security > Connected sites). Above a per-site limit (500 NOID unless the person changes it) there is an extra step: the key passphrase if set, otherwise typing the amount; raising a limit needs a fresh unlock. The price is fetched again if the review is older than 15 seconds, a swap that moves the price more than 5 % is flagged and more than 15 % is refused, and a token named like NOID or Parano1d is flagged. Large swaps are never refused only for their size |
+| Chat translated only languages already downloaded on the device, and said nothing when one was missing, so on a device without the sender's language nothing was translated (tester report, iPad) | Chat shows one quiet row per missing language, "Translate <language> messages · Download". Tapping Download shows iOS's own download prompt; nothing downloads without that OK, and once the language is on the device the row doesn't come back. Translation stays on the device |
+| Tapping "iPhone app" on a website opened on the same iPhone stayed in the browser, because iOS keeps a link to the page's own domain in the browser | One-tap links also come from go.parano1dworld.com, a separate link host listed in the app's associated domains, so iOS opens the app directly. The link carries only the site's public key and session id; the 6-digit code still has to match and nothing is shared before Link |
+| Tapping the site's "Open the app" on an approval reused a link the phone had already answered, and the app said it was already linked instead of showing the waiting request | The app now brings that link back to listening and shows the waiting request in its own review; nothing is linked or approved by the tap itself |
+| With the key passphrase on, "Ask before every approval" could be switched off with one tap while the wallet was unlocked | Turning it off now asks for the current key passphrase, checked against the sealed record; a wrong or cancelled passphrase leaves it on. Turning it on needs nothing. A test covers both |
+| The pinned verifier's dependency tree carried libsqlite3-sys 0.30 (RUSTSEC-2026-0459), used only by its relay member | rusqlite 0.41 with libsqlite3-sys 0.39.1. Relay and verifier tests pass, and the advisory gate no longer has an exception for it |
 
 ## Known limits
 
 - **The cold wallet is new in build 61 and had not been tried on physical devices when this was written.** It signs only while the phone reports no network path and Bluetooth off, after the same payment review as an ordinary send. A phone's radios are switched off, not removed, so it is below a dedicated hardware wallet.
 - **The Bluetooth hand-off to the internet is new in build 61** and had not been tried across three physical phones when this was written. It passes on only signed, encrypted packets exactly as received.
-- **Two advisories need a major upgrade in the pinned upstream verifier.** curve25519-dalek 4.x (RUSTSEC-2026-0620) affects only its AVX-512 code, which iPhones, iPads and Apple-silicon Macs do not have. libsqlite3-sys 0.30 (RUSTSEC-2026-0459) is in the verifier's dependency tree; the app's own code opens no SQLite database. Both will be taken when the upstream verifier moves to the newer major versions. `bincode` 1.x and `paste` are flagged as unmaintained (no known vulnerability).
+- **One advisory waits for an upstream release.** curve25519-dalek 4.x (RUSTSEC-2026-0620) comes in through `crypto_box` 0.9.1, the newest stable release of the message-encryption library. Its only release on curve25519-dalek 5 is a pre-release, and moving encryption onto a pre-release would be a step down. The advisory affects only AVX-512 code that needs a nightly compiler flag no build sets, and iPhones, iPads and Apple-silicon Macs have no AVX-512. It will be taken when `crypto_box` 0.10 is released. `bincode` 1.x and `paste` are flagged as unmaintained (no known vulnerability).
+- **Wallet Link is new in build 77** and had not been tried on a physical device with a live site when this was written.
 - **No certified audit yet.** One outside peer review has been done (see the table above). Treat this document as a description to verify, not as proof.
 - **The first launch after each update verifies in full.** The sealed record is tied to the app build on purpose.
 - **Background checks depend on iOS.** iOS decides when an app may run in the background and stops it when the app is swiped closed. Alerts from the device's own checks can therefore be late. Instant wallet alerts exist for people who accept the privacy difference described above.

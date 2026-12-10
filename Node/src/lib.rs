@@ -35,7 +35,7 @@ fn execute(bytes:&[u8])->Value {
     let result=(||->Result<Value,String>{
         let mut request:Value=serde_json::from_slice(bytes).map_err(|_|"Invalid node request")?;
         match request["op"].as_str() {
-            Some("node_status"|"node_active"|"node_trim_memory"|"native_state_ready"|"sync_once"|"native_holdings"|"native_planning_probe"|"native_prepare"|"native_listings"|"native_collections"|"native_markets"|"receipt_check"|"wallet_balance"|"wallet_balance_light"|"transaction_status"|"transaction_evidence"|"payment_plan"|"payment_prefetch"|"payment_epoch_check"|"broadcast_send"|"native_submit"|"settle_payment"|"verify_parent"|"expire_payment"|"payment_outcome"|"market_history"|"chain_identity"|"source_crosscheck"|"verified_seal_key"|"block_times"|"mesh_request_info"|"mesh_export"|"mesh_import")=>{},
+            Some("node_status"|"node_active"|"node_trim_memory"|"native_state_ready"|"sync_once"|"native_holdings"|"native_planning_probe"|"native_swap_probe"|"native_prepare"|"native_listings"|"native_collections"|"native_markets"|"receipt_check"|"wallet_balance"|"wallet_balance_light"|"transaction_status"|"transaction_evidence"|"payment_plan"|"payment_prefetch"|"payment_epoch_check"|"broadcast_send"|"native_submit"|"settle_payment"|"verify_parent"|"expire_payment"|"payment_outcome"|"market_history"|"chain_identity"|"source_crosscheck"|"verified_seal_key"|"block_times"|"mesh_request_info"|"mesh_export"|"mesh_import")=>{},
             _=>return Err("Unsupported node operation".into())
         }
         // Optional extra node endpoints from Settings → Network (failover only).
@@ -146,6 +146,9 @@ fn execute(bytes:&[u8])->Value {
             let peers=mempool_snapshot(&request).and_then(|s|s["peers"].as_u64()).unwrap_or(0);
             return Ok(json!({"ok":true,"result":{"peers":peers}}));
         }
+        if request["op"]=="native_swap_probe" {
+            return Ok(json!({"ok":true,"result":native_port::swap_probe(&request)?}));
+        }
         if request["op"]=="native_planning_probe" {
             paramo1d::ensure_verification_hardware().map_err(|e|e.to_string())?;
             let parent=request["expected_parent_hash"].as_str().ok_or("Expected verified parent is required")?;
@@ -172,12 +175,13 @@ fn execute(bytes:&[u8])->Value {
             }
             // Peers' pending transactions: their slots are avoided and their fees set the floor.
             let mut floor=0;
-            if let Some(snapshot)=mempool_snapshot(&request) {
+            let pool=mempool_snapshot(&request);
+            if let Some(snapshot)=pool.as_ref() {
                 for item in snapshot["inputs"].as_array().into_iter().flatten() {if let Some(slot)=item[0].as_u64(){reserved.insert(slot as u32);}}
                 for item in snapshot["outputs"].as_array().into_iter().flatten() {if let Some(slot)=item.as_u64(){reserved.insert(slot as u32);}}
                 floor=snapshot["floor"].as_u64().unwrap_or(0);
             }
-            let plan=native_port::prepare_reserving(&request,reserved,floor)?;
+            let plan=native_port::prepare_with_pool(&request,reserved,floor,pool.as_ref())?;
             return Ok(json!({"ok":true,"result":plan}));
         }
         if request["op"]=="native_submit" {
@@ -322,7 +326,7 @@ fn step_words(op:&str)->&'static str {
 /// Longest any one network step may take (queue wait included). Chain sync keeps its own longer budget.
 fn network_deadline(op:&str)->std::time::Duration {
     std::time::Duration::from_secs(match op {
-        // Build 58/254 (owner's iPad, 5 Dec 09:35: "Chain check 90.1 s" failing again and again): wallet_balance runs
+        // Build 58 (owner's iPad, 5 Dec 09:35: "Chain check 90.1 s" failing again and again): wallet_balance runs
         // the whole chain sync first, so on a device's first sync (several minutes on an iPad) a 90 s limit stopped it
         // every time and it never finished. It now has the same budget as the sync itself.
         "sync_once"|"wallet_balance"|"mesh_export"|"mesh_import"=>900,

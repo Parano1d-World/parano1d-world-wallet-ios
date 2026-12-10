@@ -130,6 +130,10 @@ struct OperationReview:View {
     let request:[String:Any]
     var expectedSeller:String?=nil
     var offerExpiresAt:Date?=nil
+    /// Called once with the transaction id after a successful submission (used for website requests).
+    var onSubmitted:((String)->Void)?=nil
+    /// The website asking (Wallet Link or the in-app browser). Its large-trade limit applies (owner, 8 Dec).
+    var siteOrigin:String?=nil
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var wallet:WalletState
     @EnvironmentObject private var data:LiveData
@@ -145,6 +149,18 @@ struct OperationReview:View {
     @State private var status:String?
     @State private var submittedID:String?
     @State private var working=false
+    /// Owner 8 Dec (16:37): when this phone last worked out the swap price, shown on the review and re-checked
+    /// before Face ID, so a slow approval never signs a stale quote.
+    @State private var preparedAt:Date?
+    @State private var tokenName:String?
+    @AppStorage("externalMedia") private var artwork = true
+    private var isTrade:Bool {request["action"] as? String=="trade"}
+    private var tradeAsset:String? {isTrade ? request["asset_id"] as? String : nil}
+    private var impact:Double? {
+        guard let asset=tradeAsset else{return nil}
+        let price=data.markets.first{$0.type=="token" && $0.asset==asset && $0.price != nil}?.price ?? data.market(for:asset)?.price
+        return TokenSwap.impactPercent(request:request,review:checked,price:price)
+    }
     var body:some View {
         NavigationStack { ScrollView { VStack(alignment:.leading,spacing:20) {
             Text("Review exact terms").font(.title2.bold())
@@ -155,15 +171,35 @@ struct OperationReview:View {
                         if let value=approvedRequest[key], !(value is NSNull) {
                             let action=approvedRequest["action"] as? String ?? ""
                             let label=key=="units" && action=="transfer_token" ? "Token amount" : key.replacingOccurrences(of:"_",with:" ")
-                            LabeledContent(label,value:ReviewDisplay.requestValue(value,key:key,action:action))
+                            LabeledContent(label,value:ReviewDisplay.requestValue(value,key:key,action:action,buy:approvedRequest["buy"] as? Bool))
                                 .textSelection(.enabled)
                         }
                     }
                 }
                 ForEach(["seller","ask_micronoid","listing_expiry_height","asset_id","collection_id","serial","last_serial","noid_debit_micronoid","noid_credit_micronoid","fee_micronoid","fee_limit_micronoid","reserve_deposit_micronoid","initial_buy_cost_micronoid","redemption_micronoid","quoted_output","minimum_output","valid_until"],id:\.self) { key in
-                    if let value=checked[key], !(value is NSNull) { VStack(alignment:.leading) { Text(ReviewDisplay.title(key)).font(Theme.caption).foregroundStyle(Theme.secondary);Text(ReviewDisplay.value(value,key:key)).font(.body.monospaced()).textSelection(.enabled) } }
+                    if let value=checked[key], !(value is NSNull) { VStack(alignment:.leading) { Text(ReviewDisplay.title(key)).font(Theme.caption).foregroundStyle(Theme.secondary);Text(ReviewDisplay.value(value,key:key,buy:(checked["request"] as? [String:Any])?["buy"] as? Bool)).font(.body.monospaced()).textSelection(.enabled) } }
                 }
-                Text("1 NOID = 1,000,000 micronoid. The native SDK checks the exact terms; the device node verifies the reviewed parent.").font(Theme.caption)
+                Text("Every trade is checked on this phone before you approve it.").font(Theme.caption)
+                if isTrade,TokenSwap.lookAlikeWarning(name:tokenName) {
+                    Label(L10n.f("This token is named like %@ but isn't it. NOID is the chain's own coin, never a token.", tokenName ?? ""),systemImage:"exclamationmark.octagon.fill")
+                        .font(Theme.caption.weight(.semibold)).foregroundStyle(.red)
+                }
+                if let impact,impact>TokenSwap.impactWarnPercent {
+                    Label(impact>TokenSwap.impactRefusePercent
+                          ? L10n.f("Price impact about %@%. Over the 15% safety limit, so this trade can't be approved. Try a smaller amount.", String(format:"%.0f",impact))
+                          : L10n.f("Price impact about %@%. You get noticeably less than the market price.", String(format:"%.0f",impact)),
+                          systemImage:"exclamationmark.triangle.fill")
+                        .font(Theme.caption.weight(.semibold)).foregroundStyle(impact>TokenSwap.impactRefusePercent ? Color.red : Color.orange)
+                }
+                if isTrade,let siteOrigin {
+                    TradeLimitReviewRow(origin:siteOrigin,value:TradeLimits.value(request:request,review:checked))
+                }
+                if isTrade,let preparedAt {
+                    TimelineView(.periodic(from:.now,by:1)) {context in
+                        Text(TokenSwap.freshnessText(seconds:context.date.timeIntervalSince(preparedAt)))
+                            .font(Theme.caption).foregroundStyle(Theme.secondary)
+                    }
+                }
                 TimelineView(.periodic(from:.now,by:1)) {_ in
                     if operation != nil && !reviewFresh {
                         Text("This review expired. Refresh the terms and review them again before approving.").font(.callout).foregroundStyle(Theme.secondary)
@@ -174,14 +210,19 @@ struct OperationReview:View {
                 }
             }
             if let error {
-                Text(error).foregroundStyle(.orange)
-                if checked==nil {Button("Retry preparation"){Task{await prepare()}}.buttonStyle(MintButtonStyle()).disabled(working || wallet.locked || wallet.offlineMode)}
+                Text(L10n.t(error)).foregroundStyle(.orange)
+                if checked==nil {Button(isTrade ? "Get a new price" : "Retry preparation"){Task{await prepare()}}.buttonStyle(MintButtonStyle()).disabled(working || wallet.locked || wallet.offlineMode)}
             }
-            if let status {Text(status)}
+            if let status {Text(L10n.t(status))}
             if let submittedID { TransactionExplorerLink(transactionID:submittedID) }
             Text("Submission is not confirmation. Pending authorization is retained across restarts. Open Send to retry identical bytes or verify final settlement.").font(Theme.footnote)
         }.padding(24) }.background(Theme.background).navigationTitle("Transaction review").navigationBarTitleDisplayMode(.inline).toolbar { Button("Done") { dismiss() } } }
         .task {node.transactionFlowActive=true;await prepare()}
+        .task(id:tradeAsset) {
+            guard let asset=tradeAsset,artwork,!wallet.offlineMode,
+                  let hash=(data.markets.first{$0.type=="token" && $0.asset==asset} ?? data.market(for:asset))?.text("metadata_hash"),!hash.isEmpty else{return}
+            if let display=try? await AssetMedia.shared.load(hash:hash) {tokenName=display.name}
+        }
         .onChange(of:wallet.locked){_,locked in if locked{invalidate()}}
         .onChange(of:wallet.offlineMode){_,offline in if offline{invalidate()}}
         .onChange(of:wallet.address){_,_ in invalidate()}
@@ -189,7 +230,7 @@ struct OperationReview:View {
         .onDisappear{node.transactionFlowActive=false;invalidate()}
     }
     private var reviewFresh:Bool {guard let deadline=reviewDeadline else{return false};return ContinuousClock().now<deadline && (offerExpiresAt.map{Date()<$0} ?? true)}
-    private func invalidate(){generation=UUID();checked=nil;operation=nil;reviewHash=nil;configuration=nil;reviewDeadline=nil;working=false}
+    private func invalidate(){generation=UUID();checked=nil;operation=nil;reviewHash=nil;configuration=nil;reviewDeadline=nil;preparedAt=nil;working=false}
     private func active(_ token:UUID)->Bool{token==generation && !wallet.locked && !wallet.offlineMode && !Task.isCancelled}
     private func prepare() async {
         guard !working else{return}
@@ -208,7 +249,7 @@ struct OperationReview:View {
             }
             guard active(token) else{return}
             let verified=try await node.paymentOperation(["op":"verify_parent","expected_chain":chain])
-            guard verified["chain_id"] as? String==chain,let parent=verified["verified_parent_hash"] as? String else{throw AppFailure("Device node returned no verified market parent.")}
+            guard verified["chain_id"] as? String==chain,let parent=verified["verified_parent_hash"] as? String else{throw AppFailure("Couldn't check the latest block. Try again in a moment.")}
             guard active(token) else{return}
             let plan:[String:Any]
             if let config {
@@ -225,12 +266,26 @@ struct OperationReview:View {
             guard let review=response["review"] as? [String:Any],let hash=response["review_hash"] as? String,!hash.isEmpty else{throw AppFailure("The native verifier returned an incomplete review. No authorization was started. Retry preparation.")}
             if let expectedSeller,review["seller"] as? String != expectedSeller {throw AppFailure("The verified seller differs from the NFT you selected. Refresh and review again.")}
             guard offerExpiresAt.map({Date()<$0}) ?? true else{throw AppFailure("The private offer expired. Agree on new terms before buying.")}
-            checked=review;operation=input;reviewHash=hash;configuration=config;reviewDeadline=ContinuousClock().now.advanced(by:.seconds(60))
+            checked=review;operation=input;reviewHash=hash;configuration=config;reviewDeadline=ContinuousClock().now.advanced(by:.seconds(60));preparedAt=Date()
             if let fee=review["fee_micronoid"] as? String,UInt64(fee) != nil {UserDefaults.standard.set(fee,forKey:"send.lastFee.native")}
         }catch{if active(token){self.error=error.localizedDescription}}
     }
     private func submit() {
         guard !working,reviewFresh,let operation,let hash=reviewHash,let plan=operation["native_plan"] as? [String:Any],let id=plan["intent_id"] as? String else{return}
+        // A swap quote older than TokenSwap.recheckAfter is worked out again before Face ID. The person then approves
+        // the new numbers; nothing is signed from the old review.
+        if let impact,impact>TokenSwap.impactRefusePercent {
+            error=L10n.f("Price impact about %@%. Over the 15% safety limit, so this trade can't be approved. Try a smaller amount.", String(format:"%.0f",impact)); return
+        }
+        if isTrade,TokenSwap.needsRecheck(preparedAt:preparedAt) {
+            let before=checked
+            Task { @MainActor in
+                await prepare()
+                guard let after=checked else{return}
+                status=TokenSwap.sameTerms(before,after) ? "Price re-checked just now: unchanged. Approve to continue." : "The price changed. Check the new amounts, then approve."
+            }
+            return
+        }
         let config=configuration
         let token=generation;working=true;error=nil
         Task { @MainActor in
@@ -240,7 +295,23 @@ struct OperationReview:View {
                 guard active(token) else{return}
                 guard GatewayConfiguration.saved==config else{throw AppFailure("Gateway settings changed. Close this review and prepare it again.")}
                 guard reviewFresh else{throw AppFailure("Review expired. Refresh the terms before approving.")}
-                guard let parent=operation["expected_parent_hash"] as? String else{throw AppFailure("Missing verified parent. Review again.")}
+                // Large-trade limit (owner, 8 Dec): one extra step above the person's own limit for this site. Never a
+                // refusal for size. With a key passphrase it is the passphrase (unless it was just asked for every
+                // approval); without one, the person types the amount.
+                if let origin=siteOrigin,isTrade,let value=TradeLimits.value(request:request,review:checked),
+                   TradeLimits.limit(for:origin).needsExtraStep(value) {
+                    if KeySeal.enabled {
+                        if !KeySeal.asksEveryApproval {
+                            let phrase=try await PassphraseChoice.request(reason:"Approve a large trade")
+                            try await KeySeal.confirm(phrase)
+                        }
+                    } else {
+                        try await AmountConfirmation.request(amount:Amounts.format(String(value)) ?? String(value))
+                    }
+                    guard active(token) else{return}
+                    guard reviewFresh else{throw AppFailure("Review expired. Refresh the terms before approving.")}
+                }
+                guard let parent=operation["expected_parent_hash"] as? String else{throw AppFailure("Couldn't check the latest block. Review again.")}
                 guard let chain=operation["expected_chain"] as? String else{throw AppFailure("Missing pinned chain. Review again.")}
                 _=try await node.paymentOperation(["op":"verify_parent","expected_chain":chain,"expected_parent_hash":parent])
                 guard active(token),GatewayConfiguration.saved==config,reviewFresh else{throw AppFailure("The review changed or expired during the final chain check. Refresh terms.")}
@@ -260,19 +331,20 @@ struct OperationReview:View {
                 guard submitted["txid"] as? String==id else{throw AppFailure("Submission identity mismatch. Saved authorization retained; check settlement before retrying.")}
                 if let root=wallet.accounts.first(where:{$0.index==0})?.address {
                     let action=request["action"] as? String ?? ""
-                    let kind=action == "transfer_nft" ? "NFT sent" : action == "transfer_token" ? "Token sent" : "Native asset transaction"
+                    let kind=action == "transfer_nft" ? "NFT sent" : action == "transfer_token" ? "Token sent" : action == "trade" ? "Swap" : "Native asset transaction"
                     try? await LocalPaymentHistory.shared.record(root:root,owner:wallet.address,id:id,kind:kind,
                         recipient:request["recipient"] as? String,assetID:request["asset_id"] as? String,
                         collectionID:request["collection_id"] as? String,serial:request["serial"] as? String,
-                        status:"Submitted · settlement not verified")
+                        status:"Submitted · settlement not verified",extra:TokenSwap.receipt(request:request,review:checked,site:siteOrigin))
                 }
                 submittedID=id
                 status="Sent. Confirming on the network; this phone verifies it automatically."
                 let item=WalletActivityNotifications.itemLabel(request)
                 let action=request["action"] as? String
                 WalletActivityNotifications.sent(txid:id,fee:checked?["fee_micronoid"] as? String,recipient:request["recipient"] as? String,item:item,
-                    title:action == "transfer_nft" ? "NFT sent" : action == "transfer_token" ? "Tokens sent" : "Transaction sent")
+                    title:action == "transfer_nft" ? "NFT sent" : action == "transfer_token" ? "Tokens sent" : action == "trade" ? "Swap sent" : "Transaction sent")
                 if ["transfer_nft","transfer_token"].contains(action ?? "") {SendOutcome.finish("Sent "+(item ?? "item")+" · confirming");dismiss()}
+                onSubmitted?(id)
             }catch{if active(token){self.error=error.localizedDescription+(self.operation==nil ? " Any saved authorization remains available in Send." : " No authorization was started.")}}
         }
     }

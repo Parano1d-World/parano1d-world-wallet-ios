@@ -203,3 +203,18 @@ struct GiftCardScanner:View {
         }
     }
 }
+
+struct WalletLinkScanner: View {
+    let receive: (String) -> Void
+    let cancel: () -> Void
+    var body: some View {
+        NavigationStack {
+            CameraQRView(receive: receive,
+                         parse: { WalletLinkProtocol.parse($0) == nil ? nil : $0 },
+                         instruction: "Scan the website's Wallet Link code. Nothing is shared until you press Link.",
+                         invalidMessage: "That isn't a Wallet Link code. No action was taken.")
+                .navigationTitle("Scan a site's code").navigationBarTitleDisplayMode(.inline)
+                .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { cancel() } } }
+        }
+    }
+}

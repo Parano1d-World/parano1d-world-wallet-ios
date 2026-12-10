@@ -12,7 +12,7 @@ Self-custody NOID wallet for iPhone, iPad, Apple Watch and Mac. Published by KoA
 - **NOID, tokens and NFTs.** Send and receive NOID; view and send the tokens and NFTs you own. Several wallets and accounts, an address book, receipts, gift cards and paper wallets.
 - **Private chat.** End-to-end encrypted between contacts who exchange signed invitations, plus a moderated public room.
 - **Mining monitor.** Pair your own mining computer to see its status and start or stop it. The phone never mines.
-- **No trading.** There's no exchange, token market or NFT sale in this edition.
+- **No trading screens.** There's no exchange, token market or NFT sale in this edition. A website you link with Wallet Link can ask the wallet to approve a payment or a swap; each request gets its own review and Face ID, and swaps are off for each site until you turn them on.
 
 ## How verification works
 

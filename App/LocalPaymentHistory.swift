@@ -42,7 +42,10 @@ actor LocalPaymentHistory {
         try encoded.write(to:file,options:[.atomic,.completeFileProtection])
         NotificationCenter.default.post(name:Self.changed,object:nil)
     }
-    func record(root:String,owner:String,id:String,kind:String,amount:String?=nil,recipient:String?=nil,assetID:String?=nil,collectionID:String?=nil,serial:String?=nil,status:String) throws {
+    /// Swap receipts (owner 8 Dec): buy or sell, the NOID side and the token side as this phone quoted them, and the
+    /// website that asked, kept with the row in this wallet's protected history file.
+    static let swapKeys=["swap_side","swap_noid_micronoid","swap_token_units","site_origin","swap_asset","swap_gross_input","swap_slippage_bps"]
+    func record(root:String,owner:String,id:String,kind:String,amount:String?=nil,recipient:String?=nil,assetID:String?=nil,collectionID:String?=nil,serial:String?=nil,status:String,extra:[String:String]=[:]) throws {
         guard id.count==64,Data(hex:id)?.count==32,AddressValidator.valid(owner) else{throw AppFailure("Invalid history identity.")}
         let directory=try PaymentStorage.directory(root:root)
         let file=directory.appendingPathComponent("display-"+id+".json")
@@ -56,7 +59,9 @@ actor LocalPaymentHistory {
             row["serial"]=old["serial"]
             row["verified_balance_micronoid"]=old["verified_balance_micronoid"]
             row["verified_balance_height"]=old["verified_balance_height"]
+            for key in Self.swapKeys {row[key]=old[key]}
         }
+        for (key,value) in extra where Self.swapKeys.contains(key) {row[key]=value}
         if let amount {row["local_amount"]=amount}
         if let recipient {row["recipient"]=recipient}
         if let assetID,assetID.count==64,Data(hex:assetID)?.count==32 {row["asset_id"]=assetID}
@@ -76,7 +81,7 @@ actor LocalPaymentHistory {
         guard selected.count<=5000 else{throw AppFailure("Local history exceeded its display limit.")}
         var inspected = 0
         for file in selected {
-            // Build 237 (owner's recording: this phone's own sends showed as bare "NOID sent" rows): the payment ledger
+            // (seen in testing: this phone's own sends showed as bare "NOID sent" rows): the payment ledger
             // replaces its files while payments settle. A file that vanishes between the listing and the read used to
             // fail the whole load, so every local row disappeared. Such a file is now skipped; the rest still load.
             guard let values=try? file.resourceValues(forKeys:[.isRegularFileKey,.isSymbolicLinkKey,.fileSizeKey,.contentModificationDateKey]),
@@ -87,7 +92,7 @@ actor LocalPaymentHistory {
             var row=rows[id] ?? ["txid":id,"owner":owner]
             for key in ["local_kind","local_amount","recipient","owner","asset_id","collection_id","serial"] { if let value=raw[key] { row[key]=value } }
             if file.lastPathComponent.hasPrefix("display-") {
-                for key in ["local_kind","local_amount","recipient","owner","asset_id","collection_id","serial","timestamp","verified_balance_micronoid","verified_balance_height"] {if let value=raw[key] {row[key]=value}}
+                for key in ["local_kind","local_amount","recipient","owner","asset_id","collection_id","serial","timestamp","verified_balance_micronoid","verified_balance_height"]+Self.swapKeys {if let value=raw[key] {row[key]=value}}
                 if let displayStatus=raw["local_status"] as? String,
                    displayStatus.hasPrefix("Included · awaiting") || Self.settledOnPhone(displayStatus) || row["local_status"] == nil {
                     row["local_status"]=displayStatus
@@ -171,7 +176,7 @@ enum HistoryRows {
     }
     /// "Pending" until this phone verifies the transfer one way or the other, "Failed" when its coins came back,
     /// nothing once it is done. Shown as a tag on the history row.
-    /// Build 237: the saved status in plain words, with the confirmation count while a payment is confirming. The saved
+    /// the saved status in plain words, with the confirmation count while a payment is confirming. The saved
     /// text itself is unchanged (other parts of the app read it); only what is shown changes.
     static func displayStatus(_ status:String,confirmations:String?) -> String {
         if status.hasPrefix("Authorized locally") { return confirmations.map { "Confirming · "+$0 } ?? "Sent · waiting for its first block" }
@@ -193,8 +198,13 @@ enum HistoryRows {
             return "Sent NFT" + ((row["serial"] as? String).map {" #"+$0} ?? "")
         }
         if row["local_kind"] as? String == "Token sent" {return "Sent native token"}
+        if row["local_kind"] as? String == "Swap",let side=row["swap_side"] as? String {
+            let verb=side=="buy" ? "Bought token" : "Sold token"
+            guard !hideAmounts,let raw=row["swap_noid_micronoid"] as? String,let noid=Amounts.format(raw) else{return verb}
+            return verb+" · "+noid+" NOID"
+        }
         if row["local_kind"] as? String == "NOID transfer",let raw=row["local_amount"] as? String,let amount=Amounts.format(raw) {
-            // Build 231: a transfer to this same wallet is Combine coins, not a payment to someone.
+            // a transfer to this same wallet is Combine coins, not a payment to someone.
             if let to=row["recipient"] as? String,to == row["owner"] as? String {return hideAmounts ? "Combined coins" : "Combined coins · " + amount + " NOID"}
             return hideAmounts ? "Sent NOID" : "Sent " + amount + " NOID"
         }
@@ -203,11 +213,11 @@ enum HistoryRows {
            row["coinbase"] as? Bool != true,let amount=Amounts.format(String(received)) {
             return hideAmounts ? "Received NOID" : "Received " + amount + " NOID"
         }
-        // Build 41/240: when the fee is known, the row shows what was sent; the fee is on its own line in the details.
+        // Build 41: when the fee is known, the row shows what was sent; the fee is on its own line in the details.
         if row["local_kind"] == nil,let parts=sendParts(row),let amount=Amounts.format(String(parts.amount)) {
             return hideAmounts ? "Sent NOID" : "Sent " + amount + " NOID"
         }
-        // Build 237: a send this phone has no saved details for still shows how much left the wallet.
+        // a send this phone has no saved details for still shows how much left the wallet.
         if row["local_kind"] == nil,let received=UInt64(row["address_received_micronoid"] as? String ?? ""),
            let spent=UInt64(row["address_spent_micronoid"] as? String ?? ""),spent>received,
            let amount=Amounts.format(String(spent-received)) {
@@ -215,7 +225,7 @@ enum HistoryRows {
         }
         return title(row)
     }
-    /// Build 41/240: the network fee of a row when it is known, in micronoid: saved by this phone when it signed the
+    /// Build 41: the network fee of a row when it is known, in micronoid: saved by this phone when it signed the
     /// payment, or reported by the node's index.
     static func fee(_ row:[String:Any])->UInt64? {
         if let raw=row["local_fee"] as? String,let value=UInt64(raw) {return value}

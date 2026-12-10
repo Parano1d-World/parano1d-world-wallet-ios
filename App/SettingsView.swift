@@ -61,7 +61,7 @@ struct SettingsView: View {
                     NavigationLink { PrivacyLevelView() } label: { category("Privacy level", levelSubtitle, PrivacyLevel.current.icon, "network") }
                 }.themedRow(standard: Theme.panel)
                 Section {SettingsWalletCard()}.themedRow(standard: Theme.panel)
-                // Build 68/264 (owner, 6 Dec: "organize these the best way… consistent"): five groups.
+                // Build 68 (owner, 6 Dec: "organize these the best way… consistent"): five groups.
                 Section {
                     NavigationLink { securitySettings } label: { category("Security", "Lock, Face ID, key passphrase, backup", "lock.shield", "wallet") }
                     NavigationLink { networkSettings } label: { category("Privacy and network", "Privacy level, VPN, offline, node", "network", "network") }
@@ -112,6 +112,10 @@ struct SettingsView: View {
                 Section {NavigationLink {AutoLockSettingsView()} label: {SettingsLabel(title:"Auto-lock",icon:"timer",tint:SettingsTint.color("wallet"))}}.themedRow()
                 SettingsSection("Large payments") {
                     LargePaymentSafeguardSettings()
+                }.themedRow()
+                SettingsSection("Connected sites") {
+                    NavigationLink { ConnectedSitesView() } label: { SettingsLabel(title:"Connected sites",subtitle:"Link a website and approve what it asks",icon:"link",tint:SettingsTint.color("wallet")) }
+                    NavigationLink { TradeLimitsSettingsView() } label: { SettingsLabel(title:"Trade limits",subtitle:"Extra check above "+TradeLimits.defaultLimit().label,icon:"checkmark.shield",tint:SettingsTint.color("wallet")) }
                 }.themedRow()
                 SettingsSection("Delete data") {
                     NavigationLink { DeleteDataView() } label: { SettingsLabel(title:"Delete everything from this phone",subtitle:"Wallets, keys, chats, contacts and settings",icon:"trash",tint:SettingsTint.color("danger")) }
@@ -190,7 +194,7 @@ struct SettingsView: View {
                 SettingsLabel(title:"Confirmed: follows NOID received",subtitle:balanceAlerts ? "On" : "Off",icon:"checkmark.circle",tint:StatusColor.good)
             }.themedRow()
             SettingsSection("When the app is closed") {
-                // Build 40/239 (owner, 3 Dec): opt-in only; turning it on first shows what changes for privacy.
+                // Build 40 (owner, 3 Dec): opt-in only; turning it on first shows what changes for privacy.
                 Toggle(isOn:Binding(get:{instantWalletAlerts},set:{wanted in
                     if wanted {confirmInstantWallet=true} else {instantWalletAlerts=false;NotificationCenter.default.post(name:InstantAlerts.walletSyncNeeded,object:nil)}
                 })){SettingsLabel(title:"Instant wallet alerts when the app is closed",icon:"bolt",tint:Theme.mint)}.disabled(paranoidForWalletAlerts && !instantWalletAlerts)
@@ -275,7 +279,7 @@ struct SettingsView: View {
                 NavigationLink {ConnectedContactsView()} label: {SettingsLabel(title:"Connected contacts",icon:"person.crop.circle.badge.checkmark",tint:SettingsTint.color("chat"))}
                 Toggle(isOn:$onlineDelivery){SettingsLabel(title:"Online message delivery",icon:"network",tint:Theme.mint)}
                 Text("Encrypted messages over the internet. Paused offline.").font(Theme.caption).foregroundStyle(Theme.secondary)
-                // Build 58/254: on by default (owner 5 Dec). Off drops messages and requests from people who aren't contacts.
+                // Build 58: on by default (owner 5 Dec). Off drops messages and requests from people who aren't contacts.
                 Toggle(isOn:$allowRequests){SettingsLabel(title:"Allow chat requests",subtitle:"From people who aren't contacts",icon:"person.crop.circle.badge.questionmark",tint:SettingsTint.color("chat"))}
                 if ChatTranslation.autoAvailable {
                     Toggle(isOn:$autoTranslate){SettingsLabel(title:"Auto-translate messages",icon:"translate",tint:SettingsTint.color("chat"))}
@@ -381,7 +385,7 @@ struct AppearanceSettingsView: View {
         Look(tag:"terminal",name:"Terminal",detail:"Green on graphite, with flowing code on the lock screen",icon:"terminal.fill"),
         Look(tag:"world",name:"Parano1d World",detail:"Lime on black, like the game",icon:"gamecontroller.fill"),
         Look(tag:"cyber",name:"Cyber",detail:"Pixel headings and outlined panels",icon:"square.grid.3x3.fill")]
-    /// Build 56/252 (owner: "themes collapsed for space, tab organizer tight below, then language"): the look is one row
+    /// Build 56 (owner: "themes collapsed for space, tab organizer tight below, then language"): the look is one row
     /// that opens its own short list; the tab slots sit right under it.
     private var currentLook: Look { AppearanceSettingsView.looks.first { $0.tag == appearance } ?? AppearanceSettingsView.looks[0] }
     var body: some View {
@@ -417,7 +421,7 @@ struct AppearanceSettingsView: View {
     }
 }
 
-/// The looks, on their own page (build 56/252). Picking one applies it at once; Back returns to Appearance.
+/// The looks, on their own page (build 56). Picking one applies it at once; Back returns to Appearance.
 struct LookChoiceView: View {
     @AppStorage("appearance") private var appearance = "system"
     var body: some View {

@@ -29,14 +29,14 @@ final class SessionRegressionTests:XCTestCase {
         XCTAssertEqual(HiddenAssets.decode(Data("not json".utf8)), [:])
     }
     func testGiftCardWrittenInItsOwnLanguage() throws {
-        var card = MadeGiftCard(address: "noid1test", micro: "1000000", design: "birthday", to: "Ana", message: "", created: Date(), from: "Grant")
-        XCTAssertEqual(GiftCardMessage.subject(card), "Grant sent you a Parano1d gift card")
+        var card = MadeGiftCard(address: "noid1test", micro: "1000000", design: "birthday", to: "Ana", message: "", created: Date(), from: "Sam")
+        XCTAssertEqual(GiftCardMessage.subject(card), "Sam sent you a Parano1d gift card")
         card.lang = "en"
-        XCTAssertEqual(GiftCardMessage.subject(card), "Grant sent you a Parano1d gift card")
+        XCTAssertEqual(GiftCardMessage.subject(card), "Sam sent you a Parano1d gift card")
         // The translations ship in the app bundle; a test run without it only checks the English path.
         try XCTSkipIf(Bundle.main.path(forResource: "es", ofType: "lproj") == nil, "no app bundle strings")
         card.lang = "es"
-        XCTAssertEqual(GiftCardMessage.subject(card), "Grant te envió una tarjeta de regalo de Parano1d")
+        XCTAssertEqual(GiftCardMessage.subject(card), "Sam te envió una tarjeta de regalo de Parano1d")
         XCTAssertTrue(GiftCardMessage.text(card, link: "https://x").contains("¡Hola, Ana!"))
         XCTAssertEqual(L10n.t("Card language", lang: "zh-Hans"), "卡片语言")
     }
@@ -104,6 +104,16 @@ final class SessionRegressionTests:XCTestCase {
         XCTAssertFalse(TapPay.refused("The request timed out."))
         XCTAssertFalse(TapPay.refused("Network connection was lost (invalid response)"))
         XCTAssertFalse(KeySeal.asksEveryApproval && !KeySeal.enabled)
+    }
+    func testAskBeforeEveryApprovalNeedsPassphraseToTurnOff() async throws {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "test.everyApproval.\(UUID().uuidString)"))
+        var asked = 0
+        try await KeySeal.setAsksEveryApproval(true, defaults: defaults) { asked += 1; throw AppFailure("Wrong key passphrase.") }
+        XCTAssertTrue(defaults.bool(forKey: KeySeal.everyApprovalKey)); XCTAssertEqual(asked, 0, "turning it on never asks")
+        do { try await KeySeal.setAsksEveryApproval(false, defaults: defaults) { asked += 1; throw AppFailure("Wrong key passphrase.") }; XCTFail("a wrong passphrase must not turn it off") } catch {}
+        XCTAssertTrue(defaults.bool(forKey: KeySeal.everyApprovalKey), "stays on after a wrong or cancelled passphrase"); XCTAssertEqual(asked, 1)
+        try await KeySeal.setAsksEveryApproval(false, defaults: defaults) { asked += 1 }
+        XCTAssertFalse(defaults.bool(forKey: KeySeal.everyApprovalKey)); XCTAssertEqual(asked, 2)
     }
     func testTapToPayRequestCodeClosestPhoneAndPaymentCheck() throws {
         let address = "o1hk70wqcqkxjx7stha3xaz8g0mz7akz2wzf49z2dwce3wxmy2jveqqnx9sy"

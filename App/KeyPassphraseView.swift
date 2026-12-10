@@ -39,7 +39,7 @@ struct KeyPassphraseView: View {
             }.themedRow()
             if enabled && !signer {
                 Section {
-                    Toggle("Ask before every approval", isOn: $everyApproval).tint(Theme.mint)
+                    Toggle("Ask before every approval", isOn: Binding(get: { everyApproval }, set: { on in Task { await setEveryApproval(on) } })).tint(Theme.mint).disabled(working)
                 } footer: {
                     Text("Payments, revealing your master key and other protected actions ask for the key passphrase too, not only unlocking.")
                 }.themedRow()
@@ -66,6 +66,19 @@ struct KeyPassphraseView: View {
             enabled = KeySeal.enabled
             done = "Key passphrase saved. You'll need it the next time you unlock."
             current = ""; first = ""; second = ""
+        } catch { self.error = error.localizedDescription }
+    }
+    /// Build 84: turning "Ask before every approval" off asks for the current key passphrase; turning it on needs nothing.
+    private func setEveryApproval(_ on: Bool) async {
+        guard on != everyApproval else { return }
+        working = true; error = nil; done = nil; defer { working = false }
+        do {
+            try await KeySeal.setAsksEveryApproval(on) {
+                let phrase = try await PassphraseChoice.request(reason: "Turn off Ask before every approval")
+                try await KeySeal.confirm(phrase)
+            }
+            everyApproval = on
+            if !on { done = "Ask before every approval is off." }
         } catch { self.error = error.localizedDescription }
     }
     private func turnOff() async {

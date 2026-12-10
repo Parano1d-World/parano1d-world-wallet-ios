@@ -1,4 +1,4 @@
-/* Parano1d Wallet: zh-Hans translations (build 250, internal TestFlight only until a native speaker reviews the money and key warnings). */
+/* Parano1d Wallet: zh-Hans translations (pending native-speaker review of the money and key warnings). */
 
 "#parano1d" = "#parano1d";
 "#parano1d is a public room: anyone can read it and it is not encrypted. Private chats are end-to-end encrypted between connected contacts. To keep chat safe, you agree to these rules." = "#parano1d 是公共聊天室：任何人都能阅读，且未加密。私聊在已连接的联系人之间端到端加密。为保证聊天安全，你需同意以下规则。";
@@ -1493,7 +1493,7 @@
 "Customized %@ avatar" = "自定义 %@ 头像";
 "Customized %lld avatar" = "自定义 %lld 头像";
 "Customized %llu avatar" = "自定义 %llu 头像";
-/* Build 58/254: second pass, screens and messages not covered before. */
+/* Build 58: second pass, screens and messages not covered before. */
 "1 NOID = 1,000,000 micronoid. The native SDK checks the exact terms; the device node verifies the reviewed parent." = "1 NOID = 1,000,000 micronoid。原生 SDK 会核对确切条款；设备端节点会验证所审核的父区块。";
 "A Gift For You" = "送你的礼物";
 "A contact's NFTs" = "联系人的 NFT";
@@ -2855,7 +2855,7 @@
 "Send %@ NOID to %@ with a %@ NOID network fee (%@ NOID in total). Submitted payments cannot be undone." = "发送 %@ NOID 至 %@，网络手续费 %@ NOID（合计 %@ NOID）。已提交的付款无法撤销。";
 "Unverified · %@… · 1 message" = "未验证 · %@… · 1 条消息";
 "Unverified · %@… · %@ messages" = "未验证 · %@… · %@ 条消息";
-/* Build 59/255: gift card language */
+/* Build 59: gift card language */
 "(about $%@ when sent)" = "（发送时约 $%@）";
 "%@ sent you a Parano1d gift card" = "%@ 送你一张 Parano1d 礼品卡";
 "The sender" = "发送人";
@@ -2868,7 +2868,7 @@
 "PAPER WALLET" = "纸钱包";
 "CARD LANGUAGE" = "卡片语言";
 "Card language" = "卡片语言";
-/* Build 59/255: hidden assets */
+/* Build 59: hidden assets */
 "Hide token" = "隐藏代币";
 "Hide NFT" = "隐藏 NFT";
 "Hide collection" = "隐藏收藏系列";
@@ -2880,7 +2880,7 @@
 "Nothing is hidden. To hide a token, NFT or collection, touch and hold it on Home or in NFTs." = "没有隐藏任何内容。要隐藏代币、NFT 或收藏系列，请在首页或 NFT 中长按它。";
 "Hidden items stay in your wallet. They're only left off Home and NFTs on this device, and you can still choose them in Send." = "隐藏的项目仍在你的钱包中。它们只是在此设备的首页和 NFT 中不显示，你仍可在“发送”中选择它们。";
 "After sending · block %@" = "发送后 · 区块 %@";
-/* Build 60/256: cancel chat request */
+/* Build 60: cancel chat request */
 "Private chat request withdrawn" = "私聊请求已撤回";
 "You cancelled your chat request" = "你已取消聊天请求";
 "Chat request withdrawn" = "聊天请求已撤回";
@@ -2892,19 +2892,19 @@
 "Waiting · sent %@" = "等待中 · 发送于 %@";
 "Withdrew their chat request · %@…" = "已撤回聊天请求 · %@…";
 "Unknown" = "未知";
-/* Build 60/256: unread counts */
+/* Build 60: unread counts */
 "%@ unread" = "%@ 条未读";
-/* Build 61/257: Parano1d mode */
+/* Build 61: Parano1d mode */
 "Off in Parano1d mode: it would tell a server which wallet or assets are yours." = "在 Parano1d 模式下已关闭：这会让服务器知道哪个钱包或资产属于你。";
 "Explorer history is off in Parano1d mode. Saved history and payments from this phone are shown." = "在 Parano1d 模式下，浏览器历史记录已关闭。显示的是已保存的历史记录和此手机的付款。";
-/* Build 61/257: mesh bridge */
+/* Build 61: mesh bridge */
 "With both on, encrypted packets this phone is carrying for people nearby are passed on to the chat relay when you have internet. This phone can't read them." = "两项都开启时，此手机为附近的人携带的加密数据包会在有网络时转交给聊天中继。此手机无法读取它们。";
-/* Build 61/257: setup progress */
+/* Build 61: setup progress */
 "Chain checked on this phone · block %@" = "已在此手机上检查链 · 区块 %@";
 "Checking the chain on this phone while you set up…" = "设置期间，此手机正在检查链…";
-/* Build 61/257 */
+/* Build 61 */
 "Unlock your iPhone to continue." = "请解锁 iPhone 以继续。";
-/* Build 61/257: cold wallet */
+/* Build 61: cold wallet */
 "This QR code is damaged." = "此二维码已损坏。";
 "The scan didn't match. Scan again." = "扫描结果不一致。请重新扫描。";
 "This is too large to show as a QR code." = "内容太大，无法显示为二维码。";
@@ -3012,7 +3012,7 @@
 "Faster" = "快一点";
 "Total leaving this wallet" = "从此钱包转出的总额";
 
-/* Build 68/264: privacy levels, key passphrase, tap to pay */
+/* Build 68: privacy levels, key passphrase, tap to pay */
 "1. Install a VPN app you trust" = "1. 安装你信任的 VPN 应用";
 "2. Turn it on in the VPN app or in iPhone Settings › VPN" = "2. 在 VPN 应用或 iPhone“设置”›“VPN”中打开";
 "3. Come back here" = "3. 回到这里";
@@ -3420,3 +3420,11 @@
 "Amount to send from the cold wallet" = "从冷钱包发送的金额";
 "Total offer in NOID" = "报价总额（NOID）";
 "Any" = "任意";
+"Every trade is checked on this phone before you approve it." = "每笔交易在你批准前都会在此手机上检查。";
+"Price re-checked just now: unchanged. Approve to continue." = "刚刚重新核对价格：没有变化。批准即可继续。";
+"The price changed. Check the new amounts, then approve." = "价格已变化。请核对新的数额，然后再批准。";
+"Approve a large trade" = "批准大额交易";
+"This token is named like %@ but isn't it. NOID is the chain's own coin, never a token." = "此代币名称像 %@，但并不是。NOID 是链本身的币，绝不是代币。";
+"Price impact about %@%. Over the 15% safety limit, so this trade can't be approved. Try a smaller amount." = "价格影响约 %@%。超过 15% 的安全上限，无法批准此交易。请尝试较小的金额。";
+"Turn off Ask before every approval" = "关闭“每次批准前都询问”";
+"Ask before every approval is off." = "“每次批准前都询问”已关闭。";

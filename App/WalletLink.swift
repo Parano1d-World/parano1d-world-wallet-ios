@@ -1,0 +1,520 @@
+import Foundation
+import CryptoKit
+import Security
+import SwiftUI
+
+/// Wallet Link: approve or reject requests from websites the person chooses to link.
+/// A website (parano1dworld.com, or any site using parano1d-connect.js) shows a QR code or an
+/// "Open the Parano1d World app" link. This phone answers through the website's relay, sealed end to end, with the
+/// same protocol as the web and Desktop wallets (p1wc1: P-256 ECDH, HKDF-SHA256, AES-256-GCM, counters).
+/// The key never leaves the phone: the site can only ask for the address and ask for approvals, and every trade
+/// is rebuilt and reviewed by this app's own OperationReview before Face ID or the app code.
+enum WalletLinkProtocol {
+    static let version = "p1wc1"
+    static let linkBase = "https://parano1dworld.com/walletlink#"
+    /// The one-tap link a website opens on the same phone. It is on its own host because iOS keeps a link to the
+    /// page's own domain in the browser; a different host opens this app directly (like other wallets' link hosts).
+    static let directLinkBase = "https://go.parano1dworld.com/walletlink#"
+    static let relay = "https://parano1dworld.com/api/wallet-link/"
+    static let maxPlain = 32 * 1024, maxBox = 48 * 1024
+
+    struct Link: Equatable { let sid: String; let sitePub: String }
+    struct Keys { let s2w: SymmetricKey; let w2s: SymmetricKey; let code: String }
+
+    static func b64u(_ data: Data) -> String {
+        data.base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
+    }
+    static func unb64u(_ text: String) -> Data? {
+        guard text.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") }) else { return nil }
+        var s = text.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+        while s.count % 4 != 0 { s += "=" }
+        return Data(base64Encoded: s)
+    }
+    private static func token(_ s: Substring, count: Int) -> Bool {
+        s.count == count && s.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") }
+    }
+    /// Accepts the full link, or the bare "p1wc1.<sid>.<sitePub>" from a QR code. Anything else is refused.
+    static func parse(_ text: String) -> Link? {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard t.count <= 300 else { return nil }
+        let payload = t.hasPrefix(linkBase) ? String(t.dropFirst(linkBase.count))
+            : t.hasPrefix(directLinkBase) ? String(t.dropFirst(directLinkBase.count)) : t
+        let parts = payload.split(separator: ".", omittingEmptySubsequences: false)
+        guard parts.count == 3, parts[0] == version, token(parts[1], count: 22), token(parts[2], count: 87),
+              let pub = unb64u(String(parts[2])), pub.count == 65, pub.first == 4,
+              (try? P256.KeyAgreement.PublicKey(x963Representation: pub)) != nil else { return nil }
+        return Link(sid: String(parts[1]), sitePub: String(parts[2]))
+    }
+    /// Only secure sites (and a local test server) may link.
+    static func originOK(_ origin: String) -> Bool {
+        origin.range(of: #"^(?:https://[a-z0-9.-]{1,200}(?::\d{1,5})?|http://(?:127\.0\.0\.1|localhost):\d{2,5})$"#, options: .regularExpression) != nil
+    }
+    /// The site's optional return page (relay `info.return`): https (or the local test server), exactly the linked
+    /// origin, no user or password, at most 512 characters. Anything else is ignored.
+    static func returnPage(_ raw: Any?, origin: String) -> URL? {
+        guard let text = raw as? String, (1...512).contains(text.count), let url = URL(string: text),
+              let scheme = url.scheme?.lowercased(), let host = url.host?.lowercased(), url.user == nil, url.password == nil else { return nil }
+        let own = scheme + "://" + host + (url.port.map { ":\($0)" } ?? "")
+        return own == origin && originOK(own) ? url : nil
+    }
+    /// Same look-alike warnings as the extension and web wallet.
+    static func warnings(_ origin: String) -> [String] {
+        guard let host = URL(string: origin)?.host?.lowercased() else { return [] }
+        var w: [String] = []
+        if host.hasPrefix("xn--") || host.contains(".xn--") { w.append("This address uses look-alike characters (punycode). Check it carefully.") }
+        if host.range(of: "parano1d|paranoid", options: .regularExpression) != nil,
+           !["parano1dworld.com", "www.parano1dworld.com"].contains(host) {
+            w.append("This site uses a name like Parano1d World but is not its official address.")
+        }
+        if host.split(separator: ".").count > 4 { w.append("Unusually long site address.") }
+        return w
+    }
+    static func derive(_ me: P256.KeyAgreement.PrivateKey, sitePub: String, sid: String, origin: String) throws -> Keys {
+        guard originOK(origin), let salt = unb64u(sid), salt.count == 16, let pubBytes = unb64u(sitePub) else { throw AppFailure("This link isn't valid.") }
+        let peer = try P256.KeyAgreement.PublicKey(x963Representation: pubBytes)
+        let shared = try me.sharedSecretFromKeyAgreement(with: peer)
+        let ikm = SymmetricKey(data: shared.withUnsafeBytes { Data($0) })
+        func key(_ dir: String, _ bytes: Int) -> SymmetricKey {
+            HKDF<SHA256>.deriveKey(inputKeyMaterial: ikm, salt: salt, info: Data("\(version)|\(dir)|\(origin)".utf8), outputByteCount: bytes)
+        }
+        let codeBytes = key("code", 4).withUnsafeBytes { Array($0) }
+        let n = codeBytes.reduce(UInt32(0)) { ($0 << 8) | UInt32($1) }
+        var code = String(format: "%06u", n % 1_000_000)
+        code.insert(" ", at: code.index(code.startIndex, offsetBy: 3))
+        return Keys(s2w: key("s2w", 32), w2s: key("w2s", 32), code: code)
+    }
+    static func nonce(_ n: UInt64) throws -> AES.GCM.Nonce {
+        var bytes = [UInt8](repeating: 0, count: 12)
+        for i in 0..<8 { bytes[4 + i] = UInt8((n >> (56 - 8 * UInt64(i))) & 0xff) }
+        return try AES.GCM.Nonce(data: bytes)
+    }
+    static func aad(_ sid: String, _ dir: String, _ n: UInt64) -> Data { Data("\(version)|\(sid)|\(dir)|\(n)".utf8) }
+
+    /// The phone's side of one link: it seals with w2s and opens s2w, and refuses any counter it has already seen.
+    struct Channel {
+        let keys: Keys, sid: String
+        private(set) var sent: UInt64 = 0, seen: UInt64 = 0
+        init(keys: Keys, sid: String, sent: UInt64 = 0, seen: UInt64 = 0) { self.keys = keys; self.sid = sid; self.sent = sent; self.seen = seen }
+        mutating func seal(_ object: [String: Any]) throws -> String {
+            let plain = try JSONSerialization.data(withJSONObject: object)
+            guard plain.count <= WalletLinkProtocol.maxPlain else { throw AppFailure("Too large") }
+            sent += 1
+            let box = try AES.GCM.seal(plain, using: keys.w2s, nonce: WalletLinkProtocol.nonce(sent), authenticating: WalletLinkProtocol.aad(sid, "w2s", sent))
+            return "\(sent)." + WalletLinkProtocol.b64u(box.ciphertext + box.tag)
+        }
+        mutating func open(_ box: String) throws -> [String: Any] {
+            guard box.count <= WalletLinkProtocol.maxBox else { throw AppFailure("bad message") }
+            let parts = box.split(separator: ".", maxSplits: 1)
+            guard parts.count == 2, parts[0].count <= 16, parts[0].first != "0", let n = UInt64(parts[0]), n > seen,
+                  let raw = WalletLinkProtocol.unb64u(String(parts[1])), raw.count > 16 else { throw AppFailure("replayed or bad message") }
+            let sealed = try AES.GCM.SealedBox(nonce: WalletLinkProtocol.nonce(n), ciphertext: raw.dropLast(16), tag: raw.suffix(16))
+            let plain = try AES.GCM.open(sealed, using: keys.s2w, authenticating: WalletLinkProtocol.aad(sid, "s2w", n))
+            guard let object = try JSONSerialization.jsonObject(with: plain) as? [String: Any] else { throw AppFailure("bad message") }
+            seen = n
+            return object
+        }
+    }
+}
+
+/// Talks to the website's relay. It only ever carries sealed boxes; the relay can't read them.
+enum WalletLinkRelay {
+    struct Failure: Error { let status: Int; let message: String }
+    private static func call(_ path: String, body: [String: Any]? = nil, timeout: TimeInterval = 15) async throws -> [String: Any] {
+        guard let url = URL(string: WalletLinkProtocol.relay + path) else { throw Failure(status: 0, message: "Wallet Link is not answering.") }
+        var request = URLRequest(url: url, timeoutInterval: timeout)
+        request.setValue("parano1d-wallet-ios", forHTTPHeaderField: "x-p1w-client")
+        if let body {
+            request.httpMethod = "POST"; request.setValue("application/json", forHTTPHeaderField: "content-type")
+            request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        }
+        let (data, response) = try await URLSession.shared.data(for: request)
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
+        guard (200..<300).contains(status), json["ok"] as? Bool == true else {
+            throw Failure(status: status, message: (json["error"] as? String) ?? "Wallet Link is not answering.")
+        }
+        return json
+    }
+    static func info(_ sid: String) async throws -> [String: Any] { try await call("info?sid=" + sid) }
+    static func send(_ sid: String, box: String, walletPub: String? = nil) async throws {
+        var body: [String: Any] = ["sid": sid, "to": "site", "box": box]
+        if let walletPub { body["walletPub"] = walletPub }
+        _ = try await call("send", body: body)
+    }
+    static func receive(_ sid: String, after: Int) async throws -> [String: Any] {
+        try await call("recv?sid=\(sid)&side=wallet&after=\(after)", timeout: 35)
+    }
+}
+
+/// A link waiting for the person to check the code and press Link (nothing has been sent yet).
+struct WalletLinkOffer: Identifiable {
+    let id = UUID()
+    let link: WalletLinkProtocol.Link
+    let origin: String
+    let code: String
+    let warnings: [String]
+    fileprivate let me: P256.KeyAgreement.PrivateKey
+    fileprivate let keys: WalletLinkProtocol.Keys
+    /// The site's own page to go back to on the same phone (owner 8 Dec: one-tap connect). Same origin only.
+    var returnURL: URL? = nil
+}
+
+@MainActor final class WalletLinkCenter: ObservableObject {
+    static let shared = WalletLinkCenter()
+    struct Session: Identifiable { let id: String; let origin: String; let code: String; let linkedAt: Date; var returnURL: URL? = nil }
+    @Published private(set) var sessions: [Session] = []
+    @Published var offer: WalletLinkOffer?
+    @Published var pending: SiteNativeRequest?
+    @Published var notice: String?
+    /// "Back to <site>" after linking or approving, on the same phone only (owner 8 Dec, one-tap connect).
+    @Published var backTo: URL?
+    /// Where each link's reading left off and when it last did something; kept while the wallet is locked, so the
+    /// link resumes quietly after unlock instead of asking for a new code (owner 8 Dec: as convenient as possible).
+    private var cursors: [String: Int] = [:]
+    private var lastActivity: [String: Date] = [:]
+    /// A link opened while the wallet was locked; it opens after unlock.
+    var waiting: String?
+    weak var wallet: WalletState?
+    private var tasks: [String: Task<Void, Never>] = [:]
+    private var channels: [String: WalletLinkProtocol.Channel] = [:]
+
+    /// Opens a scanned code or a tapped link: reads the site from the relay and shows the code to check.
+    func open(_ text: String) {
+        guard let link = WalletLinkProtocol.parse(text) else { notice = "That isn't a Wallet Link code. Ask the site for a new one."; return }
+        guard let wallet, !wallet.locked else { waiting = text; return }
+        guard !wallet.offlineMode else { notice = "Turn off Offline mode to link a website."; return }
+        // A link this phone already answered (the site's "Open the app" on an approval reuses it): just make sure the link
+        // is listening, so the waiting request shows. No new Link screen and no error.
+        guard sessions.first(where: { $0.id == link.sid }) == nil else { resumeAll(); return }
+        Task {
+            do {
+                let info = try await WalletLinkRelay.info(link.sid)
+                guard let origin = info["origin"] as? String, WalletLinkProtocol.originOK(origin) else { notice = "Only secure (https) sites can connect."; return }
+                if info["paired"] as? Bool == true { notice = "Another wallet already answered this code. If that wasn't you, ask the site for a new code."; return }
+                let me = P256.KeyAgreement.PrivateKey()
+                let keys = try WalletLinkProtocol.derive(me, sitePub: link.sitePub, sid: link.sid, origin: origin)
+                offer = WalletLinkOffer(link: link, origin: origin, code: keys.code, warnings: WalletLinkProtocol.warnings(origin), me: me, keys: keys,
+                                        returnURL: WalletLinkProtocol.returnPage(info["return"], origin: origin))
+            } catch let failure as WalletLinkRelay.Failure {
+                notice = failure.status == 404 ? "This code has expired. Ask the site for a new one." : failure.status == 503 ? "Wallet Link is busy. Try again in a moment." : failure.message
+            } catch { notice = "Wallet Link is not answering. Check the connection and try again." }
+        }
+    }
+
+    /// The person pressed Link: only now does anything leave the phone (the hello, sealed).
+    func accept(_ offer: WalletLinkOffer, allowTrades: Bool) {
+        self.offer = nil
+        let sid = offer.link.sid, origin = offer.origin
+        Task {
+            var channel = WalletLinkProtocol.Channel(keys: offer.keys, sid: sid)
+            do {
+                let hello = try channel.seal(["type": "hello", "app": "ios", "name": "", "v": 1])
+                try await WalletLinkRelay.send(sid, box: hello, walletPub: WalletLinkProtocol.b64u(offer.me.publicKey.x963Representation))
+                SiteTrades.set(allowTrades, for: origin)
+                channels[sid] = channel
+                sessions.append(Session(id: sid, origin: origin, code: offer.code, linkedAt: Date(), returnURL: offer.returnURL))
+                cursors[sid] = 0; lastActivity[sid] = Date()
+                persist()
+                tasks[sid] = Task { await listen(sid: sid, origin: origin) }
+                if let back = offer.returnURL { backTo = back }
+            } catch let failure as WalletLinkRelay.Failure {
+                notice = failure.status == 409 ? "Another wallet already answered this code." : failure.status == 503 ? "Wallet Link is busy. Try again in a moment." : failure.message
+            } catch { notice = "Couldn't link. Ask the site for a new code." }
+        }
+    }
+
+    /// Disconnect: tells the site, forgets the keys and turns trade approvals off for it.
+    func disconnect(_ sid: String, tellSite: Bool = true) {
+        guard let session = sessions.first(where: { $0.id == sid }) else { return }
+        tasks[sid]?.cancel(); tasks[sid] = nil
+        if tellSite, var channel = channels[sid], let bye = try? channel.seal(["type": "bye"]) { Task { try? await WalletLinkRelay.send(sid, box: bye) } }
+        channels[sid] = nil; cursors[sid] = nil; lastActivity[sid] = nil
+        sessions.removeAll { $0.id == sid }
+        if !sessions.contains(where: { $0.origin == session.origin }) { SiteTrades.set(false, for: session.origin); wallet?.disconnect(session.origin) }
+        if pending?.origin == session.origin { pending?.finish(nil); pending = nil }
+        persist()
+    }
+    /// Delete data, or anything that must end every link now.
+    func endAll() { for s in sessions { disconnect(s.id) }; WalletLinkStore.clear() }
+    /// Locking the wallet pauses every link: nothing is read or answered while locked, and any waiting request is
+    /// closed. Links are remembered in the Keychain (this device only, readable only while the phone is unlocked,
+    /// never backed up), so they also carry on after the app is quit, for at most 24 hours idle (owner 8 Dec).
+    func pauseAll() {
+        persist()
+        for (sid, task) in tasks { task.cancel(); tasks[sid] = nil }
+        if let pending { pending.finish(nil); self.pending = nil }
+        backTo = nil
+    }
+    /// After unlock: each link carries on where it left off, without a new code.
+    func resumeAll() {
+        if !restored { restored = true; restore() }
+        for s in sessions where tasks[s.id] == nil && channels[s.id] != nil {
+            let sid = s.id, origin = s.origin
+            tasks[sid] = Task { await listen(sid: sid, origin: origin) }
+        }
+    }
+
+    private var restored = false
+    /// Saves every live link: keys, counters and where reading left off.
+    func persist() {
+        let saved: [WalletLinkStore.Saved] = sessions.compactMap { s in
+            guard let ch = channels[s.id] else { return nil }
+            return WalletLinkStore.Saved(sid: s.id, origin: s.origin, code: s.code, linkedAt: s.linkedAt, lastActivity: lastActivity[s.id] ?? Date(),
+                                         returnURL: s.returnURL?.absoluteString, s2w: ch.keys.s2w.withUnsafeBytes { Data($0) },
+                                         w2s: ch.keys.w2s.withUnsafeBytes { Data($0) }, sent: ch.sent, seen: ch.seen, cursor: cursors[s.id] ?? 0)
+        }
+        WalletLinkStore.save(saved)
+    }
+    /// Brings remembered links back after the app was quit. Idle over 24 h, or not for a checked https origin: dropped.
+    /// The outgoing counter jumps far ahead so a message sealed just before the app stopped can never reuse a nonce
+    /// (the site accepts any higher counter).
+    private func restore() {
+        for saved in WalletLinkStore.load() where !sessions.contains(where: { $0.id == saved.sid }) {
+            guard Date().timeIntervalSince(saved.lastActivity) < 24 * 3600, WalletLinkProtocol.originOK(saved.origin),
+                  saved.s2w.count == 32, saved.w2s.count == 32 else { continue }
+            let keys = WalletLinkProtocol.Keys(s2w: SymmetricKey(data: saved.s2w), w2s: SymmetricKey(data: saved.w2s), code: saved.code)
+            channels[saved.sid] = WalletLinkProtocol.Channel(keys: keys, sid: saved.sid, sent: saved.sent &+ WalletLinkStore.skipAhead, seen: saved.seen)
+            sessions.append(Session(id: saved.sid, origin: saved.origin, code: saved.code, linkedAt: saved.linkedAt,
+                                    returnURL: saved.returnURL.flatMap { WalletLinkProtocol.returnPage($0, origin: saved.origin) }))
+            cursors[saved.sid] = saved.cursor; lastActivity[saved.sid] = saved.lastActivity
+        }
+        persist()
+    }
+
+    private func listen(sid: String, origin: String) async {
+        var fails = 0
+        let idleLimit: TimeInterval = 24 * 3600
+        while !Task.isCancelled, channels[sid] != nil {
+            if Date().timeIntervalSince(lastActivity[sid] ?? Date()) > idleLimit { disconnect(sid); return }
+            let got: [String: Any]
+            // A relay 503 (main and backup both busy) is "try again", never the end of a link; only 404 ends it.
+            do { got = try await WalletLinkRelay.receive(sid, after: cursors[sid] ?? 0); fails = 0 }
+            catch let failure as WalletLinkRelay.Failure where failure.status == 404 {
+                disconnect(sid, tellSite: false); notice = "The link with \(URL(string: origin)?.host ?? origin) has ended."; return
+            } catch {
+                fails += 1
+                try? await Task.sleep(nanoseconds: UInt64(min(30.0, 1.5 * pow(2.0, Double(min(fails, 5))))) * 1_000_000_000)
+                continue
+            }
+            defer { if channels[sid] != nil { persist() } }
+            for message in got["msgs"] as? [[String: Any]] ?? [] {
+                guard let n = message["n"] as? Int, let box = message["box"] as? String else { continue }
+                cursors[sid] = max(cursors[sid] ?? 0, n)
+                guard var channel = channels[sid], let object = try? channel.open(box) else { continue }
+                channels[sid] = channel
+                lastActivity[sid] = Date()
+                if object["type"] as? String == "bye" {
+                    disconnect(sid, tellSite: false); notice = "\(URL(string: origin)?.host ?? origin) ended the link."; return
+                }
+                guard let id = object["id"] as? String, (1...40).contains(id.count), let method = object["method"] as? String else { continue }
+                var reply = await answer(origin: origin, method: method, params: object["params"])
+                reply["id"] = id
+                guard var out = channels[sid], let sealed = try? out.seal(reply) else { continue }
+                channels[sid] = out
+                persist()
+                try? await WalletLinkRelay.send(sid, box: sealed)
+                if method == "p1w_disconnect" { disconnect(sid, tellSite: false); return }
+            }
+        }
+    }
+
+    private func error(_ code: Int, _ message: String) -> [String: Any] { ["error": ["code": code, "message": message]] }
+
+    /// Same answers as the in-app browser: the address only after approval, trades only through the app's own review.
+    private func answer(origin: String, method: String, params: Any?) async -> [String: Any] {
+        guard let wallet else { return error(4100, "Unlock the wallet first") }
+        guard !wallet.locked, !wallet.offlineMode else { return error(4100, "Unlock the wallet first") }
+        let list = params as? [Any] ?? []
+        switch method {
+        case "p1w_chainId": return ["result": "parano1d:mainnet"]
+        case "p1w_accounts": return ["result": wallet.connected(origin) ? [wallet.address] : []]
+        case "p1w_requestAccounts":
+            let approved = await withCheckedContinuation { (done: CheckedContinuation<Bool, Never>) in
+                wallet.requestConnection(origin) { done.resume(returning: $0) }
+            }
+            return approved && wallet.connected(origin) ? ["result": [wallet.address]] : error(4001, "You rejected the request.")
+        case "p1w_balanceState":
+            guard wallet.connected(origin) else { return error(4100, "Connect this site to the wallet first (p1w_requestAccounts).") }
+            let owner = wallet.address
+            guard let node = SiteRequestCenter.shared.node, node.balanceOwner == owner, let raw = node.balanceMicronoid,
+                  (1...30).contains(raw.count), raw.allSatisfy({ $0.isASCII && $0.isNumber }) else { return error(4900, "Balance unavailable until this phone verifies it.") }
+            return ["result": ["address": owner, "total": raw, "spendable": raw, "pending": "0", "pendingTxs": 0, "readyAtBlock": NSNull(), "stale": node.balance(for: owner) == nil]]
+        case "p1w_disconnect":
+            wallet.disconnect(origin); SiteTrades.set(false, for: origin)
+            return ["result": true]
+        case "p1w_nativeRequest":
+            guard wallet.connected(origin) else { return error(4100, "Connect this site to the wallet first (p1w_requestAccounts).") }
+            guard SiteTrades.allowed(origin) else { return error(4200, "Approving trades from this site is switched off in this wallet (Settings → Security → Connected sites).") }
+            guard let first = list.first as? [String: Any], let request = SiteTrades.clean(first["request"]) else {
+                return error(-32602, "This request is not one the wallet can check, so it cannot be approved.")
+            }
+            guard pending == nil, SiteRequestCenter.shared.pending == nil else { return error(-32002, "A request from this site is already waiting in the wallet.") }
+            guard wallet.localWallet?.recoveryVerified == true else { return error(4100, "This wallet can't sign. Import a signing wallet and verify its backup first.") }
+            let txid = await withCheckedContinuation { (done: CheckedContinuation<String?, Never>) in
+                pending = SiteNativeRequest(origin: origin, request: request) { [weak self] txid in
+                    self?.pending = nil; done.resume(returning: txid)
+                }
+            }
+            // "Back to site" after approving or rejecting (website handoff 8 Dec), only for this linked origin's page.
+            if let back = sessions.first(where: { $0.origin == origin && $0.returnURL != nil })?.returnURL { backTo = back }
+            guard let txid, txid.count == 64, txid.allSatisfy({ "0123456789abcdef".contains($0) }) else { return error(4001, "You rejected the request.") }
+            return ["result": ["txid": txid]]
+        default:
+            // Signing raw messages or raw transactions from a site is not offered: every approval must be a decoded review.
+            return error(4200, "This wallet does not support that method.")
+        }
+    }
+}
+
+/// Screen 1: who is asking, the 6-digit code to match, what linking allows. Nothing is sent until Link.
+struct WalletLinkOfferView: View {
+    let offer: WalletLinkOffer
+    @ObservedObject private var center = WalletLinkCenter.shared
+    @State private var allowTrades: Bool
+    @State private var changingLimit = false
+    @State private var limit: TradeLimit = .defaultLimit
+    init(offer: WalletLinkOffer) {
+        self.offer = offer
+        // App Store edition: a generic signer. Trade approvals start off for every site; the person turns them on.
+        _allowTrades = State(initialValue: false)
+    }
+    var body: some View {
+        List {
+            Section {
+                VStack(alignment: .leading, spacing: 6) {
+                    Label(URL(string: offer.origin)?.host ?? offer.origin, systemImage: "globe").font(Theme.headline)
+                    if offer.origin == "https://parano1dworld.com" { Text("This is the Parano1d World site.").font(Theme.caption).foregroundStyle(Theme.mint) }
+                    ForEach(offer.warnings, id: \.self) { Label(L10n.t($0), systemImage: "exclamationmark.triangle.fill").font(Theme.caption).foregroundStyle(.red) }
+                }
+            } header: { Text("Wants to link with this wallet") }.themedRow()
+            Section {
+                Text(offer.code).font(.system(size: 40, weight: .semibold, design: .monospaced)).foregroundStyle(Theme.mint).frame(maxWidth: .infinity)
+                Text("After you press Link, the site shows this same code. If it ever shows a different one, disconnect.").font(Theme.caption).foregroundStyle(Theme.secondary)
+            } header: { Text("Check the code") }.themedRow()
+            Section {
+                Label("Ask to see the address you approve", systemImage: "checkmark")
+                Label("Ask you to approve trades, one at a time, in this app's own review", systemImage: "checkmark")
+                Label("Never gets your key, PIN or anything you don't approve", systemImage: "xmark")
+                Toggle("Allow trade approvals from this site", isOn: $allowTrades)
+                if allowTrades {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(L10n.f("Extra check above %@", limit.label)).font(Theme.subheadline)
+                            Text("One extra step after Face ID for larger trades").font(Theme.caption).foregroundStyle(Theme.secondary)
+                        }
+                        Spacer()
+                        Button("Change") { changingLimit = true }.font(Theme.caption.weight(.semibold))
+                    }
+                }
+            } header: { Text("Linking lets this site") } footer: {
+                Text("Keep this app open while you use the site. Locking the wallet ends the link.")
+            }.themedRow()
+            Section {
+                Button { center.accept(offer, allowTrades: allowTrades) } label: { Text("Link").frame(maxWidth: .infinity) }.buttonStyle(MintButtonStyle())
+                Button("Cancel", role: .cancel) { center.offer = nil }.frame(maxWidth: .infinity)
+            }.themedRow()
+        }
+        .scrollContentBackground(.hidden).background(AmbientBackground())
+        .navigationTitle("Wallet Link").navigationBarTitleDisplayMode(.inline)
+        .interactiveDismissDisabled()
+        .onAppear { limit = TradeLimits.limit(for: offer.origin) }
+        .sheet(isPresented: $changingLimit, onDismiss: { limit = TradeLimits.limit(for: offer.origin) }) {
+            TradeLimitSheet(origin: offer.origin).presentationDetents([.medium, .large])
+        }
+    }
+}
+
+/// Settings › Website sessions › Wallet Link: link with a scanned code or pasted link, and see or end links.
+struct WalletLinkSettingsSection: View {
+    @ObservedObject private var center = WalletLinkCenter.shared
+    @State private var scanning = false
+    @State private var pasted = ""
+    var body: some View {
+        Section {
+            Button { scanning = true } label: { Label("Scan a site's code", systemImage: "qrcode.viewfinder") }
+            HStack {
+                TextField("Or paste the link", text: $pasted).textInputAutocapitalization(.never).autocorrectionDisabled()
+                Button("Link") { center.open(pasted); pasted = "" }.disabled(pasted.isEmpty)
+            }
+            ForEach(center.sessions) { session in
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(URL(string: session.origin)?.host ?? session.origin).font(Theme.headline)
+                        Text(L10n.f("Code %@ · linked %@", session.code, session.linkedAt.formatted(date: .omitted, time: .shortened))).font(Theme.caption).foregroundStyle(Theme.secondary)
+                    }
+                    Spacer()
+                    Button("Disconnect", role: .destructive) { center.disconnect(session.id) }.font(Theme.caption)
+                }
+            }
+        } header: { Text("Wallet Link") } footer: {
+            Text("Connect this wallet to a website such as the Parano1d World DEX: pick iPhone app in the site's Connect wallet, then scan its code here. Every trade opens this app's review; your key never leaves the phone.")
+        }
+        .themedRow()
+        .sheet(isPresented: $scanning) {
+            WalletLinkScanner(receive: { text in scanning = false; center.open(text) }, cancel: { scanning = false })
+        }
+    }
+}
+
+/// Wallet Link's hooks on the app root, kept in their own modifier so the root view stays quick to type-check.
+struct WalletLinkRootModifier: ViewModifier {
+    @ObservedObject private var walletLink = WalletLinkCenter.shared
+    @EnvironmentObject private var wallet: WalletState
+    @EnvironmentObject private var node: DeviceNode
+    private var noticeShown: Binding<Bool> {
+        Binding(get: { walletLink.notice != nil }, set: { if !$0 { walletLink.notice = nil } })
+    }
+    private var backShown: Binding<Bool> {
+        Binding(get: { walletLink.backTo != nil && walletLink.pending == nil && walletLink.offer == nil }, set: { if !$0 { walletLink.backTo = nil } })
+    }
+    func body(content: Content) -> some View {
+        content
+            .task { WalletLinkCenter.shared.wallet = wallet; if SiteRequestCenter.shared.node == nil { SiteRequestCenter.shared.node = node } }
+            .onChange(of: wallet.locked) { _, locked in
+                if locked { WalletLinkCenter.shared.pauseAll() }
+                else {
+                    WalletLinkCenter.shared.resumeAll()
+                    if let text = WalletLinkCenter.shared.waiting { WalletLinkCenter.shared.waiting = nil; WalletLinkCenter.shared.open(text) }
+                }
+            }
+            .sheet(item: $walletLink.offer) { offer in NavigationStack { WalletLinkOfferView(offer: offer) } }
+            .sheet(item: $walletLink.pending) { item in SiteNativeReview(item: item) }
+            .alert("Wallet Link", isPresented: noticeShown) {
+                Button("OK", role: .cancel) { walletLink.notice = nil }
+            } message: { Text(L10n.t(walletLink.notice ?? "")) }
+            .alert(L10n.f("Back to %@", walletLink.backTo?.host ?? ""), isPresented: backShown) {
+                Button(L10n.t("Open")) { if let url = walletLink.backTo { walletLink.backTo = nil; UIApplication.shared.open(url) } }
+                Button(L10n.t("Stay here"), role: .cancel) { walletLink.backTo = nil }
+            } message: { Text("Return to the site in your browser.") }
+    }
+}
+
+
+/// Remembered Wallet Link sessions (owner 8 Dec: one-tap connect). One Keychain item, this device only, readable only
+/// while the phone is unlocked, never synced or backed up. Delete data erases it with every other Keychain item.
+enum WalletLinkStore {
+    struct Saved: Codable {
+        let sid: String, origin: String, code: String, linkedAt: Date, lastActivity: Date, returnURL: String?
+        let s2w: Data, w2s: Data, sent: UInt64, seen: UInt64, cursor: Int
+    }
+    static let skipAhead: UInt64 = 1_000_000
+    private static let service = "com.parano1d.walletlink.v1", account = "links"
+    private static var query: [String: Any] { [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: account] }
+    static func load() -> [Saved] {
+        var q = query; q[kSecReturnData as String] = true; q[kSecMatchLimit as String] = kSecMatchLimitOne
+        var out: CFTypeRef?
+        guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let data = out as? Data,
+              let saved = try? JSONDecoder().decode([Saved].self, from: data) else { return [] }
+        return saved
+    }
+    static func save(_ saved: [Saved]) {
+        guard !saved.isEmpty else { clear(); return }
+        guard let data = try? JSONEncoder().encode(saved) else { return }
+        if SecItemUpdate(query as CFDictionary, [kSecValueData as String: data] as CFDictionary) == errSecItemNotFound {
+            var add = query; add[kSecValueData as String] = data
+            add[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+            _ = SecItemAdd(add as CFDictionary, nil)
+        }
+    }
+    static func clear() { SecItemDelete(query as CFDictionary) }
+}

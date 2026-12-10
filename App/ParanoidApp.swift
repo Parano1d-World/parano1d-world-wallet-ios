@@ -82,7 +82,7 @@ struct RootView: View {
     @State private var pendingPayLink: WatchHandoffRequest?
     @State private var watchEntry = false
     @State private var selectedTab = 0
-    /// Build 57/253 (owner, 5 Dec: "retain previous place and not default to home unless closed for say 5 minutes"):
+    /// Build 57 (owner, 5 Dec: "retain previous place and not default to home unless closed for say 5 minutes"):
     /// the tab open when the wallet locked, and when. Reopened within 5 minutes, unlocking returns there; later, Home.
     @AppStorage("resume.tab.v1") private var resumeTab = 0
     @AppStorage("resume.at.v1") private var resumeAt = 0.0
@@ -104,7 +104,7 @@ struct RootView: View {
                 autoOfflineTarget=true; UserDefaults.standard.set(true,forKey:Self.offlineAutoKey); wallet.offlineMode=true
             } else if online && wallet.offlineMode && UserDefaults.standard.bool(forKey:Self.offlineAutoKey) && UserDefaults.standard.string(forKey:ColdWallet.roleKey) != "signer" {
                 autoOfflineTarget=false; UserDefaults.standard.set(false,forKey:Self.offlineAutoKey); wallet.offlineMode=false
-                // Build 55/251: back online, so a payment saved while offline is sent right away.
+                // Build 55: back online, so a payment saved while offline is sent right away.
                 if !wallet.locked,let root=wallet.accounts.first(where:{$0.index==0})?.address {
                     Task { await PaymentReconciliation.refreshPending(root:root,node:node) }
                 }
@@ -373,7 +373,7 @@ struct RootView: View {
             for account in wallet.accounts { names[account.address]=account.name }
             node.otherWalletNames = names; live.otherWalletNames = names
         }
-        // Build 40/239: opt-in instant wallet alerts. Keeps the alert service in line with the setting whenever the
+        // Build 40: opt-in instant wallet alerts. Keeps the alert service in line with the setting whenever the
         // wallet list, the lock state, the connection mode or the push token changes. Does nothing while the setting is
         // off and nothing is registered.
         .task(id: walletAlertsKey) { await syncWalletAlerts() }
@@ -440,9 +440,9 @@ struct RootView: View {
     }
     var body: some View {
         rootIntegrations
-        // Build 44/243 (owner: a gift link opened the gift card page without the card filled in): a gift card link
+        // Build 44 (owner: a gift link opened the gift card page without the card filled in): a gift card link
         // tapped inside this app (chat, a pasted link) opens Claim with the card filled in, instead of going to Safari.
-        // Build 44/243 (owner: "auto offline mode as needed and auto online mode as needed"): with no internet path
+        // Build 44 (owner: "auto offline mode as needed and auto online mode as needed"): with no internet path
         // for 2 seconds, Offline mode turns on by itself (payments are saved and chat goes over Bluetooth); when a
         // connection is back for 1 second it turns off again, but only if it was turned on automatically. A setting
         // the person chose stays as they set it.
@@ -483,7 +483,8 @@ struct RootView: View {
         // The rig dashboard's pairing QR (https://parano1dworld.com/mining/pair/CODE or /#Mining/pair/CODE)
         // opens here from the Camera app when the website's app-link file lists this app.
         .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
-            if let url=activity.webpageURL,GiftCardCodec.parse(url.absoluteString) != nil { giftLink=url.absoluteString }
+            if let url=activity.webpageURL,WalletLinkProtocol.parse(url.absoluteString) != nil { WalletLinkCenter.shared.open(url.absoluteString) }
+            else if let url=activity.webpageURL,GiftCardCodec.parse(url.absoluteString) != nil { giftLink=url.absoluteString }
             else if let url=activity.webpageURL,let code=RigPairCode.parse(url.absoluteString) { openMiningPairing(code) }
             else if let url=activity.webpageURL { UIApplication.shared.open(url) }
         }
@@ -514,6 +515,8 @@ struct RootView: View {
         } message: {
             Text(wallet.notice ?? "Check device authentication and try again.")
         }
+        .modifier(WalletLinkRootModifier())
+        .modifier(SiteConnectionPromptModifier())
         .environmentObject(websiteDisplay)
     }
 }
@@ -633,7 +636,7 @@ struct WalletHome: View {
               Date().timeIntervalSince(updated)<30 else{return nil}
         return live.balance
     }
-    /// Build 237: a balance this phone verified in the last five minutes reads as verified while the next check runs.
+    /// a balance this phone verified in the last five minutes reads as verified while the next check runs.
     private var freshSaved:LastBalanceSnapshot? {verifiedBalance == nil ? node.freshSavedBalance(for:wallet.address) : nil}
     private var savedBalance:String? {
         guard let saved=node.lastBalance,saved.valid(for:wallet.address) else{return nil}
@@ -662,7 +665,7 @@ struct WalletHome: View {
         explorerEstimate=(address,value,Date())
     }
     private var displayedBalance:String? {verifiedBalance ?? savedBalance ?? unverifiedEstimate ?? networkEstimate}
-    /// Build 54/250 (owner: "if I had 6.213 and send 2 my balance should be 4.213"): the big number is the balance after
+    /// Build 54 (owner: "if I had 6.213 and send 2 my balance should be 4.213"): the big number is the balance after
     /// the payments still sending (amount + fee). If one fails, its coins were never spent and the number goes back up.
     private var shownBalance:String? {
         guard pendingReserved > 0,let shown=displayedBalance,let raw=Amounts.parse(shown),let total=UInt64(raw),total >= pendingReserved else {return displayedBalance}
@@ -702,7 +705,7 @@ struct WalletHome: View {
         guard !wallet.locked,let root=wallet.accounts.first(where:{$0.index==0})?.address,
               let result=try? await NativeCore.shared.call(["op":"payment_pending","journal_directory":PaymentStorage.directory(root:root).path]) else {pendingNFTKeys=[];return}
         pendingNFTKeys=PendingLedger.pendingNFTs(result,owner:wallet.address)
-        // Build 41/240 (owner's screenshots: a payment with 18 of 18 confirmations still showed as Pending, came off
+        // Build 41 (owner's screenshots: a payment with 18 of 18 confirmations still showed as Pending, came off
         // Available, and showed as Confirming too): both rows now come from one pass over the same data, and only the
         // newest load may write them (an older, slower load could overwrite a newer one). A payment is Pending until its
         // block is inside the shown balance, then Confirming until this phone's verified chain is 18 blocks past it,
@@ -751,17 +754,17 @@ struct WalletHome: View {
     @State private var confirmingCount=0
     @State private var pendingLoad=0
     @State private var confirmingMined:UInt64?
-    /// Build 43/242 (owner: "if you expand it shows them separately"): each payment on the Pending and Confirming rows,
+    /// Build 43 (owner: "if you expand it shows them separately"): each payment on the Pending and Confirming rows,
     /// shown when the row is tapped open.
     @State private var pendingItems:[HomePendingItem]=[]
     @State private var confirmingItems:[HomePendingItem]=[]
     @State private var showPendingItems=false
     @State private var showConfirmingItems=false
-    /// Build 237 (owner's recording: Home said 19.99 available but Max sent 15): what can be sent right now is the
+    /// (seen in testing: Home said 19.99 available but Max sent 15): what can be sent right now is the
     /// verified coins no pending payment is using. The rest of a pending payment's coins comes back as change when it
     /// confirms, and is shown on its own line.
     @State private var availableNow:UInt64?
-    /// The wallet `availableNow` was worked out for. Build 43/242 (owner's screenshots: Available jumped from 4.99 to
+    /// The wallet `availableNow` was worked out for. Build 43 (owner's screenshots: Available jumped from 4.99 to
     /// 65.31 while Syncing): the last known value is kept through a sync instead of falling back to "total minus pending",
     /// which counted the change still locked in a pending payment.
     @State private var availableOwner:String?
@@ -825,7 +828,7 @@ struct WalletHome: View {
     private var collectionNames:[String:String] {(try? JSONDecoder().decode([String:String].self,from:rawCollectionNames)) ?? [:]}
     @AppStorage(HiddenAssets.storageKey) private var rawHidden=Data()
 
-    /// Build 59/255: touch and hold to hide (Settings › Hidden assets shows them again).
+    /// Build 59: touch and hold to hide (Settings › Hidden assets shows them again).
     private func hideNFTMenu(_ item:NativeItem)->some View {
         let label:String=collectionName(item.collection)+" #"+item.text("serial")
         return hideMenu(key:HiddenAssets.nftKey(item),label:label,title:"Hide NFT")
@@ -1008,7 +1011,7 @@ struct WalletHome: View {
                         }.font(Theme.caption).foregroundStyle(Theme.secondary).padding(.vertical, 10)
                     }
                 } else if let error=live.error {
-                    // Build 43/242 (owner's screenshot): catching up is normal, so it's a quiet grey line, not an orange error.
+                    // Build 43 (owner's screenshot): catching up is normal, so it's a quiet grey line, not an orange error.
                     if error == LiveData.stillSyncing {
                         Label("Updating NFTs and tokens. Showing your last saved list.", systemImage: "arrow.triangle.2.circlepath").font(Theme.caption).foregroundStyle(Theme.secondary)
                     } else {
@@ -1248,7 +1251,7 @@ struct WalletHome: View {
     /// the glowing pixel "1" emblem, the balance in Departure Mono, a status line, then chamfered buttons
     /// (Send is the accent-filled primary).
     /// "Available" and "Pending" as two separate rows under the balance, in every Home style.
-    /// Build 45/244 (owner: "make sure all appearances have same data"): the notes the standard look shows under the
+    /// Build 45 (owner: "make sure all appearances have same data"): the notes the standard look shows under the
     /// balance, for the other looks (their own status line already shows the block).
     @ViewBuilder private var balanceNotes: some View {
         if verifiedBalance != nil, node.sourceCheck?.agree == false {
@@ -1261,7 +1264,7 @@ struct WalletHome: View {
             }
         }
     }
-    /// The note under Pending (build 54/250): the big number above already counts what is sending; the rest of the coin
+    /// The note under Pending (build 54): the big number above already counts what is sending; the rest of the coin
     /// that payment uses comes back as change when it confirms.
     private var afterConfirmLine: String {
         wallet.amount((Amounts.format(String(changeComingBack)) ?? "—") + " NOID") + " comes back as change when it confirms. The balance above already counts what you're sending."
@@ -1290,7 +1293,7 @@ struct WalletHome: View {
                 }
                 .padding(.horizontal, 14).padding(.vertical, 10).background(Theme.panel, in: RoundedRectangle(cornerRadius: 14))
                 if changeComingBack > 0 {
-                    // Build 53/249 (owner: "send calc inconsistent"): say the number people expect, total minus what's sending.
+                    // Build 53 (owner: "send calc inconsistent"): say the number people expect, total minus what's sending.
                     Text(afterConfirmLine).font(Theme.caption2).foregroundStyle(Theme.secondary).multilineTextAlignment(.center).privacySensitive()
                 }
                 if confirmingCount > 0 { confirmingRow }
@@ -1422,7 +1425,7 @@ struct WalletHome: View {
     /// Terminal look: one balance card (mono label, large balance, the emblem as a coin), then four tiles.
     @ViewBuilder private var terminalHero: some View {
         VStack(spacing: 12) {
-            // Build 44/243 (owner): the NOID price sits on top, as in the other looks; the USD value stays under the balance.
+            // Build 44 (owner): the NOID price sits on top, as in the other looks; the USD value stays under the balance.
             if livePrices && !wallet.offlineMode, let price = quotes.currentPrice {
                 Text("NOID $" + String(NSDecimalNumber(decimal: price).stringValue.prefix(7))).font(.system(.caption, design: .monospaced).weight(.semibold)).tracking(1.2)
                     .foregroundStyle(Theme.mint).padding(.horizontal, 16).padding(.vertical, 7)

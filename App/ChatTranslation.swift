@@ -7,7 +7,7 @@ import Translation
 /// Translate a chat message with Apple's on-device translator. The text is translated on this
 /// iPhone (iOS downloads each language once); nothing is sent to Parano1d World or another service.
 enum ChatTranslation {
-    /// Settings → Chat and the chat's ⋯ menu (build 52/248, owner 4 Dec): translate received messages automatically.
+    /// Settings → Chat and the chat's ⋯ menu (build 52): translate received messages automatically.
     static let autoKey = "chat.autoTranslate.v1"
     /// Automatic translation needs Apple's on-device translation API (iOS 18 or later).
     static var autoAvailable: Bool {
@@ -16,7 +16,7 @@ enum ChatTranslation {
         #endif
         return false
     }
-    // Build 53/249 (owner 4 Dec): the system translation sheet was removed. It hands text to the phone's
+    // Build 53: the system translation sheet was removed. It hands text to the phone's
     // default translation app (which can be Google). Chat now translates only with Apple's on-device API.
 }
 
@@ -27,9 +27,10 @@ enum ChatTranslation {
 private struct ChatAutoTranslator: ViewModifier {
     let texts: [String: String]
     let done: (String, String?) -> Void
+    let missing: (String) -> Void
     func body(content: Content) -> some View {
         #if canImport(Translation) && !targetEnvironment(macCatalyst)
-        if #available(iOS 18.0, *) { content.modifier(ChatAutoTranslatorRunner(texts: texts, done: done)) } else { content }
+        if #available(iOS 18.0, *) { content.modifier(ChatAutoTranslatorRunner(texts: texts, done: done, missing: missing)) } else { content }
         #else
         content
         #endif
@@ -37,10 +38,10 @@ private struct ChatAutoTranslator: ViewModifier {
 }
 
 #if canImport(Translation) && !targetEnvironment(macCatalyst)
-/// Build 56/252 (owner, 5 Dec 07:22: the "language could not be automatically detected" sheet kept popping up):
+/// Build 56 (the "language could not be automatically detected" sheet kept popping up):
 /// the source language is now worked out on this iPhone first, and the translator is only started with a known
 /// language. Messages whose language can't be recognised, or that are already in the phone's language, are left
-/// as they are. Chat never shows a translation sheet (owner, 07:24: "i dont want popups"): only languages already
+/// as they are. Chat never shows a translation sheet (no popups): only languages already
 /// on the phone are used (iOS Settings → Apps → Translate → Downloaded Languages); others stay as written.
 enum ChatLanguageGuess {
     /// The language of `text`, or nil when it is too short or too mixed to be sure.
@@ -64,6 +65,9 @@ enum ChatLanguageGuess {
 private struct ChatAutoTranslatorRunner: ViewModifier {
     let texts: [String: String]
     let done: (String, String?) -> Void
+    /// A language seen in chat that iOS can translate but that isn't downloaded yet (tester feedback, iPad: no
+    /// translations and no hint why). Chat shows one quiet row for it; nothing downloads until the person taps.
+    let missing: (String) -> Void
     @State private var configuration: TranslationSession.Configuration?
     /// Messages waiting for the current language, and the languages still to do.
     @State private var batch: [(id: String, text: String)] = []
@@ -110,6 +114,7 @@ private struct ChatAutoTranslatorRunner: ViewModifier {
                 if status == .installed {
                     ready.append((language, items))
                 } else {
+                    if status == .supported { missing(ChatLanguageGuess.base(language)) }
                     for item in items { done(item.id, nil) }
                 }
             }
@@ -131,7 +136,7 @@ private struct ChatAutoTranslatorRunner: ViewModifier {
     }
 }
 
-/// Settings → Chat → Chat languages (build 57/253, owner: no popups inside chat). Apple's download screen appears
+/// Settings → Chat → Chat languages (build 57, no popups inside chat). Apple's download screen appears
 /// only when the person taps Download here; chat itself never shows it.
 @available(iOS 18.0, *)
 struct ChatLanguagesRunner: View {
@@ -188,9 +193,50 @@ struct ChatLanguagesView: View {
     }
 }
 
+/// One tap in chat: asks iOS to download the sender's language for chat translation. iOS shows its own download
+/// prompt and downloads nothing without the person's OK; translation then runs on this device only.
+private struct ChatLanguageDownloader: ViewModifier {
+    @Binding var language: String?
+    let finished: () -> Void
+    func body(content: Content) -> some View {
+        #if canImport(Translation) && !targetEnvironment(macCatalyst)
+        if #available(iOS 18.0, *) { content.modifier(ChatLanguageDownloadRunner(language: $language, finished: finished)) } else { content }
+        #else
+        content
+        #endif
+    }
+}
+
+#if canImport(Translation) && !targetEnvironment(macCatalyst)
+@available(iOS 18.0, *)
+private struct ChatLanguageDownloadRunner: ViewModifier {
+    @Binding var language: String?
+    let finished: () -> Void
+    @State private var configuration: TranslationSession.Configuration?
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: language) { _, lang in
+                guard let lang else { return }
+                let config = TranslationSession.Configuration(source: Locale.Language(identifier: lang),
+                                                              target: Locale.Language(identifier: ChatLanguageGuess.phone))
+                if configuration == config { configuration?.invalidate() } else { configuration = config }
+            }
+            .translationTask(configuration) { session in
+                try? await session.prepareTranslation()
+                await MainActor.run { language = nil; finished() }
+            }
+    }
+}
+#endif
+
 extension View {
     /// Automatic on-device translation of the given messages (does nothing before iOS 18).
-    func chatAutoTranslate(_ texts: [String: String], done: @escaping (String, String?) -> Void) -> some View {
-        modifier(ChatAutoTranslator(texts: texts, done: done))
+    func chatAutoTranslate(_ texts: [String: String], missing: @escaping (String) -> Void = { _ in },
+                           done: @escaping (String, String?) -> Void) -> some View {
+        modifier(ChatAutoTranslator(texts: texts, done: done, missing: missing))
+    }
+    /// Starts iOS's one-time download of `language` (a base code such as "en") when it is set; resets it after.
+    func chatLanguageDownload(_ language: Binding<String?>, finished: @escaping () -> Void) -> some View {
+        modifier(ChatLanguageDownloader(language: language, finished: finished))
     }
 }

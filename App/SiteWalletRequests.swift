@@ -1,0 +1,146 @@
+import SwiftUI
+
+/// Trades and NFT actions that a connected website (through Wallet Link) asks this wallet to approve, the same way MetaMask
+/// works with Uniswap. The site never sees a key: it sends a request in one of the exact shapes below (swaps and transfers; NFT buying, selling and listing are refused), this app prepares
+/// the transaction itself, the native engine checks the prepared plan does exactly what the request says, the
+/// person reviews it and approves with Face ID or the app code, and the site gets back only the transaction id.
+@MainActor enum SiteTrades {
+    /// Per-site switch. Off until the person turns it on for that site.
+    private static func key(_ origin: String) -> String { "siteTrades." + origin }
+    static func allowed(_ origin: String) -> Bool { UserDefaults.standard.bool(forKey: key(origin)) }
+    static func set(_ on: Bool, for origin: String) {
+        if on { UserDefaults.standard.set(true, forKey: key(origin)) } else { UserDefaults.standard.removeObject(forKey: key(origin)) }
+    }
+
+    private static func isBool(_ n: NSNumber) -> Bool { CFGetTypeID(n) == CFBooleanGetTypeID() }
+    private static func digits(_ v: Any?) -> String? {
+        if let s = v as? String { return s }
+        if let n = v as? NSNumber, !isBool(n), n.doubleValue == n.doubleValue.rounded(), n.doubleValue >= 0 { return n.stringValue }
+        return nil
+    }
+    static func h64(_ v: Any?) -> Bool { (v as? String).map { $0.count == 64 && $0.allSatisfy { "0123456789abcdef".contains($0) } } ?? false }
+    static func uint(_ v: Any?) -> Bool {
+        guard let s = digits(v), (1...20).contains(s.count), s.first != "0", s.allSatisfy({ $0.isASCII && $0.isNumber }) else { return false }
+        return true
+    }
+    static func serial(_ v: Any?) -> Bool {
+        guard let s = digits(v) else { return false }
+        return (1...12).contains(s.count) && s.allSatisfy { $0.isASCII && $0.isNumber }
+    }
+    static func height(_ v: Any?) -> Bool {
+        guard let n = v as? NSNumber, !isBool(n), n.doubleValue == n.doubleValue.rounded() else { return false }
+        return n.doubleValue > 0 && n.doubleValue <= 9_007_199_254_740_991
+    }
+    static func address(_ v: Any?) -> Bool { (v as? String).map(AddressValidator.valid) ?? false }
+    static func bool(_ v: Any?) -> Bool { (v as? NSNumber).map(isBool) ?? false }
+    static func bps(_ v: Any?) -> Bool {
+        guard let n = v as? NSNumber, !isBool(n), n.doubleValue == n.doubleValue.rounded() else { return false }
+        return (0...5000).contains(n.intValue)
+    }
+    /// The request shapes sites may send (the same rules as the Chrome extension). Every field is checked;
+    /// unknown fields are refused. Creating tokens or collections and minting are not offered.
+    /// Price protection a site may ask for: the same 0.5 %, 1 % and 3 % the app's own swap card offers.
+    static func protection(_ v: Any?) -> Bool {
+        guard let n = v as? NSNumber, !isBool(n), n.doubleValue == n.doubleValue.rounded() else { return false }
+        return TokenSwap.protections.contains(n.intValue)
+    }
+    static func spec(_ action: String, _ r: [String: Any] = [:]) -> [String: (Any?) -> Bool]? {
+        switch action {
+        // Owner, 8 Dec: the DEX trades on the website and this app only confirms, so a site may ask for a swap
+        // ("trade"). The app rebuilds and quotes it on this phone (with other people's pending swaps), shows its
+        // own review and needs a fresh unlock. NFT buying, selling and listing stay refused (owner, 29 Nov).
+        case "trade":
+            if r["minimum_output"] != nil || r["valid_until"] != nil {
+                return ["asset_id": h64, "buy": bool, "gross_input": uint, "minimum_output": uint, "valid_until": height]
+            }
+            return ["asset_id": h64, "buy": bool, "gross_input": uint, "slippage_bps": protection]
+        case "transfer_token": return ["asset_id": h64, "units": uint, "recipient": address]
+        case "transfer_nft": return ["collection_id": h64, "serial": serial, "recipient": address]
+        default: return nil
+        }
+    }
+    /// A clean copy of the site's request, or nil if it isn't exactly one of the allowed shapes.
+    static func clean(_ raw: Any?) -> [String: Any]? {
+        guard let r = raw as? [String: Any], let action = r["action"] as? String, let spec = spec(action, r) else { return nil }
+        guard r.keys.allSatisfy({ $0 == "action" || spec[$0] != nil }) else { return nil }
+        var out: [String: Any] = ["action": action]
+        for (field, ok) in spec {
+            guard let value = r[field], !(value is NSNull) else {
+                return nil
+            }
+            guard ok(value) else { return nil }
+            // Numbers the engine expects as strings are passed as strings.
+            if ["units", "serial", "gross_input", "minimum_output", "maximum_ask_micronoid", "ask_micronoid"].contains(field), let s = digits(value) { out[field] = s }
+            else { out[field] = value }
+        }
+        return out
+    }
+}
+
+/// One request from a site, waiting for the person's decision. Finishes exactly once.
+@MainActor final class SiteNativeRequest: Identifiable {
+    let id = UUID()
+    let origin: String
+    let request: [String: Any]
+    private var reply: ((String?) -> Void)?
+    init(origin: String, request: [String: Any], reply: @escaping (String?) -> Void) {
+        self.origin = origin; self.request = request; self.reply = reply
+    }
+    /// The submitted transaction id, or nil when the person rejected or closed the review.
+    func finish(_ txid: String?) { let r = reply; reply = nil; r?(txid) }
+}
+
+/// The single place a pending site request waits for the screen showing that site.
+@MainActor final class SiteRequestCenter: ObservableObject {
+    static let shared = SiteRequestCenter()
+    @Published var pending: SiteNativeRequest?
+    /// Balance source for `balanceState`, set by the screen that shows the site.
+    weak var node: DeviceNode?
+}
+
+/// Review sheet for a site's request: who is asking, then the app's own checked review.
+struct SiteNativeReview: View {
+    let item: SiteNativeRequest
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 10) {
+                Image(systemName: "globe").foregroundStyle(Theme.mint)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(URL(string: item.origin)?.host ?? item.origin).font(Theme.headline)
+                    Text("asks you to approve this. Checked by this wallet, not by the site. Close to reject.")
+                        .font(Theme.caption).foregroundStyle(Theme.secondary)
+                }
+                Spacer()
+            }
+            .padding(.horizontal, 20).padding(.vertical, 12)
+            .background(Theme.panel)
+            OperationReview(request: item.request, onSubmitted: { txid in item.finish(txid) }, siteOrigin: item.origin)
+        }
+        .onDisappear { item.finish(nil) }
+    }
+}
+
+/// Per-site "Trade approvals" switch, shown for each linked site.
+struct SiteTradesToggle: View {
+    let origin: String
+    @EnvironmentObject private var wallet: WalletState
+    @State private var on = false
+    @State private var confirm = false
+    var body: some View {
+        Toggle(isOn: Binding(get: { on }, set: { value in if value { confirm = true } else { on = false; SiteTrades.set(false, for: origin) } })) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text("Trade approvals from this site")
+                Text("Off by default. When on, the site can ask this wallet to approve trades and NFT actions. You review each one in the app and approve with Face ID or your app code; the site never sees your key.")
+                    .font(Theme.caption).foregroundStyle(Theme.secondary)
+            }
+        }
+        .disabled(wallet.localWallet?.recoveryVerified != true)
+        .onAppear { on = SiteTrades.allowed(origin) }
+        .confirmationDialog("Allow trade approvals from \(URL(string: origin)?.host ?? origin)?", isPresented: $confirm, titleVisibility: .visible) {
+            Button("Allow trade approvals") { on = true; SiteTrades.set(true, for: origin) }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Only for testing with a small wallet. Each request still opens this app's own review. Disconnecting the site turns this off.")
+        }
+    }
+}

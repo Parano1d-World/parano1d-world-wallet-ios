@@ -7,12 +7,13 @@
 - **Public `#parano1d` room:** signed, public, not encrypted. It has a rules gate, local screening, report, block and a signed moderation list.
 - **Mining:** pair your own mining computer with its one-time code. The phone gets its own signing key (Secure Enclave where available), and you can revoke it on the computer. The phone shows what the rig reports and can start or stop mining, but it can't change the payout address, pool or miner programs.
 - **Alerts:** per-asset alerts for NOID, tokens and NFTs, for every wallet under your master key, from checks the device makes itself. Instant alerts when the app is closed are optional, off by default, and explain what they share before they turn on.
+- **Wallet Link:** link a website (QR code or app link, with a 6-digit code to compare) so it can ask this wallet for approvals. Each request gets the wallet's own review and Face ID; the site never sees the key. Swap approvals are off per site until you turn them on, with a per-site limit you can change (Settings > Security > Connected sites).
 - **Ecosystem:** links to Parano1d World, this source on GitHub, the Parano1d project sites and independent services. All of them open in the system browser after a leaving notice.
 - **Apple Watch:** balance, pay saved contacts, requests, receipts, private chat and NFTs (view only). Watch sends are off by default and are confirmed with the app PIN. The iPhone signs; the watch holds no keys.
 - **Mac:** the same app built with Mac Catalyst.
 
 ## Not in this edition
-- Exchange, token markets, launchpad and swaps
+- Exchange, token markets, launchpad and swap screens (a linked website can ask the wallet to approve a swap; nothing is traded from inside the app)
 - Buying, listing or selling NFTs
 - An in-app website browser
 - Copying the master key to websites
