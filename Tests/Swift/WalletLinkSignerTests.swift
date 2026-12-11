@@ -129,4 +129,16 @@ import CryptoKit
         XCTAssertFalse(WalletLinkProtocol.warnings("https://parano1dworld-swap.com").isEmpty)
         XCTAssertFalse(WalletLinkProtocol.warnings("https://xn--parano1d-abc.com").isEmpty)
     }
+    func testWalletLinkErrorsSayWhatWentWrong() {
+        typealias R = WalletLinkRelay
+        XCTAssertTrue(R.describe(R.Failure(status: 404, message: "x")).contains("expired"))
+        XCTAssertTrue(R.describe(R.Failure(status: 403, message: "Same-origin requests only")).contains("didn't accept this app"))
+        XCTAssertTrue(R.describe(R.Failure(status: 502, message: "x")).contains("(502)"))
+        XCTAssertTrue(R.describe(R.Failure(status: 200, message: "Wallet Link is not answering.")).contains("can't read"))
+        XCTAssertTrue(R.describe(URLError(.timedOut)).contains("didn't reply in time"))
+        XCTAssertTrue(R.describe(URLError(.notConnectedToInternet)).contains("No internet"))
+        XCTAssertTrue(R.describe(URLError(.serverCertificateUntrusted)).contains("nothing was sent"))
+        XCTAssertTrue(R.describe(AppFailure("This link isn't valid.")).contains("couldn't be read"))
+        XCTAssertFalse(R.describe(URLError(.cannotFindHost)).contains("not answering"))
+    }
 }

@@ -1,4 +1,4 @@
-# Security review: Parano1d World Wallet 1.0.0 (build 83)
+# Security review: Parano1d World Wallet 1.0.0 (build 84)
 
 **Date:** 9 December 2026 · **Scope:** the source in this repository (App Store edition) and the Parano1d World alert service it can optionally use.
 
@@ -43,7 +43,7 @@ Without instant wallet alerts, nothing about your wallets is sent to the alert s
 
 ## What went wrong during this review, and what was done
 
-Problems found while preparing builds 36 to 83. Each was fixed before the build that carries it was released.
+Problems found while preparing builds 36 to 84. Each was fixed before the build that carries it was released.
 
 | Finding | Fix |
 | --- | --- |
@@ -117,13 +117,15 @@ Problems found while preparing builds 36 to 83. Each was fixed before the build 
 | Tapping "iPhone app" on a website opened on the same iPhone stayed in the browser, because iOS keeps a link to the page's own domain in the browser | One-tap links also come from go.parano1dworld.com, a separate link host listed in the app's associated domains, so iOS opens the app directly. The link carries only the site's public key and session id; the 6-digit code still has to match and nothing is shared before Link |
 | Tapping the site's "Open the app" on an approval reused a link the phone had already answered, and the app said it was already linked instead of showing the waiting request | The app now brings that link back to listening and shows the waiting request in its own review; nothing is linked or approved by the tap itself |
 | With the key passphrase on, "Ask before every approval" could be switched off with one tap while the wallet was unlocked | Turning it off now asks for the current key passphrase, checked against the sealed record; a wrong or cancelled passphrase leaves it on. Turning it on needs nothing. A test covers both |
+| Every Wallet Link failure showed "Wallet Link is not answering. Check the connection", which hid the real cause (tester report) | The message now says what happened: no internet, no reply in time, the site's link service refused or failed, an expired code, or a link the app can't read. A dropped connection right after a link opens the app is retried once. Nothing is sent before Link, as before |
+| The one accepted dependency advisory (curve25519-dalek 4.x, AVX-512 backend) was unreachable only by convention | Build guard in `Scripts/audit-deps.sh`: the build stops unless the pinned toolchain is a stable release, the compiler is stable, and the curve25519 backend flag appears nowhere in the environment or the source |
 | The pinned verifier's dependency tree carried libsqlite3-sys 0.30 (RUSTSEC-2026-0459), used only by its relay member | rusqlite 0.41 with libsqlite3-sys 0.39.1. Relay and verifier tests pass, and the advisory gate no longer has an exception for it |
 
 ## Known limits
 
 - **The cold wallet is new in build 61 and had not been tried on physical devices when this was written.** It signs only while the phone reports no network path and Bluetooth off, after the same payment review as an ordinary send. A phone's radios are switched off, not removed, so it is below a dedicated hardware wallet.
 - **The Bluetooth hand-off to the internet is new in build 61** and had not been tried across three physical phones when this was written. It passes on only signed, encrypted packets exactly as received.
-- **One advisory waits for an upstream release.** curve25519-dalek 4.x (RUSTSEC-2026-0620) comes in through `crypto_box` 0.9.1, the newest stable release of the message-encryption library. Its only release on curve25519-dalek 5 is a pre-release, and moving encryption onto a pre-release would be a step down. The advisory affects only AVX-512 code that needs a nightly compiler flag no build sets, and iPhones, iPads and Apple-silicon Macs have no AVX-512. It will be taken when `crypto_box` 0.10 is released. `bincode` 1.x and `paste` are flagged as unmaintained (no known vulnerability).
+- **One advisory waits for an upstream release.** curve25519-dalek 4.x (RUSTSEC-2026-0620) comes in through `crypto_box` 0.9.1, the newest stable release of the message-encryption library. Its only release on curve25519-dalek 5 is a pre-release, and moving encryption onto a pre-release would be a step down. The bug is in the AVX-512 backend, which is only compiled on nightly Rust with a special compiler flag. This wallet builds with a pinned stable Rust release, and a build guard fails the build if nightly Rust or that flag is ever turned on. It will be taken when `crypto_box` 0.10 is released. `bincode` 1.x and `paste` are flagged as unmaintained (no known vulnerability).
 - **Wallet Link is new in build 77** and had not been tried on a physical device with a live site when this was written.
 - **No certified audit yet.** One outside peer review has been done (see the table above). Treat this document as a description to verify, not as proof.
 - **The first launch after each update verifies in full.** The sealed record is tied to the app build on purpose.

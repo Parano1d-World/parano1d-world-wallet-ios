@@ -135,7 +135,39 @@ enum WalletLinkRelay {
         }
         return json
     }
-    static func info(_ sid: String) async throws -> [String: Any] { try await call("info?sid=" + sid) }
+    /// Build 84: one quiet retry for a dropped connection (the first request right after a link opens the app can fail
+    /// while iOS is still bringing the network up for it).
+    static func info(_ sid: String) async throws -> [String: Any] {
+        do { return try await call("info?sid=" + sid) }
+        catch let error as URLError where [.networkConnectionLost, .notConnectedToInternet, .timedOut].contains(error.code) {
+            try await Task.sleep(nanoseconds: 1_200_000_000)
+            return try await call("info?sid=" + sid)
+        }
+    }
+    /// Build 84 (owner, 10 Dec: "not answering" hid the real cause): say what actually went wrong.
+    static func describe(_ error: Error) -> String {
+        if let failure = error as? Failure {
+            switch failure.status {
+            case 404: return "This code has expired. Ask the site for a new one."
+            case 409: return "Another wallet already answered this code. If that wasn't you, ask the site for a new code."
+            case 503: return "Wallet Link is busy. Try again in a moment."
+            case 401, 403: return "The site's link service didn't accept this app. Update the app, or ask the site for a new code."
+            case 500...599: return "The site's link service had a problem (\(failure.status)). Try again in a moment."
+            default: return failure.message == "Wallet Link is not answering." ? "The site's link service sent an answer this app can't read (\(failure.status)). Ask the site for a new code." : failure.message
+            }
+        }
+        if let url = error as? URLError {
+            switch url.code {
+            case .notConnectedToInternet, .networkConnectionLost, .dataNotAllowed: return "No internet connection. Check Wi-Fi or cellular, then try again."
+            case .timedOut: return "The site's link service didn't reply in time. Try again."
+            case .cannotFindHost, .cannotConnectToHost, .dnsLookupFailed: return "Can't reach the site's link service right now. Try again in a moment."
+            case .secureConnectionFailed, .serverCertificateUntrusted, .serverCertificateHasBadDate, .serverCertificateNotYetValid, .serverCertificateHasUnknownRoot, .clientCertificateRejected:
+                return "The site's secure connection couldn't be checked, so nothing was sent. Try another network."
+            default: return "Can't reach the site's link service (error \(url.code.rawValue)). Try again."
+            }
+        }
+        return "This link couldn't be read. Ask the site for a new code."
+    }
     static func send(_ sid: String, box: String, walletPub: String? = nil) async throws {
         var body: [String: Any] = ["sid": sid, "to": "site", "box": box]
         if let walletPub { body["walletPub"] = walletPub }
@@ -195,9 +227,7 @@ struct WalletLinkOffer: Identifiable {
                 let keys = try WalletLinkProtocol.derive(me, sitePub: link.sitePub, sid: link.sid, origin: origin)
                 offer = WalletLinkOffer(link: link, origin: origin, code: keys.code, warnings: WalletLinkProtocol.warnings(origin), me: me, keys: keys,
                                         returnURL: WalletLinkProtocol.returnPage(info["return"], origin: origin))
-            } catch let failure as WalletLinkRelay.Failure {
-                notice = failure.status == 404 ? "This code has expired. Ask the site for a new one." : failure.status == 503 ? "Wallet Link is busy. Try again in a moment." : failure.message
-            } catch { notice = "Wallet Link is not answering. Check the connection and try again." }
+            } catch { notice = WalletLinkRelay.describe(error) }
         }
     }
 
