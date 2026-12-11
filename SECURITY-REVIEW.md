@@ -1,4 +1,4 @@
-# Security review: Parano1d World Wallet 1.0.0 (build 84)
+# Security review: Parano1d World Wallet 1.0.0 (build 85)
 
 **Date:** 9 December 2026 · **Scope:** the source in this repository (App Store edition) and the Parano1d World alert service it can optionally use.
 
@@ -43,7 +43,7 @@ Without instant wallet alerts, nothing about your wallets is sent to the alert s
 
 ## What went wrong during this review, and what was done
 
-Problems found while preparing builds 36 to 84. Each was fixed before the build that carries it was released.
+Problems found while preparing builds 36 to 85. Each was fixed before the build that carries it was released.
 
 | Finding | Fix |
 | --- | --- |
@@ -119,6 +119,13 @@ Problems found while preparing builds 36 to 84. Each was fixed before the build 
 | With the key passphrase on, "Ask before every approval" could be switched off with one tap while the wallet was unlocked | Turning it off now asks for the current key passphrase, checked against the sealed record; a wrong or cancelled passphrase leaves it on. Turning it on needs nothing. A test covers both |
 | Every Wallet Link failure showed "Wallet Link is not answering. Check the connection", which hid the real cause (tester report) | The message now says what happened: no internet, no reply in time, the site's link service refused or failed, an expired code, or a link the app can't read. A dropped connection right after a link opens the app is retried once. Nothing is sent before Link, as before |
 | The one accepted dependency advisory (curve25519-dalek 4.x, AVX-512 backend) was unreachable only by convention | Build guard in `Scripts/audit-deps.sh`: the build stops unless the pinned toolchain is a stable release, the compiler is stable, and the curve25519 backend flag appears nowhere in the environment or the source |
+| Review of Wallet Link from an attacker's side (11 Dec): the Link screen marked one site name as "the Parano1d World site", but a site's name arrives with the link and can't be proven by the phone | The mark is gone. Every Link screen now says to link only if you pressed Connect on that site yourself, just now. One link per site name: a new link ends earlier ones and starts with no address access and trade approvals as just chosen |
+| A website could ask to move tokens or an NFT to another wallet with only the normal review and Face ID | A red warning on the review, and one extra step every time: the key passphrase if set, otherwise typing the recipient's last 4 characters |
+| A linked site could ask again straight after a rejection, without limit | Three rejections within 2 minutes end the link, with a notice |
+| A site could size a sale by a tiny "least received" amount to stay under the large-trade limit, or set that amount far below the phone's quote | A sale is sized by the phone's own quote. A site minimum more than 15 % under the phone's quote is refused, and more than 5 % under is warned about |
+| Price protection for swaps a site asks for was fixed at 0.5, 1 or 3 %, so swaps on fast-moving tokens often failed | Any value from 0.1 % to 15 % is accepted (a custom setting with a cap, as other wallets have). Above 5 % the review shows a warning. The 15 % price-impact refusal is unchanged |
+| (Feature) An NFT you hold could not be your picture in this edition | It can now, display only: the artwork is shown like in the gallery and unlocks nothing. A shared NFT picture is still checked and labelled as not proof of current ownership |
+| Two alerts could show text supplied by the link service | Only the app's own wording is shown |
 | The pinned verifier's dependency tree carried libsqlite3-sys 0.30 (RUSTSEC-2026-0459), used only by its relay member | rusqlite 0.41 with libsqlite3-sys 0.39.1. Relay and verifier tests pass, and the advisory gate no longer has an exception for it |
 
 ## Known limits

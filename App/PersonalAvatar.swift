@@ -93,7 +93,7 @@ struct PersonalAvatar: View {
             if mode == "character" || (mode == "legacy" && !character.isEmpty && nft.isEmpty) {
                 CharacterAvatarArt(configuration:CharacterAvatarConfiguration.decode(character)).frame(width:size,height:size)
             }
-            if !Edition.isPublic, (mode == "nft" || mode == "legacy"), artworkEnabled, !wallet.offlineMode, let item = selectedNFT {
+            if (mode == "nft" || mode == "legacy"), artworkEnabled, !wallet.offlineMode, let item = selectedNFT {
                 NFTAvatarArtwork(item: item, size: size)
             }
         }.frame(width:size,height:size).clipShape(RoundedRectangle(cornerRadius:CharacterAvatarConfiguration.decode(character).style == "Pixel" && mode == "character" ? size*0.22 : size/2))
@@ -147,6 +147,9 @@ struct AvatarSettingsView: View {
                     Text("Symbol").tag("symbol")
                     Text("Character / Pixel").tag("character")
                     Text("Monogram").tag("monogram")
+                    // Build 85 (owner, 11 Dec): an NFT you hold as your picture. It only shows the artwork, like the
+                    // gallery does; it unlocks nothing in the app (App Store 3.1.1: people may view their own NFTs).
+                    Text("Owned NFT").tag("nft")
                     if mode == "legacy" {Text("Current avatar").tag("legacy")}
                 }.pickerStyle(.menu)
                 if mode == "character" {NavigationLink("Edit character and pixel style"){CharacterAvatarEditor(root:root)}}

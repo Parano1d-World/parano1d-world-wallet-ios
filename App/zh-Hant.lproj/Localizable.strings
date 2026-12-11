@@ -3428,3 +3428,8 @@
 "Price impact about %@%. Over the 15% safety limit, so this trade can't be approved. Try a smaller amount." = "價格影響約 %@%。超過 15% 的安全上限，無法批准此交易。請嘗試較小的金額。";
 "Turn off Ask before every approval" = "關閉「每次核准前都詢問」";
 "Ask before every approval is off." = "「每次核准前都詢問」已關閉。";
+"Only link if you pressed Connect on this site yourself, just now. A link someone sent you can show any site's name." = "只有在你剛剛親自在該網站點了「連接」時才連結。別人傳來的連結可以顯示任何網站的名稱。";
+"A website asked for this. It sends your tokens or NFT to another wallet and can't be undone. Check the recipient." = "這是網站發起的請求。它會把你的代幣或 NFT 傳送到另一個錢包，且無法復原。請核對收款方。";
+"Sending to another wallet" = "傳送到另一個錢包";
+"A website asked for this transfer. Check the recipient in the review, then type its last 4 characters (%@) to confirm." = "網站請求了這筆轉帳。請在審核頁核對收款方，然後輸入其最後 4 個字元（%@）以確認。";
+"Too many tries. Wait a few minutes, then try again." = "嘗試次數過多。請等幾分鐘後再試。";

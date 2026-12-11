@@ -23,8 +23,6 @@ struct SharedAvatar: Codable, Equatable {
               ["Green","Cyan","Purple","Orange","Pink"].contains(color),
               Self.allowedSymbols.contains(symbol), letters.count <= 3,
               letters.allSatisfy({ $0.isLetter || $0.isNumber }) else { return false }
-        // NFT ownership does not unlock features in the public edition.
-        if kind == "nft" { return false }
         if kind == "nft" {
             guard Self.hex(metadataHash), Self.hex(collection), !serial.isEmpty, serial.count <= 20,
                   serial.allSatisfy({ $0.isASCII && $0.isNumber }), UInt64(serial) != nil else { return false }

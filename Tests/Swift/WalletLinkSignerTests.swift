@@ -141,4 +141,31 @@ import CryptoKit
         XCTAssertTrue(R.describe(AppFailure("This link isn't valid.")).contains("couldn't be read"))
         XCTAssertFalse(R.describe(URLError(.cannotFindHost)).contains("not answering"))
     }
+    @MainActor func testBuild85LinkHardening() {
+        typealias R = WalletLinkRelay
+        XCTAssertFalse(R.describe(R.Failure(status: 400, message: "PAY 5 NOID TO FIX")).contains("PAY"), "relay text is never shown")
+        XCTAssertTrue(R.describe(R.Failure(status: 429, message: "x")).contains("Too many"))
+        let now = Date()
+        XCTAssertFalse(WalletLinkCenter.tooManyRejections([now, now], now: now))
+        XCTAssertTrue(WalletLinkCenter.tooManyRejections([now, now, now], now: now))
+        XCTAssertFalse(WalletLinkCenter.tooManyRejections([now.addingTimeInterval(-300), now, now], now: now), "old rejections don't count")
+        XCTAssertNil(SiteTransferCheck.recipientTail(["action": "trade"]))
+        XCTAssertEqual(SiteTransferCheck.recipientTail(["action": "transfer_token", "recipient": "o1abcdefgh1234"]), "1234")
+        XCTAssertEqual(SiteTransferCheck.recipientTail(["action": "transfer_nft", "recipient": "o1abcdefgh9xyz"]), "9xyz")
+        let sell: [String: Any] = ["action": "trade", "buy": false, "gross_input": "40", "minimum_output": "1", "valid_until": 5]
+        XCTAssertEqual(TradeLimits.value(request: sell, review: ["quoted_output": "900000000", "minimum_output": "1"]), 900_000_000, "a sale is sized by the quote, not the site's minimum")
+        XCTAssertTrue(SiteTradeGuard.minimumTooLow(request: sell, review: ["quoted_output": "900000000"]))
+        XCTAssertFalse(SiteTradeGuard.minimumTooLow(request: ["action": "trade", "buy": false, "gross_input": "40", "minimum_output": "880000000"], review: ["quoted_output": "900000000"]))
+        XCTAssertFalse(SiteTradeGuard.minimumTooLow(request: ["action": "trade", "buy": true, "gross_input": "40", "slippage_bps": 100], review: ["quoted_output": "900000000"]))
+        let lowish: [String: Any] = ["action": "trade", "buy": false, "gross_input": "40", "minimum_output": "800000000"]
+        XCTAssertFalse(SiteTradeGuard.minimumTooLow(request: lowish, review: ["quoted_output": "900000000"]), "within the 15 % cap")
+        XCTAssertTrue(SiteTradeGuard.minimumTooLow(request: lowish, review: ["quoted_output": "900000000"], floor: SiteTradeGuard.warnFloor), "but warned")
+        XCTAssertTrue(TokenSwap.protectionOK(50)); XCTAssertTrue(TokenSwap.protectionOK(750)); XCTAssertTrue(TokenSwap.protectionOK(1500))
+        XCTAssertFalse(TokenSwap.protectionOK(1501)); XCTAssertFalse(TokenSwap.protectionOK(0)); XCTAssertFalse(TokenSwap.protectionOK(5000))
+        XCTAssertEqual(TokenSwap.customProtection("7"), 700); XCTAssertEqual(TokenSwap.customProtection("2,5%"), 250); XCTAssertEqual(TokenSwap.customProtection("15"), 1500)
+        XCTAssertNil(TokenSwap.customProtection("16")); XCTAssertNil(TokenSwap.customProtection("0")); XCTAssertNil(TokenSwap.customProtection("abc")); XCTAssertNil(TokenSwap.customProtection("-3"))
+        let hot = SiteTrades.clean(["action": "trade", "asset_id": String(repeating: "a", count: 64), "buy": true, "gross_input": "5", "slippage_bps": 1000])
+        XCTAssertEqual(hot?["slippage_bps"] as? Int, 1000)
+        XCTAssertTrue(AmountConfirmation.matches("9xyz", amount: "9xyz")); XCTAssertFalse(AmountConfirmation.matches("9xyy", amount: "9xyz"))
+    }
 }

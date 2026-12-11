@@ -3428,3 +3428,8 @@
 "Price impact about %@%. Over the 15% safety limit, so this trade can't be approved. Try a smaller amount." = "Impacto en el precio de aproximadamente %@%. Supera el límite de seguridad del 15%, así que esta operación no se puede aprobar. Prueba con una cantidad menor.";
 "Turn off Ask before every approval" = "Desactivar Pedir antes de cada aprobación";
 "Ask before every approval is off." = "Pedir antes de cada aprobación está desactivado.";
+"Only link if you pressed Connect on this site yourself, just now. A link someone sent you can show any site's name." = "Vincula solo si acabas de pulsar Conectar en este sitio tú mismo. Un enlace que te envíe otra persona puede mostrar el nombre de cualquier sitio.";
+"A website asked for this. It sends your tokens or NFT to another wallet and can't be undone. Check the recipient." = "Un sitio web lo pidió. Envía tus tokens o NFT a otro monedero y no se puede deshacer. Comprueba el destinatario.";
+"Sending to another wallet" = "Envío a otro monedero";
+"A website asked for this transfer. Check the recipient in the review, then type its last 4 characters (%@) to confirm." = "Un sitio web pidió esta transferencia. Comprueba el destinatario en la revisión y escribe sus últimos 4 caracteres (%@) para confirmar.";
+"Too many tries. Wait a few minutes, then try again." = "Demasiados intentos. Espera unos minutos y vuelve a intentarlo.";

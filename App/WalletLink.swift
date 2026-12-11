@@ -153,7 +153,9 @@ enum WalletLinkRelay {
             case 503: return "Wallet Link is busy. Try again in a moment."
             case 401, 403: return "The site's link service didn't accept this app. Update the app, or ask the site for a new code."
             case 500...599: return "The site's link service had a problem (\(failure.status)). Try again in a moment."
-            default: return failure.message == "Wallet Link is not answering." ? "The site's link service sent an answer this app can't read (\(failure.status)). Ask the site for a new code." : failure.message
+            case 429: return "Too many tries. Wait a few minutes, then try again."
+            // Build 85: only this app's own wording is shown, never text supplied by the link service.
+            default: return "The site's link service sent an answer this app can't read (\(failure.status)). Ask the site for a new code."
             }
         }
         if let url = error as? URLError {
@@ -209,6 +211,9 @@ struct WalletLinkOffer: Identifiable {
     weak var wallet: WalletState?
     private var tasks: [String: Task<Void, Never>] = [:]
     private var channels: [String: WalletLinkProtocol.Channel] = [:]
+    /// Build 85: when the person rejected this link's requests, so a site that keeps asking is disconnected.
+    private var rejections: [String: [Date]] = [:]
+    nonisolated static func tooManyRejections(_ times: [Date], now: Date) -> Bool { times.filter { now.timeIntervalSince($0) < 120 }.count >= 3 }
 
     /// Opens a scanned code or a tapped link: reads the site from the relay and shows the code to check.
     func open(_ text: String) {
@@ -240,6 +245,10 @@ struct WalletLinkOffer: Identifiable {
             do {
                 let hello = try channel.seal(["type": "hello", "app": "ios", "name": "", "v": 1])
                 try await WalletLinkRelay.send(sid, box: hello, walletPub: WalletLinkProtocol.b64u(offer.me.publicKey.x963Representation))
+                // Build 85: one link per site name. A new link ends earlier ones and starts with no address access and
+                // only the trade setting just chosen, so it can never inherit what an earlier link was allowed.
+                for old in sessions.filter({ $0.origin == origin }) { disconnect(old.id) }
+                wallet?.disconnect(origin)
                 SiteTrades.set(allowTrades, for: origin)
                 channels[sid] = channel
                 sessions.append(Session(id: sid, origin: origin, code: offer.code, linkedAt: Date(), returnURL: offer.returnURL))
@@ -247,9 +256,7 @@ struct WalletLinkOffer: Identifiable {
                 persist()
                 tasks[sid] = Task { await listen(sid: sid, origin: origin) }
                 if let back = offer.returnURL { backTo = back }
-            } catch let failure as WalletLinkRelay.Failure {
-                notice = failure.status == 409 ? "Another wallet already answered this code." : failure.status == 503 ? "Wallet Link is busy. Try again in a moment." : failure.message
-            } catch { notice = "Couldn't link. Ask the site for a new code." }
+            } catch { notice = WalletLinkRelay.describe(error) }
         }
     }
 
@@ -258,7 +265,7 @@ struct WalletLinkOffer: Identifiable {
         guard let session = sessions.first(where: { $0.id == sid }) else { return }
         tasks[sid]?.cancel(); tasks[sid] = nil
         if tellSite, var channel = channels[sid], let bye = try? channel.seal(["type": "bye"]) { Task { try? await WalletLinkRelay.send(sid, box: bye) } }
-        channels[sid] = nil; cursors[sid] = nil; lastActivity[sid] = nil
+        channels[sid] = nil; cursors[sid] = nil; lastActivity[sid] = nil; rejections[sid] = nil
         sessions.removeAll { $0.id == sid }
         if !sessions.contains(where: { $0.origin == session.origin }) { SiteTrades.set(false, for: session.origin); wallet?.disconnect(session.origin) }
         if pending?.origin == session.origin { pending?.finish(nil); pending = nil }
@@ -339,11 +346,18 @@ struct WalletLinkOffer: Identifiable {
                 guard let id = object["id"] as? String, (1...40).contains(id.count), let method = object["method"] as? String else { continue }
                 var reply = await answer(origin: origin, method: method, params: object["params"])
                 reply["id"] = id
+                if ((reply["error"] as? [String: Any])?["code"] as? Int) == 4001 {
+                    let now = Date()
+                    rejections[sid] = (rejections[sid] ?? []).filter { now.timeIntervalSince($0) < 120 } + [now]
+                }
                 guard var out = channels[sid], let sealed = try? out.seal(reply) else { continue }
                 channels[sid] = out
                 persist()
                 try? await WalletLinkRelay.send(sid, box: sealed)
                 if method == "p1w_disconnect" { disconnect(sid, tellSite: false); return }
+                if WalletLinkCenter.tooManyRejections(rejections[sid] ?? [], now: Date()) {
+                    disconnect(sid); notice = "\(URL(string: origin)?.host ?? origin) was disconnected: it kept asking after you rejected its requests."; return
+                }
             }
         }
     }
@@ -413,7 +427,8 @@ struct WalletLinkOfferView: View {
             Section {
                 VStack(alignment: .leading, spacing: 6) {
                     Label(URL(string: offer.origin)?.host ?? offer.origin, systemImage: "globe").font(Theme.headline)
-                    if offer.origin == "https://parano1dworld.com" { Text("This is the Parano1d World site.").font(Theme.caption).foregroundStyle(Theme.mint) }
+                    // Build 85 (review 11 Dec): the site name comes from the link, so it is never shown as proven.
+                    Label("Only link if you pressed Connect on this site yourself, just now. A link someone sent you can show any site's name.", systemImage: "hand.raised.fill").font(Theme.caption).foregroundStyle(.orange)
                     ForEach(offer.warnings, id: \.self) { Label(L10n.t($0), systemImage: "exclamationmark.triangle.fill").font(Theme.caption).foregroundStyle(.red) }
                 }
             } header: { Text("Wants to link with this wallet") }.themedRow()

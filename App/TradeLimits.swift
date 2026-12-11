@@ -85,10 +85,15 @@ enum TradeLimits {
     /// The trade's size in NOID as this phone checked it: NOID paid when buying, the least NOID received when selling.
     static func value(request: [String: Any], review: [String: Any]?) -> UInt64? {
         guard request["action"] as? String == "trade", let buy = request["buy"] as? Bool else { return nil }
-        let raw: Any? = buy ? request["gross_input"] : (review?["minimum_output"] ?? request["minimum_output"])
-        if let s = raw as? String { return UInt64(s) }
-        if let n = raw as? NSNumber { return n.uint64Value }
-        return nil
+        func number(_ raw: Any?) -> UInt64? {
+            if let s = raw as? String { return UInt64(s) }
+            if let n = raw as? NSNumber { return n.uint64Value }
+            return nil
+        }
+        if buy { return number(request["gross_input"]) }
+        // Build 85: a sale is sized by the most NOID this phone expects it to bring, so a site can't dodge the extra
+        // step by naming a tiny "least received" amount.
+        return [number(review?["quoted_output"]), number(review?["minimum_output"]), number(request["minimum_output"])].compactMap { $0 }.max()
     }
 }
 
@@ -96,7 +101,7 @@ enum TradeLimits {
 @MainActor enum AmountConfirmation {
     private static var completion: ((Bool) -> Void)?
     private static weak var controller: UIViewController?
-    static func request(amount: String) async throws {
+    static func request(amount: String, title: String = "Large trade", message: String? = nil, text: Bool = false) async throws {
         guard completion == nil else { throw AppFailure("Authentication is already in progress.") }
         guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first(where: { $0.activationState == .foregroundActive }),
               var presenter = scene.windows.first(where: { $0.isKeyWindow })?.rootViewController else { throw AppFailure("Return to the app to authenticate.") }
@@ -104,7 +109,7 @@ enum TradeLimits {
         guard !presenter.isBeingDismissed else { throw AppFailure("Wait for the current screen to close, then try again.") }
         let ok: Bool = await withCheckedContinuation { continuation in
             completion = { continuation.resume(returning: $0) }
-            let host = UIHostingController(rootView: AmountConfirmationView(amount: amount) { finish($0) })
+            let host = UIHostingController(rootView: AmountConfirmationView(amount: amount, title: title, message: message, text: text) { finish($0) })
             host.modalPresentationStyle = .pageSheet
             host.isModalInPresentation = true
             host.overrideUserInterfaceStyle = AppApprovalView.interfaceStyle
@@ -128,6 +133,10 @@ enum TradeLimits {
 
 struct AmountConfirmationView: View {
     let amount: String
+    var title = "Large trade"
+    var message: String? = nil
+    /// Build 85: letters and digits (a recipient's last characters) instead of an amount.
+    var text = false
     let finish: (Bool) -> Void
     @State private var typed = ""
     @FocusState private var focused: Bool
@@ -135,9 +144,9 @@ struct AmountConfirmationView: View {
         ScrollView {
             VStack(spacing: 22) {
                 Image(systemName: "shield.lefthalf.filled").font(.system(size: 40)).foregroundStyle(Theme.mint).padding(.top, 28).accessibilityHidden(true)
-                Text("Large trade").font(Theme.editorial(26)).accessibilityAddTraits(.isHeader)
-                Text(L10n.f("This trade is above your limit. Type %@ to confirm.", amount)).font(Theme.subheadline).foregroundStyle(Theme.secondary).multilineTextAlignment(.center)
-                TextField(amount, text: $typed).keyboardType(.decimalPad).focused($focused).padding(14).themedCard(14)
+                Text(L10n.t(title)).font(Theme.editorial(26)).accessibilityAddTraits(.isHeader)
+                Text(message ?? L10n.f("This trade is above your limit. Type %@ to confirm.", amount)).font(Theme.subheadline).foregroundStyle(Theme.secondary).multilineTextAlignment(.center)
+                TextField(amount, text: $typed).keyboardType(text ? .asciiCapable : .decimalPad).textInputAutocapitalization(.never).autocorrectionDisabled().focused($focused).padding(14).themedCard(14)
                 Button("Confirm") { if AmountConfirmation.matches(typed, amount: amount) { finish(true) } }
                     .buttonStyle(MintButtonStyle()).disabled(!AmountConfirmation.matches(typed, amount: amount))
                 Button("Cancel", role: .cancel) { finish(false) }

@@ -91,6 +91,17 @@ struct ConnectedSitesView: View {
 /// they only check and review requests that a linked site sends.
 enum TokenSwap {
     static let protections = [50, 100, 300]
+    /// Build 85 (owner, 11 Dec: a custom option with a cap, as other wallets have): any price protection from 0.1 % to
+    /// 15 % is accepted; above 5 % the review warns.
+    static let minProtection = 10, maxProtection = 1500, highProtection = 500
+    static func protectionOK(_ bps: Int) -> Bool { (minProtection...maxProtection).contains(bps) }
+    /// A typed percentage ("7", "2.5", "7,5") as basis points, or nil when it isn't between 0.1 and 15.
+    static func customProtection(_ text: String) -> Int? {
+        let t = text.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: ".").replacingOccurrences(of: "%", with: "")
+        guard t.range(of: "^[0-9]{1,2}(\\.[0-9]{1,2})?$", options: .regularExpression) != nil, let value = Double(t) else { return nil }
+        let bps = Int((value * 100).rounded())
+        return protectionOK(bps) ? bps : nil
+    }
     /// Receipt fields for a swap (owner 8 Dec): buy or sell, NOID paid or received, tokens received or paid, as quoted
     /// on this phone, and the website that asked. Empty for anything that isn't a swap.
     static func receipt(request: [String: Any], review: [String: Any]?, site: String?) -> [String: String] {
@@ -112,7 +123,7 @@ enum TokenSwap {
         guard row["local_kind"] as? String == "Swap", let side = row["swap_side"] as? String, let asset = row["swap_asset"] as? String,
               let gross = row["swap_gross_input"] as? String else { return nil }
         let bps = Int(row["swap_slippage_bps"] as? String ?? "") ?? 100
-        return request(asset: asset, buy: side == "buy", raw: gross, slippageBps: protections.contains(bps) ? bps : 100)
+        return request(asset: asset, buy: side == "buy", raw: gross, slippageBps: protectionOK(bps) ? bps : 100)
     }
     /// Price impact (owner 8 Dec, same rule as the website's DEX): a warning above 5 %, refused above 15 %. Measured
     /// against the market's latest price in this phone's verified data, so a thin pool can't drain anyone by mistake.
@@ -154,7 +165,7 @@ enum TokenSwap {
     }
     static func request(asset: String, buy: Bool, raw: String, slippageBps: Int) -> [String: Any]? {
         guard asset.count == 64, asset.allSatisfy(\.isHexDigit), let value = UInt64(raw), value > 0,
-              protections.contains(slippageBps) else { return nil }
+              protectionOK(slippageBps) else { return nil }
         return ["action": "trade", "asset_id": asset, "buy": buy, "gross_input": String(value), "slippage_bps": slippageBps]
     }
     /// Limit order: the least the swap may return at `price` NOID per whole token. Buying, NOID in

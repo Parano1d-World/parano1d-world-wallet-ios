@@ -42,7 +42,7 @@ import SwiftUI
     /// Price protection a site may ask for: the same 0.5 %, 1 % and 3 % the app's own swap card offers.
     static func protection(_ v: Any?) -> Bool {
         guard let n = v as? NSNumber, !isBool(n), n.doubleValue == n.doubleValue.rounded() else { return false }
-        return TokenSwap.protections.contains(n.intValue)
+        return TokenSwap.protectionOK(n.intValue)
     }
     static func spec(_ action: String, _ r: [String: Any] = [:]) -> [String: (Any?) -> Bool]? {
         switch action {
@@ -142,5 +142,27 @@ struct SiteTradesToggle: View {
         } message: {
             Text("Only for testing with a small wallet. Each request still opens this app's own review. Disconnecting the site turns this off.")
         }
+    }
+}
+
+/// Build 85: transfers a website asks for (tokens or an NFT leaving the wallet) always get a warning and one extra step.
+enum SiteTransferCheck {
+    static func applies(_ request: [String: Any]) -> Bool { ["transfer_token", "transfer_nft"].contains(request["action"] as? String ?? "") }
+    static func recipientTail(_ request: [String: Any]) -> String? {
+        guard applies(request), let to = request["recipient"] as? String, to.count >= 8 else { return nil }
+        return String(to.suffix(4))
+    }
+}
+
+/// Build 85: a site may name the least it will accept for a swap. If that is far under this phone's own quote, the
+/// swap could be pushed to a bad price after signing, so it is refused.
+enum SiteTradeGuard {
+    /// Refused under 85 % of the quote (the same 15 % cap as price protection); warned under 95 %.
+    static let floor = 0.85, warnFloor = 0.95
+    static func minimumTooLow(request: [String: Any], review: [String: Any]?, floor: Double = SiteTradeGuard.floor) -> Bool {
+        guard request["action"] as? String == "trade", let raw = request["minimum_output"] else { return false }
+        let minimum = (raw as? String).flatMap(Double.init) ?? (raw as? NSNumber)?.doubleValue
+        guard let minimum, let quoted = (review?["quoted_output"] as? String).flatMap(Double.init), quoted > 0 else { return false }
+        return minimum < quoted * floor
     }
 }

@@ -191,8 +191,20 @@ struct OperationReview:View {
                           systemImage:"exclamationmark.triangle.fill")
                         .font(Theme.caption.weight(.semibold)).foregroundStyle(impact>TokenSwap.impactRefusePercent ? Color.red : Color.orange)
                 }
+                if isTrade,let bps=(request["slippage_bps"] as? NSNumber)?.intValue,bps>TokenSwap.highProtection {
+                    Label(L10n.f("Price protection is %@%. If the price moves, you could get up to that much less than quoted.", String(format:"%g",Double(bps)/100)),systemImage:"exclamationmark.triangle.fill")
+                        .font(Theme.caption.weight(.semibold)).foregroundStyle(.orange)
+                }
+                if isTrade,siteOrigin != nil,SiteTradeGuard.minimumTooLow(request:request,review:checked,floor:SiteTradeGuard.warnFloor) {
+                    Label("The site's lowest acceptable amount is more than 5% under this phone's quote. If the price moves, you could get that much less.",systemImage:"exclamationmark.triangle.fill")
+                        .font(Theme.caption.weight(.semibold)).foregroundStyle(.orange)
+                }
                 if isTrade,let siteOrigin {
                     TradeLimitReviewRow(origin:siteOrigin,value:TradeLimits.value(request:request,review:checked))
+                }
+                if siteOrigin != nil,SiteTransferCheck.applies(request) {
+                    Label("A website asked for this. It sends your tokens or NFT to another wallet and can't be undone. Check the recipient.",systemImage:"exclamationmark.octagon.fill")
+                        .font(Theme.caption.weight(.semibold)).foregroundStyle(.red)
                 }
                 if isTrade,let preparedAt {
                     TimelineView(.periodic(from:.now,by:1)) {context in
@@ -277,6 +289,9 @@ struct OperationReview:View {
         if let impact,impact>TokenSwap.impactRefusePercent {
             error=L10n.f("Price impact about %@%. Over the 15% safety limit, so this trade can't be approved. Try a smaller amount.", String(format:"%.0f",impact)); return
         }
+        if siteOrigin != nil,SiteTradeGuard.minimumTooLow(request:request,review:checked) {
+            error=L10n.t("The site set its lowest acceptable amount more than 15% under this phone's own quote, so this trade can't be approved. Ask the site for a new quote."); return
+        }
         if isTrade,TokenSwap.needsRecheck(preparedAt:preparedAt) {
             let before=checked
             Task { @MainActor in
@@ -307,6 +322,21 @@ struct OperationReview:View {
                         }
                     } else {
                         try await AmountConfirmation.request(amount:Amounts.format(String(value)) ?? String(value))
+                    }
+                    guard active(token) else{return}
+                    guard reviewFresh else{throw AppFailure("Review expired. Refresh the terms before approving.")}
+                }
+                // Build 85 (review 11 Dec): a website asking to move tokens or an NFT out of the wallet gets one extra step,
+                // whatever the size: the key passphrase if set, otherwise typing the recipient's last 4 characters.
+                if siteOrigin != nil,let tail=SiteTransferCheck.recipientTail(request) {
+                    if KeySeal.enabled {
+                        if !KeySeal.asksEveryApproval {
+                            let phrase=try await PassphraseChoice.request(reason:"Approve a transfer a website asked for")
+                            try await KeySeal.confirm(phrase)
+                        }
+                    } else {
+                        try await AmountConfirmation.request(amount:tail,title:"Sending to another wallet",
+                            message:L10n.f("A website asked for this transfer. Check the recipient in the review, then type its last 4 characters (%@) to confirm.", tail),text:true)
                     }
                     guard active(token) else{return}
                     guard reviewFresh else{throw AppFailure("Review expired. Refresh the terms before approving.")}

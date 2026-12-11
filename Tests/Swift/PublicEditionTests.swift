@@ -28,9 +28,12 @@ final class PublicEditionTests: XCTestCase {
         XCTAssertFalse(WalletTab.allCases.map(\.rawValue).contains("trade"))
         XCTAssertFalse(WalletTab.allCases.map(\.rawValue).contains("noidium"))
     }
-    func testNFTAvatarsAreNotAcceptedInPublicEdition() {
+    func testNFTAvatarsAreDisplayOnlyAndChecked() {
+        // Build 85: an NFT you hold can be your picture (display only; it unlocks nothing). Shared ones are still checked.
         let avatar = SharedAvatar(kind: "nft", metadataHash: String(repeating: "a", count: 64), collection: String(repeating: "b", count: 64), serial: "16")
-        XCTAssertFalse(avatar.valid)
+        XCTAssertTrue(avatar.valid)
+        XCTAssertFalse(SharedAvatar(kind: "nft", metadataHash: "zz", collection: String(repeating: "b", count: 64), serial: "16").valid)
+        XCTAssertFalse(SharedAvatar(kind: "nft", metadataHash: String(repeating: "a", count: 64), collection: String(repeating: "b", count: 64), serial: "1x").valid)
     }
     func testEcosystemLinksAreOfficialHTTPSOnly() {
         for link in PublicEcosystemLinks.all { XCTAssertEqual(link.url.scheme, "https", link.url.absoluteString) }
