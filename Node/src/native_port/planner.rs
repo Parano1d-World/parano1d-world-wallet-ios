@@ -385,9 +385,10 @@ pub(super) fn prepare(
     reserved: HashSet<u32>,
     floor: u64,
     budget: BlockSelectionBudget,
+    lock: Option<u64>,
 ) -> Result<Prepared> {
     prepare_with_projection(
-        chain, key_index, owner, request, utxos, reserved, floor, budget, None,
+        chain, key_index, owner, request, utxos, reserved, floor, budget, None, lock,
     )
 }
 
@@ -401,7 +402,12 @@ pub(super) fn prepare_with_projection(
     floor: u64,
     mut budget: BlockSelectionBudget,
     project: Option<&dyn Fn(&TradeIntent) -> Result<noid_miner::template::TradeProjection>>,
+    // Build 89/287 (ONE staking): the unlock block for a stake, a token transfer to the wallet's own address.
+    lock: Option<u64>,
 ) -> Result<Prepared> {
+    if lock.is_some() && !matches!(&request, NativeWalletRequest::TransferToken { recipient, .. } if Address::parse(recipient).ok() == Some(owner)) {
+        return Err("A stake is a token transfer to this wallet's own address".into());
+    }
     let encoded = serde_json::to_vec(&request).map_err(|e| e.to_string())?;
     let seed = u64::from_le_bytes(blake3::hash(&encoded).as_bytes()[..8].try_into().unwrap())
         ^ u64::from_le_bytes(chain.tip_header().state_root[..8].try_into().unwrap())
@@ -474,11 +480,13 @@ pub(super) fn prepare_with_projection(
             let mut outputs = Vec::new();
             let mut credit = 0;
             let operation = if let NativeWalletRequest::TransferToken { recipient, .. } = &request {
+                // The recipient's balance is the first native output; for a stake it is the wallet's own, locked
+                // until the approved block (checked again with the intent's bytes before signing).
                 outputs.push(NativeOpening::TokenBalance(TokenBalance {
                     asset,
                     owner: Address::parse(recipient).map_err(|e| e.to_string())?,
                     units,
-                    unlock_height: 0,
+                    unlock_height: lock.unwrap_or(0),
                 }));
                 NativeOperation::TransferToken { asset }
             } else {

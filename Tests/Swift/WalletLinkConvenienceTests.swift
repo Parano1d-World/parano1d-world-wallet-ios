@@ -30,4 +30,74 @@ final class WalletLinkConvenienceTests: XCTestCase {
         XCTAssertTrue(WalletLinkStore.load().isEmpty, "saving nothing clears the item")
         XCTAssertGreaterThanOrEqual(WalletLinkStore.skipAhead, 1_000_000)
     }
+
+    /// Build 89/287 (website handoff 13 Dec, A4): the site's return page carries its plain route.
+    func testReturnPageKeepsTheSiteRoute() {
+        let origin = "https://parano1dworld.com"
+        let hex = String(repeating: "a1", count: 32)
+        XCTAssertEqual(WalletLinkProtocol.returnPage("https://parano1dworld.com/#Swap", origin: origin)?.absoluteString, "https://parano1dworld.com/#Swap")
+        XCTAssertEqual(WalletLinkProtocol.returnPage("https://parano1dworld.com/#Swap/\(hex)", origin: origin)?.fragment, "Swap/\(hex)")
+        XCTAssertNil(WalletLinkProtocol.returnPage("https://evil.example/#Swap", origin: origin))
+    }
+
+    /// Build 89/287 (A5): another account ends the link; a link with no approved address yet, or the same one, stays.
+    func testAnotherAccountEndsTheLink() {
+        XCTAssertTrue(WalletLinkCenter.accountMoved(approved: "o1aaa", current: "o1bbb"))
+        XCTAssertTrue(WalletLinkCenter.accountMoved(approved: "o1aaa", current: ""))
+        XCTAssertFalse(WalletLinkCenter.accountMoved(approved: "o1aaa", current: "o1aaa"))
+        XCTAssertFalse(WalletLinkCenter.accountMoved(approved: nil, current: "o1bbb"))
+        XCTAssertFalse(WalletLinkCenter.accountMoved(approved: "", current: "o1bbb"))
+    }
+
+    /// Build 89/287 (A5): the approved address is remembered with the link, and links saved before it still load.
+    func testRememberedLinkKeepsItsAddress() throws {
+        WalletLinkStore.clear()
+        var saved = WalletLinkStore.Saved(sid: "AAECAwQFBgcICQoLDA0ODw", origin: "https://parano1dworld.com", code: "258999", linkedAt: Date(),
+                                          lastActivity: Date(), returnURL: nil, s2w: Data(repeating: 1, count: 32), w2s: Data(repeating: 2, count: 32),
+                                          sent: 4, seen: 7, cursor: 9)
+        saved.address = "o1test"
+        WalletLinkStore.save([saved])
+        XCTAssertEqual(WalletLinkStore.load().first?.address, "o1test")
+        WalletLinkStore.clear()
+        var old = try JSONSerialization.jsonObject(with: JSONEncoder().encode(saved)) as! [String: Any]
+        old["address"] = nil
+        let decoded = try JSONDecoder().decode(WalletLinkStore.Saved.self, from: JSONSerialization.data(withJSONObject: old))
+        XCTAssertNil(decoded.address)
+    }
+
+    /// Build 89/287 (ONE staking handoff): a lock request is recognised and refused plainly; other requests are not.
+    @MainActor func testStakeLockIsRecognisedAndNotATrade() {
+        let lock: [String: Any] = ["action": "lock_token", "asset_id": String(repeating: "d3", count: 32), "units": "12500000", "unlock_height": 652433]
+        XCTAssertTrue(SiteTrades.isStakeLock(lock))
+        XCTAssertFalse(SiteTrades.isStakeLock(["action": "transfer_token"]))
+        XCTAssertFalse(SiteTrades.isStakeLock(nil))
+        XCTAssertNil(SiteTrades.clean(lock), "never cleaned into something the wallet would sign")
+    }
+
+    /// Build 89/287 (ONE staking): a site's lock request is read exactly, planned as a transfer to the wallet's own
+    /// address, and its unlock block must be after the next block and within the longest lock.
+    func testStakeRequestIsReadExactlyAndStaysAtTheOwnAddress() {
+        let asset = SiteStake.oneAsset
+        let good: [String: Any] = ["action": "lock_token", "asset_id": asset, "units": "12500000", "unlock_height": 652433]
+        let stake = SiteStake.parse(good)
+        XCTAssertEqual(stake?.units, "12500000"); XCTAssertEqual(stake?.unlockHeight, 652433)
+        var extra = good; extra["recipient"] = "o1someoneelse"
+        XCTAssertNil(SiteStake.parse(extra), "no recipient field: a stake stays at the owner's address")
+        XCTAssertNil(SiteStake.parse(good.merging(["units": "0"]) { $1 }))
+        XCTAssertNil(SiteStake.parse(good.merging(["units": "012"]) { $1 }))
+        XCTAssertNil(SiteStake.parse(good.merging(["units": 12500000]) { $1 }))
+        XCTAssertNil(SiteStake.parse(good.merging(["asset_id": asset.uppercased()]) { $1 }))
+        XCTAssertNil(SiteStake.parse(good.merging(["unlock_height": 0]) { $1 }))
+        let request = stake!.request(owner: "o1me")
+        XCTAssertEqual(request["recipient"] as? String, "o1me")
+        XCTAssertEqual(request["action"] as? String, "transfer_token")
+        XCTAssertEqual(SiteStake.from(request), stake)
+        XCTAssertNil(SiteStake.from(["action": "transfer_token", "asset_id": asset, "units": "1", "recipient": "o1x"]), "a plain transfer is not a stake")
+        XCTAssertFalse(SiteStake.inRange(1001, tip: 1000), "must be after the block it goes into")
+        XCTAssertTrue(SiteStake.inRange(1002, tip: 1000))
+        XCTAssertTrue(SiteStake.inRange(1001 + SiteStake.maxBlocks, tip: 1000))
+        XCTAssertFalse(SiteStake.inRange(1002 + SiteStake.maxBlocks, tip: 1000))
+        XCTAssertEqual(stake!.amountLabel, "12.5 ONE")
+    }
 }
+

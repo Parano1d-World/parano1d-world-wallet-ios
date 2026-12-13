@@ -525,8 +525,15 @@ struct GiftCardDetailView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                GiftCardFace(design: GiftCardDesign.from(card.design), amount: Amounts.format(card.micro), to: card.to, from: card.from ?? "", message: card.message, lang: card.lang)
-                    .frame(maxWidth: .infinity).aspectRatio(1200.0 / 759.0, contentMode: .fit)
+                // Build 89/287: the picture is drawn from the balance just seen, and only while the card holds NOID.
+                Group {
+                    if let balance, balance > 0 {
+                        GiftCardFace(design: GiftCardDesign.from(card.design), amount: Amounts.format(String(balance)), to: card.to, from: card.from ?? "", message: card.message, lang: card.lang)
+                    } else {
+                        GiftCardLoadingFace(empty: balance == 0 && !checking)
+                    }
+                }
+                .frame(maxWidth: .infinity).aspectRatio(1200.0 / 759.0, contentMode: .fit)
                 HStack {
                     Text("Still on the card").font(Theme.subheadline.weight(.semibold))
                     Spacer()
@@ -539,7 +546,7 @@ struct GiftCardDetailView: View {
                     // Never funded (for example, funding errored or was left): nothing left this wallet.
                     Text("Not funded yet. The link works once you fund it.")
                         .font(Theme.caption).foregroundStyle(Theme.secondary)
-                    NavigationLink { SendView(initialRecipient: card.address, initialAmount: Amounts.format(card.micro) ?? "", returnsHome: false) } label: {
+                    NavigationLink { SendView(initialRecipient: card.address, initialAmount: Amounts.format(card.micro) ?? "", returnsHome: false, fixedAmount: true) } label: {
                         Label("Fund \(Amounts.format(card.micro) ?? "") NOID", systemImage: "arrow.up.right")
                     }.buttonStyle(MintButtonStyle()).accessibilityIdentifier("giftcard.fundLater")
                     Button("Remove from my cards", role: .destructive) { GiftCardStore.remove(card.address); dismiss() }.font(Theme.subheadline)
@@ -575,7 +582,9 @@ struct GiftCardDetailView: View {
         do {
             let seen = try await GiftCardNumbers.seen(card.address); used = seen.used; balance = seen.balance
             // After a top-up confirms, the card's saved amount follows what's on it.
-            if seen.balance > (UInt64(card.micro) ?? 0) { card.micro = String(seen.balance); GiftCardStore.setAmount(card.address, micro: card.micro) }
+            // Build 89/287 (tester report, 13 Dec): an unclaimed card's picture and saved amount follow what is on it, up
+            // after a top-up and down when it was funded with less than its picture said. Never more than it holds.
+            if seen.balance > 0, seen.balance != (UInt64(card.micro) ?? 0) { card.micro = String(seen.balance); GiftCardStore.setAmount(card.address, micro: card.micro) }
             if seen.balance == 0 { added = false }
         }
         catch { problem = "Couldn’t check right now. Try again in a moment." }
@@ -600,6 +609,26 @@ struct GiftCardDetailView: View {
                 addNote = "Couldn't check the card right now. Nothing changed. Try again in a moment."
             }
         }
+    }
+}
+
+/// Build 89/287: shown where the card picture goes until the card holds NOID. No amount is drawn.
+struct GiftCardLoadingFace: View {
+    var empty = false
+    var body: some View {
+        RoundedRectangle(cornerRadius: 18).fill(Theme.panel)
+            .overlay {
+                VStack(spacing: 10) {
+                    if empty { Image(systemName: "creditcard").font(.system(size: 30)).foregroundStyle(Theme.secondary) }
+                    else { ProgressView() }
+                    // Owner, 13 Dec 03:38: a blank card until it is loaded; the words sit under it, not on it.
+                    if empty {
+                        Text("No NOID on this card. Its picture shows only while it holds NOID.")
+                            .font(Theme.caption).foregroundStyle(Theme.secondary).multilineTextAlignment(.center).padding(.horizontal, 24)
+                    }
+                }
+            }
+            .aspectRatio(1200.0 / 759.0, contentMode: .fit)
     }
 }
 
@@ -838,7 +867,7 @@ private struct MakeGiftCardView: View {
         .toolbar { ToolbarItemGroup(placement: .keyboard) { Spacer(); Button("Done") { typing = false }.accessibilityIdentifier("giftcards.keyboardDone") } }
         .navigationDestination(isPresented: $funding) {
             if let card = made?.card ?? fundingCard {
-                SendView(initialRecipient: card.address, initialAmount: Amounts.format(card.micro) ?? "", returnsHome: false, onSent: { tx in
+                SendView(initialRecipient: card.address, initialAmount: Amounts.format(card.micro) ?? "", returnsHome: false, fixedAmount: true, onSent: { tx in
                     if made?.card.address == card.address { fundedTx = tx }
                     funding = false
                 })
@@ -937,8 +966,9 @@ private struct MakeGiftCardView: View {
     /// The card as it may be shown to others: never more than the card's address holds.
     private func onCard(_ m: Made) -> Made {
         var shown = m
-        // Less than entered: show exactly what it holds (0.1 shows as "0.1 NOID"), and drop the dollar estimate made for the old amount.
-        if let held, held < (UInt64(m.card.micro) ?? 0) { shown.card.micro = String(held); shown.card.usdCents = nil }
+        // Build 89/287 (owner, 13 Dec 03:31): the card shows exactly what its address holds once loaded (0.1 shows as
+        // "0.1 NOID"); the dollar estimate made for the typed amount is dropped when the two differ.
+        if let held, held > 0, held != (UInt64(m.card.micro) ?? 0) { shown.card.micro = String(held); shown.card.usdCents = nil }
         return shown
     }
     private var fundsReady: Bool { (held ?? 0) > 0 }
@@ -956,19 +986,28 @@ private struct MakeGiftCardView: View {
     }
     private func madeView(_ m0: Made) -> some View {
         let m = onCard(m0)
+        // The amount still to fund (the "Fund … NOID" button); never drawn on the card.
         let shown = Amounts.format(m0.card.micro) ?? "0"
         let oneStep = m.card.oneStep == true
         return VStack(alignment: .leading, spacing: 14) {
             if !oneStep { Text("SAVE THE CLAIM CODE").font(Theme.caption).tracking(1.4).foregroundStyle(Theme.mint) }
-            GiftCardFace(design: GiftCardDesign.from(m.card.design), amount: fundsReady ? (Amounts.format(m.card.micro) ?? "0") : shown, to: m.card.to, from: m.card.from ?? "", message: m.card.message, address: m.card.address, lang: m.card.lang)
-                .frame(maxWidth: .infinity)
-                .task(id: m0.card.address) { await watchFunds(m0.card.address) }
+            // Build 89/287 (owner, 13 Dec 03:31): no card picture exists until the card is loaded; it is then made from
+            // the amount the card's address holds, never the amount typed.
+            Group {
+                if fundsReady {
+                    GiftCardFace(design: GiftCardDesign.from(m.card.design), amount: Amounts.format(m.card.micro) ?? "0", to: m.card.to, from: m.card.from ?? "", message: m.card.message, address: m.card.address, lang: m.card.lang)
+                } else {
+                    GiftCardLoadingFace()
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .task(id: m0.card.address) { await watchFunds(m0.card.address) }
             if m0.again, held == 0 {
                 Label("This card is empty: it was claimed or taken back. Make a new card instead.", systemImage: "exclamationmark.circle").font(Theme.caption).foregroundStyle(.orange)
             } else if !fundsReady {
-                Label("Send and print unlock once the funding confirms and the card holds NOID.", systemImage: "hourglass").font(Theme.caption).foregroundStyle(.orange)
-            } else if let held, held < (UInt64(m0.card.micro) ?? 0) {
-                Text(L10n.f("This card holds %@ NOID, less than you entered. The card and its message show %@ NOID.", Amounts.format(String(held)) ?? "0", Amounts.format(String(held)) ?? "0"))
+                Label("Waiting for the NOID to reach the card. The card, and the options to send or print it, appear once it's loaded.", systemImage: "hourglass").font(Theme.caption).foregroundStyle(.orange)
+            } else if let held, held != (UInt64(m0.card.micro) ?? 0) {
+                Text(L10n.f("This card holds %@ NOID, not the amount you entered. The card and its message show %@ NOID.", Amounts.format(String(held)) ?? "0", Amounts.format(String(held)) ?? "0"))
                     .font(Theme.caption.weight(.semibold)).foregroundStyle(.orange)
             }
             if oneStep {
@@ -985,22 +1024,25 @@ private struct MakeGiftCardView: View {
             }.padding(16).themedCard(16)
             }
 
-            Text("SEND OR PRINT").font(Theme.caption).tracking(1.4).foregroundStyle(Theme.mint)
-            VStack(alignment: .leading, spacing: 8) {
-                TextField("Their email (optional)", text: $email).keyboardType(.emailAddress).textInputAutocapitalization(.never).autocorrectionDisabled().focused($typing).padding(12).themedCard(12)
-                TextField("Their mobile number (optional)", text: $phone).keyboardType(.phonePad).focused($typing).padding(12).themedCard(12)
-                Text("Only used to fill in Mail or Messages. Not saved.").font(Theme.caption2).foregroundStyle(Theme.secondary)
+            // Owner, 13 Dec 03:38: send and print options appear only once the card is loaded.
+            if fundsReady {
+                Text("SEND OR PRINT").font(Theme.caption).tracking(1.4).foregroundStyle(Theme.mint)
+                VStack(alignment: .leading, spacing: 8) {
+                    TextField("Their email (optional)", text: $email).keyboardType(.emailAddress).textInputAutocapitalization(.never).autocorrectionDisabled().focused($typing).padding(12).themedCard(12)
+                    TextField("Their mobile number (optional)", text: $phone).keyboardType(.phonePad).focused($typing).padding(12).themedCard(12)
+                    Text("Only used to fill in Mail or Messages. Not saved.").font(Theme.caption2).foregroundStyle(Theme.secondary)
+                }
+                HStack(spacing: 10) {
+                    Button { open(GiftCardMessage.mailURL(to: email, subject: GiftCardMessage.subject(m.card), body: GiftCardMessage.email(m.card, link: m.link))) } label: { Label("Email", systemImage: "envelope") }
+                        .buttonStyle(MintButtonStyle()).accessibilityIdentifier("giftcards.email")
+                    Button { open(GiftCardMessage.smsURL(to: phone, body: GiftCardMessage.text(m.card, link: m.link))) } label: { Label("Text", systemImage: "message") }
+                        .buttonStyle(MintButtonStyle()).accessibilityIdentifier("giftcards.text")
+                }.disabled(!saved || !fundsReady)
+                HStack(spacing: 10) {
+                    GiftCardShareButton(card: m.card, link: m.link) { sent = true }
+                    Button { printCard(m); sent = true } label: { Label("Print card", systemImage: "printer") }.buttonStyle(MintButtonStyle())
+                }.disabled(!saved || !fundsReady)
             }
-            HStack(spacing: 10) {
-                Button { open(GiftCardMessage.mailURL(to: email, subject: GiftCardMessage.subject(m.card), body: GiftCardMessage.email(m.card, link: m.link))) } label: { Label("Email", systemImage: "envelope") }
-                    .buttonStyle(MintButtonStyle()).accessibilityIdentifier("giftcards.email")
-                Button { open(GiftCardMessage.smsURL(to: phone, body: GiftCardMessage.text(m.card, link: m.link))) } label: { Label("Text", systemImage: "message") }
-                    .buttonStyle(MintButtonStyle()).accessibilityIdentifier("giftcards.text")
-            }.disabled(!saved || !fundsReady)
-            HStack(spacing: 10) {
-                GiftCardShareButton(card: m.card, link: m.link) { sent = true }
-                Button { printCard(m); sent = true } label: { Label("Print card", systemImage: "printer") }.buttonStyle(MintButtonStyle())
-            }.disabled(!saved || !fundsReady)
             if sent && !oneStep {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Now send the claim code a different way, or tell them in person.").font(Theme.footnote.weight(.semibold))

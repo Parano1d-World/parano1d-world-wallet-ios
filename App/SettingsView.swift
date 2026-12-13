@@ -50,6 +50,7 @@ struct SettingsView: View {
     @AppStorage(WalletActivityNotifications.tokensInKey) private var tokensInAlerts=false
     @AppStorage(WalletActivityNotifications.nftsInKey) private var nftsInAlerts=false
     @AppStorage(WalletActivityNotifications.tokensOutKey) private var tokensOutAlerts=false
+    @AppStorage(WalletActivityNotifications.tradeKey) private var tradeAlerts=false
     @State private var notificationError:String?
     var body:some View {
         NavigationStack {
@@ -188,6 +189,7 @@ struct SettingsView: View {
                 Toggle(isOn:$sendAlerts){SettingsLabel(title:"NOID",icon:"arrow.up.circle",tint:Theme.mint)}
                 Toggle(isOn:$tokensOutAlerts){SettingsLabel(title:"Tokens",icon:"circle.hexagongrid",tint:Theme.mint)}
                 Toggle(isOn:$nftChangeAlerts){SettingsLabel(title:"NFTs",icon:"square.stack",tint:Theme.mint)}
+                Toggle(isOn:$tradeAlerts){SettingsLabel(title:"Trades confirmed",icon:"arrow.left.arrow.right",tint:Theme.mint)}
                 Text("When a send goes out, when it confirms, and if anything leaves from elsewhere.").font(Theme.caption).foregroundStyle(Theme.secondary)
             }.themedRow()
             SettingsSection("Tap payments") {
@@ -247,6 +249,7 @@ struct SettingsView: View {
             .onChange(of:balanceAlerts) {_,enabled in if enabled {Task {if !(await WalletActivityNotifications.authorize()) {balanceAlerts=false;notificationError="Allow notifications in iOS Settings to receive wallet alerts."}}}}
             .onChange(of:tokensInAlerts) {_,enabled in if enabled {Task {if !(await WalletActivityNotifications.authorize()) {tokensInAlerts=false;notificationError="Allow notifications in iOS Settings to receive wallet alerts."}}}}
             .onChange(of:nftsInAlerts) {_,enabled in if enabled {Task {if !(await WalletActivityNotifications.authorize()) {nftsInAlerts=false;notificationError="Allow notifications in iOS Settings to receive wallet alerts."}}}}
+            .onChange(of:tradeAlerts) {_,enabled in if enabled {Task {if !(await WalletActivityNotifications.authorize()) {tradeAlerts=false;notificationError="Allow notifications in iOS Settings to receive wallet alerts."}}}}
             .onChange(of:tokensOutAlerts) {_,enabled in if enabled {Task {if !(await WalletActivityNotifications.authorize()) {tokensOutAlerts=false;notificationError="Allow notifications in iOS Settings to receive wallet alerts."}}}}
             .onChange(of:sendAlerts) {_,enabled in if enabled {Task {if !(await WalletActivityNotifications.authorize()) {sendAlerts=false;notificationError="Allow notifications in iOS Settings to receive wallet alerts."}}}}
             .onChange(of:messageAlerts) {_,enabled in if enabled {Task {if !(await WalletActivityNotifications.authorize()) {messageAlerts=false;notificationError="Allow notifications in iOS Settings to receive wallet alerts."} else {InstantAlerts.refreshToken()}}} else if instantAlerts {instantAlerts=false}}

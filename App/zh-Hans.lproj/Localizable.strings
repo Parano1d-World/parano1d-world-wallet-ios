@@ -3544,6 +3544,58 @@
 "On the other device, open Get wallets from my other device, then scan the code it shows." = "在另一台设备上打开 从我的另一台设备获取钱包，然后扫描它显示的代码。";
 "The other device couldn't be reached on this Wi-Fi. Make sure both are on the same network, then start again." = "无法在此 Wi-Fi 上连接另一台设备。请确认两台设备在同一网络中，然后重新开始。";
 "From a computer: choose Send my wallets there and scan the code it shows." = "从电脑：在电脑上选择 发送我的钱包，然后扫描它显示的代码。";
-"Send and print unlock once the funding confirms and the card holds NOID." = "资金确认、卡内有 NOID 后，才能发送和打印。";
-"This card holds %@ NOID, less than you entered. The card and its message show %@ NOID." = "这张卡里有 %@ NOID，少于你输入的金额。卡片和消息会显示 %@ NOID。";
+"This card holds %@ NOID, not the amount you entered. The card and its message show %@ NOID." = "这张卡里有 %@ NOID，与你输入的金额不同。卡片和消息会显示 %@ NOID。";
 "This card is empty: it was claimed or taken back. Make a new card instead." = "这张卡是空的：已被领取或收回。请改为制作一张新卡。";
+
+/* Build 89/287: Wallet Link panel (A1–A5) */
+"Share your public address with this site for this session. It can't spend anything: every request it makes opens this app's own review and needs Face ID or your app code." = "在本次会话中与此网站共享你的公开地址。它无法花费任何资产：它发出的每个请求都会打开本应用自己的审核，并需要 Face ID 或你的应用密码。";
+"Connect wallet?" = "连接钱包？";
+"Connect" = "连接";
+"Link" = "关联";
+"Wallet Link" = "Wallet Link";
+"Back to %@" = "返回 %@";
+"Stay here" = "留在这里";
+"To go back to the same browser tab, tap ◀ in the top-left corner of the screen." = "要回到同一个浏览器标签页，请轻点屏幕左上角的 ◀。";
+"Open the site" = "打开网站";
+"%@ is waiting for you · Review" = "%@ 正在等你 · 查看";
+"You switched accounts, so the link with %@ ended. Connect again on the site." = "你切换了账户，因此与 %@ 的关联已结束。请在网站上重新连接。";
+"Waiting for %@ to ask for your address. This usually takes a second." = "正在等待 %@ 请求你的地址。通常只需一秒。";
+"Code %@" = "代码 %@";
+"Linked with %@" = "已与 %@ 关联";
+"%@ can see your address. Every request still opens this app's own review." = "%@ 可以看到你的地址。每个请求仍会打开本应用自己的审核。";
+"When %@ asks for your address, this app shows the question." = "当 %@ 请求你的地址时，本应用会显示该问题。";
+"That isn't a Wallet Link. Copy the whole link from the site, then paste it here." = "这不是 Wallet Link。请从网站复制完整链接，然后粘贴到这里。";
+
+/* Build 89/287: gift card funding keeps the card's amount */
+"The gift card's amount. To change it, make a new card." = "礼品卡的金额。如需更改，请新建一张卡。";
+"This gift card is funded with exactly its own amount. To change it, make a new card." = "此礼品卡只能按其自身金额充值。如需更改，请新建一张卡。";
+"No NOID on this card. Its picture shows only while it holds NOID." = "这张卡里没有 NOID。只有卡里有 NOID 时才显示卡片图片。";
+"The card picture is made once the NOID is on the card, from the amount it holds." = "NOID 到账后才会生成卡片图片，金额按卡里实际持有的数额。";
+"Waiting for the NOID to reach the card. The card, and the options to send or print it, appear once it's loaded." = "正在等待 NOID 到达卡上。卡片以及发送或打印选项会在充值到账后出现。";
+
+/* Build 89/287: ONE staking (locked tokens, lock requests refused for now) */
+"%@ locked until block %@" = "%@ 锁定至区块 %@";
+"%@ locked until block %@ (about %@)" = "%@ 锁定至区块 %@（约 %@）";
+"This wallet does not offer staking yet. Nothing was signed." = "此钱包暂不支持质押。未签署任何内容。";
+
+/* Build 89/287: trade confirmed alert */
+"Trade confirmed" = "交易已确认";
+"Trades confirmed" = "交易确认";
+"Sent %@ · Received about %@ (quoted)." = "已发送 %@ · 已收到约 %@（报价）。";
+"Your swap of %@ is in a block." = "你的 %@ 兑换已写入区块。";
+
+/* Build 89/287: ONE stake approval */
+"Stake ONE (lock tokens)" = "质押 ONE（锁定代币）";
+"Lock" = "锁定";
+"Unlocks at block" = "解锁区块";
+"Stays at" = "保留在";
+"your own address" = "你自己的地址";
+"Early unlock" = "提前解锁";
+"not possible" = "不可能";
+"%@ · about %@" = "%@ · 约 %@";
+"%@ of token %@" = "%@ 枚代币 %@";
+"A website asked for this. The tokens stay in your wallet but can't be sent or traded until that block." = "这是网站请求的。代币留在你的钱包中，但在该区块之前无法发送或交易。";
+"This lock request is not one the wallet can check. Nothing was signed." = "钱包无法检查此锁定请求。未签署任何内容。";
+"The unlock block is outside the allowed range. Nothing was signed." = "解锁区块超出允许范围。未签署任何内容。";
+"A stake is planned on this phone only. Turn off the custom gateway to approve it." = "质押只在本手机上规划。请关闭自定义网关后再批准。";
+"Stake sent" = "质押已发送";

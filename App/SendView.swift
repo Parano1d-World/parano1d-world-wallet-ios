@@ -47,6 +47,9 @@ struct SendView:View {
     var combineCoins=false
     /// Gift card funding keeps its own screen; every other send returns to Home when it is accepted.
     var returnsHome=true
+    /// Build 89/287 (tester report, 13 Dec: a 9,999 NOID card funded with 0.1): gift card funding sends exactly the
+    /// card's amount. The amount can't be edited, Max and percentages are hidden, and only NOID can be chosen.
+    var fixedAmount=false
     /// Called once the payment is broadcast (gift card funding uses it to return to the card).
     var onSent:((String)->Void)?=nil
     /// Called once the payment is signed, with its id and exact signed bytes (tap to pay hands them over Bluetooth).
@@ -288,7 +291,16 @@ struct SendView:View {
     }
     /// Build 237: a balance verified in the last five minutes still shows while the next check runs.
     private var noidAvailable:String? {node.balance(for:wallet.address) ?? node.freshSavedBalance(for:wallet.address).flatMap { Amounts.format($0.micronoid) }}
-    private var noidAmountValid:Bool {sendMax ? node.enabled : (Amounts.parse(amount).flatMap {UInt64($0)} ?? 0)>0}
+    private var noidAmountValid:Bool {
+        if fixedAmount {return fixedAmountOK}
+        return sendMax ? node.enabled : (Amounts.parse(amount).flatMap {UInt64($0)} ?? 0)>0
+    }
+    /// With a fixed amount, only NOID and exactly the amount given.
+    private var fixedAmountOK:Bool {
+        guard fixedAmount else {return true}
+        guard let wanted=Amounts.parse(initialAmount),(UInt64(wanted) ?? 0)>0 else {return false}
+        return !sendMax && standardKind == .noid && assetSelection == "NOID" && Amounts.parse(amount) == wanted
+    }
     private var tokenAmountValid:Bool {
         guard let item=selectedNative,let requested=Amounts.parse(amount).flatMap({UInt64($0)}),requested>0,
               let available=transferableTokenUnits(item) else{return false}
@@ -662,9 +674,11 @@ struct SendView:View {
     }
     private var quickAssetAmount:some View {
         Panel {
+            if !fixedAmount {
             Picker("Asset type",selection:Binding(get:{standardKind},set:{chooseStandardKind($0)})) {
                 ForEach(SendAssetKind.allCases,id:\.self) {kind in Text(L10n.t(kind.rawValue)).tag(kind)}
             }.pickerStyle(.segmented)
+            }
             if standardKind == .nft {
                 HStack(alignment:.center,spacing:12) {
                     assetChoice(size:48)
@@ -681,15 +695,20 @@ struct SendView:View {
                         Text(standardKind == .noid ? "Everything spendable minus the fee" : "All of this token you can send").font(Theme.caption).foregroundStyle(Theme.secondary)
                     } else {
                         HStack(alignment:.firstTextBaseline,spacing:6) {
-                            TextField("0",text:$amount).font(Theme.editorial(34)).keyboardType(.decimalPad)
-                                .focused($inputFocused).accessibilityLabel("Amount to send")
+                            if fixedAmount {Text(amount).font(Theme.editorial(34)).accessibilityLabel("Amount to send")}
+                            else {
+                                TextField("0",text:$amount).font(Theme.editorial(34)).keyboardType(.decimalPad)
+                                    .focused($inputFocused).accessibilityLabel("Amount to send")
+                            }
                             if standardKind == .noid {Text("NOID").font(Theme.headline).foregroundStyle(Theme.secondary)}
                         }
+                        if fixedAmount {Text("The gift card's amount. To change it, make a new card.").font(Theme.caption).foregroundStyle(Theme.secondary)}
                         if standardKind == .noid,let raw=Amounts.parse(amount),let usd=usdForAmount(raw) {
                             Text("≈ "+wallet.amount(usd)).font(Theme.caption).foregroundStyle(Theme.secondary)
                         }
                     }
                 }
+                if !fixedAmount {
                 HStack(spacing:8) {
                     ForEach([25,50,75],id:\.self) {percent in
                         Button("\(percent)%") {
@@ -703,6 +722,7 @@ struct SendView:View {
                         .fontWeight(sendMax ? .semibold : .regular).foregroundStyle(sendMax ? Theme.mint : Theme.text)
                         .frame(maxWidth:.infinity)
                 }.buttonStyle(ThemedButtonStyle()).font(Theme.control)
+                }
                 Text(quickBalance).font(Theme.caption2).foregroundStyle(Theme.secondary).lineLimit(2)
             }
             if let fee=feeEstimate {
@@ -791,7 +811,7 @@ struct SendView:View {
                 else if let item=selectedNative {reviewNative(item)}
             } label: {ThemedLabel(combineCoins ? "Review combine" : assetSelection == "NOID" ? "Review payment" : "Review transfer", systemImage: "arrow.right")}
                 .buttonStyle(MintButtonStyle())
-                .disabled(!readyForReview || checkingContact != nil || !AddressValidator.valid(recipient) || (recipient == wallet.address && !combineCoins) || wallet.localWallet?.recoveryVerified != true || (assetSelection == "NOID" ? !noidAmountValid : live.savedSnapshotDate != nil || selectedNative == nil || (selectedNative?.type == "token" && !tokenAmountValid)))
+                .disabled(!readyForReview || checkingContact != nil || !AddressValidator.valid(recipient) || (recipient == wallet.address && !combineCoins) || wallet.localWallet?.recoveryVerified != true || !fixedAmountOK || (assetSelection == "NOID" ? !noidAmountValid : live.savedSnapshotDate != nil || selectedNative == nil || (selectedNative?.type == "token" && !tokenAmountValid)))
         }
     }
     private var quickReviewDetails:some View {
@@ -852,9 +872,11 @@ struct SendView:View {
     @ViewBuilder
     private var assetSection: some View {
         Section {
+            if !fixedAmount {
             Picker("Asset type",selection:Binding(get:{standardKind},set:{chooseStandardKind($0)})) {
                 ForEach(SendAssetKind.allCases,id:\.self) {kind in Text(L10n.t(kind.rawValue)).tag(kind)}
             }.pickerStyle(.segmented)
+            }
         }.themedRow(standard: Theme.panel)
     }
 
@@ -911,20 +933,24 @@ struct SendView:View {
                     VStack(alignment:.trailing,spacing:5) {
                         HStack(spacing:8) {
                             if sendMax {Text("Max").font(Theme.editorial(30))}
+                            else if fixedAmount {Text(amount + " NOID").font(Theme.editorial(30)).accessibilityLabel("Amount to send")}
                             else {
                                 TextField("0",text:$amount).font(Theme.editorial(32)).keyboardType(.decimalPad)
                                     .focused($inputFocused).multilineTextAlignment(.trailing).frame(maxWidth:135)
                                     .accessibilityLabel("Amount to send")
                             }
+                            if !fixedAmount {
                             Button("Max") {setMaximum()}
                                 .disabled(standardKind == .noid ? !node.enabled : selectedNative == nil)
                                 .font(Theme.control).buttonStyle(ThemedButtonStyle())
+                            }
                         }
                         Text(quickBalance).font(Theme.caption2).foregroundStyle(Theme.secondary).lineLimit(2)
                     }
                 }
             }
-            if standardKind != .nft {
+            if fixedAmount {Text("The gift card's amount. To change it, make a new card.").font(Theme.caption).foregroundStyle(Theme.secondary)}
+            if standardKind != .nft && !fixedAmount {
                 HStack(spacing:8) {
                     ForEach([25,50,75],id:\.self) {percent in
                         Button("\(percent)%") {
@@ -989,7 +1015,7 @@ struct SendView:View {
             else if let item=selectedNative {reviewNative(item)}
         } label:{ThemedLabel("Review transfer", systemImage: "arrow.right")}
             .buttonStyle(MintButtonStyle())
-            .disabled(!(standardKind == .noid ? readyForReview : readyForNative) || !AddressValidator.valid(recipient) || (recipient == wallet.address && !combineCoins) || wallet.localWallet?.recoveryVerified != true || (standardKind == .noid ? !noidAmountValid : live.savedSnapshotDate != nil || selectedNative == nil || (standardKind == .token && !tokenAmountValid)))
+            .disabled(!(standardKind == .noid ? readyForReview : readyForNative) || !AddressValidator.valid(recipient) || (recipient == wallet.address && !combineCoins) || wallet.localWallet?.recoveryVerified != true || !fixedAmountOK || (standardKind == .noid ? !noidAmountValid : live.savedSnapshotDate != nil || selectedNative == nil || (standardKind == .token && !tokenAmountValid)))
     }
 
     @ViewBuilder
@@ -1218,6 +1244,7 @@ struct SendView:View {
         guard AddressValidator.valid(recipient),recipient != wallet.address || (combineCoins && standardKind == .noid) else{error="Choose a valid recipient other than this wallet.";return}
         let requested=sendMax ? nil : Amounts.parse(amount)
         guard sendMax || (requested.flatMap({UInt64($0)}) ?? 0)>0 else{error="Enter a positive NOID amount or choose Max.";return}
+        guard fixedAmountOK else{error="This gift card is funded with exactly its own amount. To change it, make a new card.";return}
         let to=recipient;let owner=wallet.address
         let max=sendMax
         checkReach()

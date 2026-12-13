@@ -16,6 +16,8 @@ import UserNotifications
     static let tokensInKey="notifyTokensReceived"
     static let nftsInKey="notifyNFTsReceived"
     static let tokensOutKey="notifyTokensSent"
+    /// Build 89/287 (owner, 13 Dec 04:07): a swap this phone signed is final, with what went out and what came in.
+    static let tradeKey="notifyTradesConfirmed"
     /// The new switches start from the old combined ones, so nothing someone had on turns off.
     static func migrateToggles() {
         let d=UserDefaults.standard
@@ -23,6 +25,7 @@ import UserNotifications
         if d.object(forKey:nftsInKey)==nil {d.set(d.bool(forKey:assetsKey),forKey:nftsInKey)}
         if d.object(forKey:tokensOutKey)==nil {d.set(d.bool(forKey:sendKey),forKey:tokensOutKey)}
         if d.object(forKey:nftChangeKey)==nil {d.set(d.bool(forKey:sendKey),forKey:nftChangeKey)}
+        if d.object(forKey:tradeKey)==nil {d.set(d.bool(forKey:sendKey) || d.bool(forKey:tokensOutKey),forKey:tradeKey)}
     }
     private static func on(_ key:String)->Bool {UserDefaults.standard.bool(forKey:key)}
     /// Build 236: while a payment approved on this phone is still waiting to confirm (it can confirm much later after an
@@ -173,6 +176,25 @@ import UserNotifications
         post(id:"tap-late-"+txid,title:"Tap payment confirmed late",body:(amountsHidden ? "A payment" : amount+" NOID")+" was confirmed after it was reported as not accepted. If the payer paid again, refund one payment.")
     }
     /// Right after a send is accepted by the network (before final confirmation).
+    /// "Trade confirmed · Sent 100 NOID · Received about 12.5 ONE (quoted)". The two sides are this phone's own
+    /// record of the reviewed swap (the received side is the quote, never below the protected minimum). With Hide
+    /// balances on, no amounts; never an address.
+    static func tradeConfirmed(txid:String,row:[String:Any],request:[String:Any]?) {
+        lastLocalSend=Date()
+        guard on(tradeKey) else{return}
+        let asset=(row["swap_asset"] as? String) ?? (request?["asset_id"] as? String) ?? ""
+        let name=names("asset.tokenNames.v1")[asset] ?? "token"
+        let buy=(row["swap_side"] as? String).map {$0=="buy"} ?? (request?["buy"] as? Bool)
+        let noidSide=(row["swap_noid_micronoid"] as? String).flatMap {UInt64($0)}.map {noid($0)}
+        let tokenSide=(row["swap_token_units"] as? String).flatMap {Amounts.format($0)}.map {$0+" "+name}
+        let body:String
+        if !amountsHidden,let buy,let noidSide,let tokenSide {
+            body=L10n.f("Sent %@ · Received about %@ (quoted).",buy ? noidSide : tokenSide,buy ? tokenSide : noidSide)
+        } else {
+            body=L10n.f("Your swap of %@ is in a block.",name)
+        }
+        post(id:"trade-final-"+txid,title:L10n.t("Trade confirmed"),body:body)
+    }
     static func sent(txid:String,amountMicronoid:String?=nil,fee:String?=nil,recipient:String?=nil,item:String?=nil,title:String="Payment sent") {
         lastLocalSend=Date()
         guard on(sendSwitch(item:item,title:title)) else{return}

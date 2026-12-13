@@ -34,7 +34,7 @@ use wallet_ops::WalletNativeIntent;
 
 fn checked_envelope(request:&Value)->Result<(),String> {
     let object=request.as_object().ok_or("Invalid native planning envelope")?;
-    const FIELDS:[&str;8]=["op","owner","account_index","expected_parent_hash","request","journal_directory","artifacts","data_dir"];
+    const FIELDS:[&str;9]=["op","owner","account_index","expected_parent_hash","request","journal_directory","artifacts","data_dir","lock_unlock_height"];
     if object.keys().any(|key|!FIELDS.contains(&key.as_str())) {
         return Err("Unexpected native planning field".into());
     }
@@ -150,6 +150,15 @@ pub(crate) fn prepare_with_pool(request:&Value,reserved:HashSet<u32>,floor:u64,p
     }
     let action:NativeWalletRequest=serde_json::from_value(request["request"].clone()).map_err(|e|format!("Invalid native action: {e}"))?;
     let trading=matches!(action,NativeWalletRequest::Trade{..});
+    // Build 89/287 (ONE staking): a stake is planned as a transfer to this wallet's own address with its first
+    // output locked until this block (website recipe, 13 Dec). Bounds are checked against the candidate block below.
+    let lock=match request.get("lock_unlock_height") {
+        None=>None,
+        Some(v)=>Some(v.as_u64().filter(|h|*h>0).ok_or("Invalid unlock block")?),
+    };
+    if lock.is_some() && !matches!(&action,NativeWalletRequest::TransferToken{recipient,..} if recipient==owner_text) {
+        return Err("A stake is a token transfer to this wallet's own address".into());
+    }
     let pending=if trading {
         let pool=pool.ok_or("Couldn't read pending swaps from the network, so this swap can't be quoted safely. Try again in a moment.")?;
         Some(pending_trades(pool)?)
@@ -184,6 +193,9 @@ pub(crate) fn prepare_with_pool(request:&Value,reserved:HashSet<u32>,floor:u64,p
     }
     let mut limit=budget(artifacts)?;
     let next_height=parent.height.checked_add(1).ok_or("Native candidate height overflow")?;
+    if let Some(h)=lock {
+        if h<=next_height || h>next_height.saturating_add(90*2880+64) {return Err("The unlock block is outside the allowed range".into())}
+    }
     reserve_system_page(&mut limit,next_height);
     let prepared=if let Some(pending)=pending {
         let template=noid_miner::template::TemplateChainSnapshot::from_context(&mut chain)
@@ -193,9 +205,9 @@ pub(crate) fn prepare_with_pool(request:&Value,reserved:HashSet<u32>,floor:u64,p
         let project=|trade:&noid_tx::native_assets::trade::TradeIntent|{
             noid_miner::template::project_trade(&template,&pending,trade,projection_budget.clone())
         };
-        planner::prepare_with_projection(&chain,key_index,owner,action,funding,reserved,floor,limit,Some(&project))?
+        planner::prepare_with_projection(&chain,key_index,owner,action,funding,reserved,floor,limit,Some(&project),None)?
     } else {
-        planner::prepare(&chain,key_index,owner,action,funding,reserved,floor,limit)?
+        planner::prepare(&chain,key_index,owner,action,funding,reserved,floor,limit,lock)?
     };
     if chain.tip_hash()!=block_id(&parent) {return Err("Native State changed during planning".into())}
     let plan=export(prepared)?;
@@ -221,7 +233,10 @@ pub(crate) fn prepare_with_pool(request:&Value,reserved:HashSet<u32>,floor:u64,p
             "expected_parent_hash":"a".repeat(64),"request":{"action":"transfer_nft"},
             "journal_directory":"/tmp/payments","artifacts":"/tmp/keys","data_dir":"/tmp/node"});
         assert!(checked_envelope(&base).is_ok());
-        for key in ["seed_hex","master_hex","private_key","rpc","bundle"] {
+        // Build 89/287: a stake's unlock block is the one extra field allowed.
+        let mut stake=base.clone();stake["lock_unlock_height"]=serde_json::json!(652433);
+        assert!(checked_envelope(&stake).is_ok());
+        for key in ["seed_hex","master_hex","private_key","rpc","bundle","unlock_height","lock"] {
             let mut changed=base.clone();changed[key]=serde_json::json!("not accepted");
             assert!(checked_envelope(&changed).is_err(),"{key}");
         }

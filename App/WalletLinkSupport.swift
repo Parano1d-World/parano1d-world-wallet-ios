@@ -26,6 +26,13 @@ struct SiteSession: Identifiable {
 }
 
 extension WalletState {
+    /// Build 89: the site address question, read and answered from the Wallet Link panel.
+    var sitePromptOrigin: String? { SiteConnections.shared.prompt?.origin }
+    func answerSitePrompt(_ origin: String, _ yes: Bool) {
+        let center = SiteConnections.shared
+        guard let prompt = center.prompt, prompt.origin == origin else { return }
+        center.prompt = nil; prompt.finish(yes)
+    }
     func connected(_ origin: String) -> Bool {
         let now = ContinuousClock().now
         return !locked && !offlineMode && SiteConnections.shared.sessions.contains { $0.origin == origin && $0.address == address && $0.expires > now }
@@ -61,7 +68,9 @@ struct SiteConnectionPromptModifier: ViewModifier {
     func body(content: Content) -> some View {
         content
             .onChange(of: wallet.locked) { _, locked in if locked { SiteConnections.shared.clear() } }
-            .sheet(item: $center.prompt) { prompt in
+            // Build 89: a linked site's question shows on the Wallet Link panel instead, above whatever is open.
+            .sheet(item: Binding(get: { center.prompt.flatMap { WalletLinkCenter.shared.asking == $0.origin ? nil : $0 } },
+                                 set: { center.prompt = $0 })) { prompt in
                 VStack(alignment: .leading, spacing: 24) {
                     Text("Connect wallet?").font(.title.bold())
                     Text(prompt.origin).font(Theme.headline).textSelection(.enabled)

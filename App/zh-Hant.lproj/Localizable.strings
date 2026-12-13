@@ -3544,6 +3544,58 @@
 "On the other device, open Get wallets from my other device, then scan the code it shows." = "在另一台裝置上開啟 從我的另一台裝置取得錢包，然後掃描它顯示的代碼。";
 "The other device couldn't be reached on this Wi-Fi. Make sure both are on the same network, then start again." = "無法在此 Wi-Fi 上連線另一台裝置。請確認兩台裝置在同一網路中，然後重新開始。";
 "From a computer: choose Send my wallets there and scan the code it shows." = "從電腦：在電腦上選擇 傳送我的錢包，然後掃描它顯示的代碼。";
-"Send and print unlock once the funding confirms and the card holds NOID." = "資金確認、卡內有 NOID 後，才能傳送和列印。";
-"This card holds %@ NOID, less than you entered. The card and its message show %@ NOID." = "這張卡裡有 %@ NOID，少於你輸入的金額。卡片和訊息會顯示 %@ NOID。";
+"This card holds %@ NOID, not the amount you entered. The card and its message show %@ NOID." = "這張卡裡有 %@ NOID，與你輸入的金額不同。卡片和訊息會顯示 %@ NOID。";
 "This card is empty: it was claimed or taken back. Make a new card instead." = "這張卡是空的：已被領取或收回。請改為製作一張新卡。";
+
+/* Build 89/287: Wallet Link panel (A1–A5) */
+"Share your public address with this site for this session. It can't spend anything: every request it makes opens this app's own review and needs Face ID or your app code." = "在本次工作階段中與此網站分享你的公開地址。它無法花費任何資產：它提出的每個請求都會開啟本 App 自己的審核，並需要 Face ID 或你的 App 密碼。";
+"Connect wallet?" = "連線錢包？";
+"Connect" = "連線";
+"Link" = "連結";
+"Wallet Link" = "Wallet Link";
+"Back to %@" = "返回 %@";
+"Stay here" = "留在這裡";
+"To go back to the same browser tab, tap ◀ in the top-left corner of the screen." = "若要回到同一個瀏覽器分頁，請點一下螢幕左上角的 ◀。";
+"Open the site" = "開啟網站";
+"%@ is waiting for you · Review" = "%@ 正在等你 · 查看";
+"You switched accounts, so the link with %@ ended. Connect again on the site." = "你切換了帳戶，因此與 %@ 的連結已結束。請在網站上重新連線。";
+"Waiting for %@ to ask for your address. This usually takes a second." = "正在等待 %@ 要求你的地址。通常只需一秒。";
+"Code %@" = "代碼 %@";
+"Linked with %@" = "已與 %@ 連結";
+"%@ can see your address. Every request still opens this app's own review." = "%@ 可以看到你的地址。每個請求仍會開啟本 App 自己的審核。";
+"When %@ asks for your address, this app shows the question." = "當 %@ 要求你的地址時，本 App 會顯示這個問題。";
+"That isn't a Wallet Link. Copy the whole link from the site, then paste it here." = "這不是 Wallet Link。請從網站複製完整連結，然後貼到這裡。";
+
+/* Build 89/287: gift card funding keeps the card's amount */
+"The gift card's amount. To change it, make a new card." = "禮品卡的金額。如需更改，請建立一張新卡。";
+"This gift card is funded with exactly its own amount. To change it, make a new card." = "此禮品卡只能按其本身金額儲值。如需更改，請建立一張新卡。";
+"No NOID on this card. Its picture shows only while it holds NOID." = "這張卡裡沒有 NOID。只有卡裡有 NOID 時才顯示卡片圖片。";
+"The card picture is made once the NOID is on the card, from the amount it holds." = "NOID 入帳後才會產生卡片圖片，金額依卡裡實際持有的數額。";
+"Waiting for the NOID to reach the card. The card, and the options to send or print it, appear once it's loaded." = "正在等待 NOID 到達卡上。卡片以及傳送或列印選項會在儲值入帳後出現。";
+
+/* Build 89/287: ONE staking (locked tokens, lock requests refused for now) */
+"%@ locked until block %@" = "%@ 鎖定至區塊 %@";
+"%@ locked until block %@ (about %@)" = "%@ 鎖定至區塊 %@（約 %@）";
+"This wallet does not offer staking yet. Nothing was signed." = "此錢包暫不支援質押。未簽署任何內容。";
+
+/* Build 89/287: trade confirmed alert */
+"Trade confirmed" = "交易已確認";
+"Trades confirmed" = "交易確認";
+"Sent %@ · Received about %@ (quoted)." = "已傳送 %@ · 已收到約 %@（報價）。";
+"Your swap of %@ is in a block." = "你的 %@ 兌換已寫入區塊。";
+
+/* Build 89/287: ONE stake approval */
+"Stake ONE (lock tokens)" = "質押 ONE（鎖定代幣）";
+"Lock" = "鎖定";
+"Unlocks at block" = "解鎖區塊";
+"Stays at" = "保留在";
+"your own address" = "你自己的地址";
+"Early unlock" = "提前解鎖";
+"not possible" = "不可能";
+"%@ · about %@" = "%@ · 約 %@";
+"%@ of token %@" = "%@ 枚代幣 %@";
+"A website asked for this. The tokens stay in your wallet but can't be sent or traded until that block." = "這是網站要求的。代幣留在你的錢包中，但在該區塊之前無法傳送或交易。";
+"This lock request is not one the wallet can check. Nothing was signed." = "錢包無法檢查此鎖定請求。未簽署任何內容。";
+"The unlock block is outside the allowed range. Nothing was signed." = "解鎖區塊超出允許範圍。未簽署任何內容。";
+"A stake is planned on this phone only. Turn off the custom gateway to approve it." = "質押只在本手機上規劃。請關閉自訂閘道後再核准。";
+"Stake sent" = "質押已傳送";

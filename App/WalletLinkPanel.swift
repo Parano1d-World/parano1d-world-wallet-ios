@@ -1,0 +1,174 @@
+import SwiftUI
+import UIKit
+
+// Build 89 / 287 (owner's screen recordings, 13 Dec 01:34–01:39 CT): every Wallet Link screen (the link review, the
+// address question, a site's request, "back to the site" and any message) is shown on one panel that opens above
+// whatever is already on screen. A link opened from a browser while Settings or another sheet was open used to be
+// dropped without a word, because a second sheet can't open from the app's root while one is showing.
+
+/// Shows the Wallet Link panel above the top-most screen, and closes it when nothing is waiting.
+@MainActor final class WalletLinkPresenter: NSObject, UIAdaptivePresentationControllerDelegate {
+    static let shared = WalletLinkPresenter()
+    /// The panel with the app's shared objects, set by the root view once it has them.
+    var content: (() -> AnyView)?
+    private weak var host: UIViewController?
+    private var shownKind: WalletLinkCenter.PanelKind?
+    private var retrying = false
+    private var closing = false
+
+    func sync() {
+        let center = WalletLinkCenter.shared
+        // Nothing shows over the lock screen: the panel waits for unlock.
+        guard let wallet = center.wallet, !wallet.locked, let kind = center.panelKind else { closeSoon(); return }
+        if let host, host.presentingViewController != nil, !host.isBeingDismissed {
+            if kind != shownKind { shownKind = kind; style(host, kind) }
+            return
+        }
+        guard let content, UIApplication.shared.applicationState != .background,
+              let top = Self.top(), top.transitionCoordinator == nil, !top.isBeingDismissed else { retry(); return }
+        let controller = UIHostingController(rootView: content())
+        style(controller, kind)
+        controller.presentationController?.delegate = self
+        host = controller; shownKind = kind
+        top.present(controller, animated: true)
+    }
+
+    /// Closes the panel a moment later if nothing is waiting by then, so going from a request to "back to the site"
+    /// switches the panel's content instead of closing and reopening it.
+    private func closeSoon() {
+        guard host != nil, !closing else { return }
+        closing = true
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 300_000_000)
+            closing = false
+            let center = WalletLinkCenter.shared
+            if let wallet = center.wallet, !wallet.locked, center.panelKind != nil { sync(); return }
+            guard let host else { return }
+            self.host = nil; shownKind = nil
+            if !host.isBeingDismissed { host.presentingViewController?.dismiss(animated: true) }
+        }
+    }
+
+    private func retry() {
+        guard !retrying else { return }
+        retrying = true
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 400_000_000)
+            retrying = false
+            sync()
+        }
+    }
+
+    private func style(_ controller: UIViewController, _ kind: WalletLinkCenter.PanelKind) {
+        let small = kind == .address || kind == .message || kind == .back
+        // The link review and the address question are answered with a button, never by swiping the panel away.
+        controller.isModalInPresentation = kind == .link || kind == .address
+        guard let sheet = controller.sheetPresentationController else { return }
+        let apply = { sheet.detents = small ? [.medium(), .large()] : [.large()]; sheet.selectedDetentIdentifier = small ? .medium : .large }
+        if controller.presentingViewController == nil { apply() } else { sheet.animateChanges(apply) }
+    }
+
+    /// Swiped closed by the person: closing a request rejects it, as before.
+    func presentationControllerDidDismiss(_ presentationController: UIPresentationController) {
+        let kind = shownKind
+        host = nil; shownKind = nil
+        WalletLinkCenter.shared.closedByPerson(kind)
+    }
+
+    static func top() -> UIViewController? {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let windows = (scenes.filter { $0.activationState == .foregroundActive } + scenes).flatMap(\.windows)
+        var top = (windows.first(where: \.isKeyWindow) ?? windows.first)?.rootViewController
+        while let next = top?.presentedViewController, !next.isBeingDismissed { top = next }
+        return top
+    }
+}
+
+/// The one Wallet Link panel: whichever item is waiting, most urgent first.
+struct WalletLinkPanel: View {
+    @ObservedObject private var center = WalletLinkCenter.shared
+    var body: some View {
+        switch center.panelKind {
+        case .request:
+            if let item = center.pending { SiteNativeReview(item: item).id(item.id) }
+        case .link:
+            if let offer = center.offer { NavigationStack { WalletLinkOfferView(offer: offer) }.id(offer.id) }
+        case .address:
+            if let origin = center.asking { WalletLinkAddressQuestion(origin: origin).padding(28) }
+        case .message:
+            WalletLinkMessageView(text: center.notice ?? "")
+        case .back:
+            if let url = center.backTo { WalletLinkBackView(url: url) }
+        case nil:
+            Color.clear
+        }
+    }
+}
+
+/// The site asks to see the address (p1w_requestAccounts). Same question as before, shown on the panel.
+struct WalletLinkAddressQuestion: View {
+    let origin: String
+    @EnvironmentObject private var wallet: WalletState
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                Text("Connect wallet?").font(.title.bold())
+                Text(origin).font(Theme.headline).textSelection(.enabled)
+                Text("Share your public address with this site for this session. It can't spend anything: every request it makes opens this app's own review and needs Face ID or your app code.")
+                Text(wallet.address).font(.footnote.monospaced()).textSelection(.enabled)
+                Button { wallet.answerSitePrompt(origin, true) } label: { Text("Connect").frame(maxWidth: .infinity) }.buttonStyle(MintButtonStyle())
+                Button("Cancel", role: .cancel) { wallet.answerSitePrompt(origin, false) }.frame(maxWidth: .infinity)
+            }
+        }
+    }
+}
+
+/// A message about a link (expired, already used, ended, no connection), shown on the panel instead of an alert that
+/// could not appear over an open sheet.
+struct WalletLinkMessageView: View {
+    let text: String
+    var body: some View {
+        VStack(spacing: 18) {
+            Image(systemName: "link.badge.plus").font(.system(size: 40)).foregroundStyle(Theme.mint)
+            Text("Wallet Link").font(.title3.bold())
+            Text(L10n.t(text)).font(Theme.body).multilineTextAlignment(.center)
+            Button { WalletLinkCenter.shared.notice = nil } label: { Text("OK").frame(maxWidth: .infinity) }.buttonStyle(MintButtonStyle())
+        }
+        .padding(28).frame(maxHeight: .infinity, alignment: .top)
+    }
+}
+
+/// After a request: back to the site. The ◀ in the corner returns to the same browser tab; "Open the site" can only
+/// open a new tab, so it is the second choice.
+struct WalletLinkBackView: View {
+    let url: URL
+    var body: some View {
+        VStack(spacing: 16) {
+            Image(systemName: "arrow.uturn.backward.circle.fill").font(.system(size: 40)).foregroundStyle(Theme.mint)
+            Text(L10n.f("Back to %@", url.host ?? "")).font(.title3.bold())
+            Text("To go back to the same browser tab, tap ◀ in the top-left corner of the screen.")
+                .font(Theme.subheadline).foregroundStyle(Theme.secondary).multilineTextAlignment(.center)
+            Button { WalletLinkCenter.shared.backTo = nil; UIApplication.shared.open(url) } label: { Text("Open the site").frame(maxWidth: .infinity) }
+                .buttonStyle(MintButtonStyle())
+            Button("Stay here") { WalletLinkCenter.shared.backTo = nil }.frame(maxWidth: .infinity)
+        }
+        .padding(28).frame(maxHeight: .infinity, alignment: .top)
+    }
+}
+
+/// A request or question from a linked site that is still waiting, shown at the top of every screen, Home included.
+struct WalletLinkWaitingBanner: View {
+    @ObservedObject private var center = WalletLinkCenter.shared
+    @EnvironmentObject private var wallet: WalletState
+    var body: some View {
+        if !wallet.locked, let origin = center.pending?.origin ?? center.asking {
+            Button { WalletLinkPresenter.shared.sync() } label: {
+                Label(L10n.f("%@ is waiting for you · Review", URL(string: origin)?.host ?? origin), systemImage: "bell.badge.fill")
+                    .font(Theme.caption.weight(.semibold)).lineLimit(1)
+                    .padding(.horizontal, 14).padding(.vertical, 8)
+                    .background(Capsule().fill(Theme.mint)).foregroundStyle(.black)
+            }
+            .buttonStyle(.plain).padding(.top, 4)
+        }
+    }
+}

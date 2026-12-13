@@ -12,6 +12,7 @@ use noid_poseidon2b::native::compression::Poseidon2bSponge;
 mod messaging;
 mod payment_journal;
 mod payment;
+mod stake_lock;
 
 const LIMIT: usize = 9 * 1024 * 1024;
 // Matches desktop MasterSecret and Paramo1d derivation at address index 0.
@@ -125,6 +126,12 @@ fn run(input: &[u8], secret: Option<&[u8]>) -> Result<Value,String> {
         Some("review") | Some("authorize") => {
             let plan: NativeOperationPlan=serde_json::from_value(request["operation"].clone()).map_err(|_|"Invalid operation plan")?;
             let (value, digest)=review(&plan)?;
+            // Build 89 (ONE staking): a stake is signed only as exactly the approved lock, and a transfer signed
+            // without lock terms can never lock anything.
+            match request.get("expected_lock") {
+                Some(terms) if !terms.is_null() => stake_lock::verify_lock(&plan,&stake_lock::ExpectedLock::parse(terms)?)?,
+                _ => stake_lock::refuse_unexpected_lock(&plan)?,
+            }
             if request["op"] == "review" { return Ok(json!({"review":value,"review_hash":digest})); }
             if request["approved_review_hash"].as_str()!=Some(digest.as_str()) { return Err("Approval does not match canonical review".into()); }
             let bytes=Zeroizing::new(<[u8;32]>::try_from(secret.ok_or("Missing secret")?).map_err(|_|"Secret length")?);

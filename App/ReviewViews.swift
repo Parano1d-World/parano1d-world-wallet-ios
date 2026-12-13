@@ -155,6 +155,11 @@ struct OperationReview:View {
     @State private var tokenName:String?
     @AppStorage("externalMedia") private var artwork = true
     private var isTrade:Bool {request["action"] as? String=="trade"}
+    /// Build 89/287 (ONE staking): a website's lock, planned as a transfer to this wallet's own address.
+    private var stake:SiteStake? {SiteStake.from(request)}
+    /// What the planner and verifier see: the transfer itself, without the lock marker.
+    private var plannerRequest:[String:Any] {var r=request;r.removeValue(forKey:SiteStake.marker);return r}
+    private var lockTerms:[String:Any] {stake.map {["expected_lock":$0.terms]} ?? [:]}
     private var tradeAsset:String? {isTrade ? request["asset_id"] as? String : nil}
     private var impact:Double? {
         guard let asset=tradeAsset else{return nil}
@@ -164,6 +169,7 @@ struct OperationReview:View {
     var body:some View {
         NavigationStack { ScrollView { VStack(alignment:.leading,spacing:20) {
             Text("Review exact terms").font(.title2.bold())
+            if let stake { StakeReviewRows(stake:stake,tip:node.verifiedHeight) }
             if working { ProgressView { VStack(alignment: .leading, spacing: 3) { Text(node.paymentStage ?? "Verifying…"); Text("Keep the app open.").font(Theme.caption).foregroundStyle(Theme.secondary) } } }
             if let checked {
                 if let approvedRequest=checked["request"] as? [String:Any] {
@@ -202,7 +208,7 @@ struct OperationReview:View {
                 if isTrade,let siteOrigin {
                     TradeLimitReviewRow(origin:siteOrigin,value:TradeLimits.value(request:request,review:checked))
                 }
-                if siteOrigin != nil,SiteTransferCheck.applies(request) {
+                if siteOrigin != nil,stake == nil,SiteTransferCheck.applies(request) {
                     Label("A website asked for this. It sends your tokens or NFT to another wallet and can't be undone. Check the recipient.",systemImage:"exclamationmark.octagon.fill")
                         .font(Theme.caption.weight(.semibold)).foregroundStyle(.red)
                 }
@@ -267,14 +273,15 @@ struct OperationReview:View {
             guard active(token) else{return}
             let plan:[String:Any]
             if let config {
+                guard stake == nil else{throw AppFailure("A stake is planned on this phone only. Turn off the custom gateway to approve it.")}
                 plan=try await GatewayClient(config).query(["kind":"plan","owner":owner,"parent":parent,"request":request])
             } else {
                 guard let root=wallet.accounts.first(where:{$0.index==0})?.address else{throw AppFailure("Signing wallet unavailable.")}
-                plan=try await node.paymentOperation(["op":"native_prepare","owner":owner,"account_index":wallet.selectedIndex,"expected_parent_hash":parent,"request":request,"journal_directory":PaymentStorage.directory(root:root).path])
+                plan=try await node.paymentOperation(["op":"native_prepare","owner":owner,"account_index":wallet.selectedIndex,"expected_parent_hash":parent,"request":plannerRequest,"journal_directory":PaymentStorage.directory(root:root).path].merging(stake.map {[SiteStake.marker:$0.unlockHeight] as [String:Any]} ?? [:]) {$1})
             }
             guard plan["owner"] as? String==owner else{throw AppFailure("Plan belongs to another wallet.")}
-            let input:[String:Any]=["native_plan":plan,"expected_request":request,"expected_chain":chain,"expected_parent_hash":parent,"maximum_fee_micronoid":"100000"]
-            let response=try await NativeCore.shared.call(["op":"review","operation":input])
+            let input:[String:Any]=["native_plan":plan,"expected_request":plannerRequest,"expected_chain":chain,"expected_parent_hash":parent,"maximum_fee_micronoid":"100000"]
+            let response=try await NativeCore.shared.call(["op":"review","operation":input].merging(lockTerms) {$1})
             guard active(token) else{return}
             guard wallet.address==owner,GatewayConfiguration.saved==config else{throw AppFailure("Wallet or gateway settings changed. Retry preparation with the current settings.")}
             guard let review=response["review"] as? [String:Any],let hash=response["review_hash"] as? String,!hash.isEmpty else{throw AppFailure("The native verifier returned an incomplete review. No authorization was started. Retry preparation.")}
@@ -330,7 +337,7 @@ struct OperationReview:View {
                 }
                 // Build 85 (review 11 Dec): a website asking to move tokens or an NFT out of the wallet gets one extra step,
                 // whatever the size: the key passphrase if set, otherwise typing the recipient's last 4 characters.
-                if siteOrigin != nil,let tail=SiteTransferCheck.recipientTail(request) {
+                if siteOrigin != nil,stake == nil,let tail=SiteTransferCheck.recipientTail(request) {
                     if KeySeal.enabled {
                         if !KeySeal.asksEveryApproval {
                             let phrase=try await PassphraseChoice.request(reason:"Approve a transfer a website asked for")
@@ -353,7 +360,7 @@ struct OperationReview:View {
                 try await WatchBridge.shared.confirmOnWatchIfRequired(title:"Approve this token or NFT transaction",recipient:operation["to"] as? String ?? "",amount:nil,fee:Amounts.format(checked?["fee_micronoid"] as? String ?? ""))
                 guard active(token) else{return}
                 self.operation=nil
-                let signed=try await WalletVault.shared.authorizeNative(["operation":operation,"approved_review_hash":hash],context:context)
+                let signed=try await WalletVault.shared.authorizeNative(["operation":operation,"approved_review_hash":hash].merging(lockTerms) {$1},context:context)
                 guard active(token) else{return}
                 guard signed["txid"] as? String==id,let intent=signed["intent_hex"] as? String,!intent.isEmpty else{throw AppFailure("The signing result did not match the reviewed transaction. Nothing was submitted from this screen. Check saved authorization in Send before retrying.")}
                 self.operation=nil
@@ -363,7 +370,7 @@ struct OperationReview:View {
                 guard submitted["txid"] as? String==id else{throw AppFailure("Submission identity mismatch. Saved authorization retained; check settlement before retrying.")}
                 if let root=wallet.accounts.first(where:{$0.index==0})?.address {
                     let action=request["action"] as? String ?? ""
-                    let kind=action == "transfer_nft" ? "NFT sent" : action == "transfer_token" ? "Token sent" : action == "trade" ? "Swap" : "Native asset transaction"
+                    let kind=stake != nil ? "Stake" : action == "transfer_nft" ? "NFT sent" : action == "transfer_token" ? "Token sent" : action == "trade" ? "Swap" : "Native asset transaction"
                     try? await LocalPaymentHistory.shared.record(root:root,owner:wallet.address,id:id,kind:kind,
                         recipient:request["recipient"] as? String,assetID:request["asset_id"] as? String,
                         collectionID:request["collection_id"] as? String,serial:request["serial"] as? String,
@@ -374,7 +381,7 @@ struct OperationReview:View {
                 let item=WalletActivityNotifications.itemLabel(request)
                 let action=request["action"] as? String
                 WalletActivityNotifications.sent(txid:id,fee:checked?["fee_micronoid"] as? String,recipient:request["recipient"] as? String,item:item,
-                    title:action == "transfer_nft" ? "NFT sent" : action == "transfer_token" ? "Tokens sent" : action == "trade" ? "Swap sent" : "Transaction sent")
+                    title:stake != nil ? "Stake sent" : action == "transfer_nft" ? "NFT sent" : action == "transfer_token" ? "Tokens sent" : action == "trade" ? "Swap sent" : "Transaction sent")
                 if ["transfer_nft","transfer_token"].contains(action ?? "") {SendOutcome.finish("Sent "+(item ?? "item")+" · confirming");dismiss()}
                 onSubmitted?(id)
             }catch{if active(token){self.error=error.localizedDescription+(self.operation==nil ? " Any saved authorization remains available in Send." : " No authorization was started.")}}

@@ -1,4 +1,4 @@
-# Security review: Parano1d World Wallet 1.0.0 (build 88)
+# Security review: Parano1d World Wallet 1.0.0 (build 89)
 
 **Date:** 13 December 2026 · **Scope:** the source in this repository (App Store edition) and the Parano1d World alert service it can optionally use.
 
@@ -8,8 +8,8 @@
 
 | Area | How it was checked | Result |
 | --- | --- | --- |
-| App behaviour | The full XCTest suite (`Scripts/test-public.sh`) | 299 tests, 0 failures |
-| Wallet core and on-device node | `cargo test --locked` for `Node/` and `Native/` | Node: 60 tests, 0 failures (node code unchanged since build 86). A dependency advisory gate (`Scripts/audit-deps.sh`) runs first and passed. The wallet core's tests run as part of every build |
+| App behaviour | The full XCTest suite (`Scripts/test-public.sh`) | 304 tests, 0 failures |
+| Wallet core and on-device node | `cargo test --locked` for `Node/` and `Native/` | Node: 61 tests, 0 failures, run on the same planner files in the publisher's test edition for this build (the stake planning change below). Wallet core: 66 tests, 0 failures, including the stake lock checks. A dependency advisory gate (`Scripts/audit-deps.sh`) runs first and passed. The wallet core's tests run as part of every build |
 | Verifier additions | Verifier tests for the sealed verification record and the asset State guard | passed |
 | Live chain | A fresh sync from an empty folder, a second sync on saved data, and a peer-only balance check, all against mainnet | passed (see "What went wrong during this review") |
 | Edition rules | `Scripts/check-public-edition.py`: no exchange, token market, NFT sale, in-app website browser or key export to websites | passed |
@@ -46,7 +46,7 @@ Without instant wallet alerts, nothing about your wallets is sent to the alert s
 
 ## What went wrong during this review, and what was done
 
-Problems found while preparing builds 36 to 88. Each was fixed before the build that carries it was released.
+Problems found while preparing builds 36 to 89. Each was fixed before the build that carries it was released.
 
 | Finding | Fix |
 | --- | --- |
@@ -137,6 +137,14 @@ Problems found while preparing builds 36 to 88. Each was fixed before the build 
 | (Feature) A computer could not start a move by showing a code | The desktop wallet can show a sender QR (`P1WMV1:S`) that the phone scans. The QR holds only a session id, a one-time public key and 1 to 4 private-network addresses; anything else is refused. Both 6-digit codes are still typed before anything is sent or accepted, and a test checks the shared vectors and 7 malformed codes |
 | The phone and Watch widgets had no shared App Group in their signed entitlements, so the widgets could not read what the app saved for them | Each widget and the Watch app now declare their App Group, and the build checks that all three entitlement files contain it. Widgets show only what the app already chose to share with them |
 | A shared gift card picture could show the amount typed in before the card was funded, and more than the card actually held (tester report: the picture said 10,000 NOID, the card held 0.1) | Share, Email, Text and Print stay off until the card's funding is seen, and the picture shows what the card holds, never more. A card holding less than was typed says so in orange; an empty card says it is empty. The amount is shown once with a single NOID label |
+| A Wallet Link opened from a browser while another screen was open (Settings, a scanner) was dropped without a word; so were a linked site's address question and requests (tester recordings, 13 Dec) | Every Wallet Link screen now opens on one panel above whatever is showing, never over the lock screen. After Link the panel waits for the site's first address request and answers it there; when the app returns to the front every link asks the relay at once; a waiting request shows as a banner on every screen. An expired or used link says so |
+| The "paste the link" row's button took taps anywhere on the row, so tapping the field cleared it | The button is its own control, Return submits, and text that isn't a Wallet Link stays with a plain error |
+| A link stayed open after the person switched to another account | Each link remembers the address approved for it; a different account ends the link with a notice, so the site must ask again |
+| A gift card could be funded with a different amount than its picture showed (tester report: a 9,999 NOID picture on a card holding 0.1) | Funding a gift card sends exactly the card's amount (not editable; review and signing refuse anything else). No card picture is drawn until the card's address is seen holding NOID, and the picture, message and printed card then show exactly what it holds. Send and print options appear only after that |
+| (Feature) A website could not ask this wallet to lock tokens (staking) | A site's lock request (asset, units, unlock block; no recipient) is planned on the phone as a transfer to the wallet's own address with the first output locked until that block. Before review and again before signing, the wallet core checks the transaction's own bytes: a transfer of that asset from this wallet, every token output the wallet's own, exactly one locked, with exactly the approved units and block, first in order, and the block within 90 days. The review says the tokens can't be sent or traded until then and that early unlock is not possible |
+| A token or NFT transfer could have carried a time-locked output the person never asked for | Any plan signed without lock terms is refused if a token or NFT output is time-locked. A stake can only be signed as a stake |
+| A confirmed swap said only that an asset transaction was confirmed | "Trade confirmed" shows what was sent and what was received as quoted on this phone; with Hide balances on, no amounts; never an address |
+| Locked tokens looked the same as spendable ones on Home | Home shows how much of a token is locked and until which block; sending already skipped locked outputs |
 
 ## Known limits
 
@@ -144,6 +152,7 @@ Problems found while preparing builds 36 to 88. Each was fixed before the build 
 - **The Bluetooth hand-off to the internet is new in build 61** and had not been tried across three physical phones when this was written. It passes on only signed, encrypted packets exactly as received.
 - **One advisory waits for an upstream release.** curve25519-dalek 4.x (RUSTSEC-2026-0620) comes in through `crypto_box` 0.9.1, the newest stable release of the message-encryption library. Its only release on curve25519-dalek 5 is a pre-release, and moving encryption onto a pre-release would be a step down. The bug is in the AVX-512 backend, which is only compiled on nightly Rust with a special compiler flag. This wallet builds with a pinned stable Rust release, and a build guard fails the build if nightly Rust or that flag is ever turned on. It will be taken when `crypto_box` 0.10 is released. `bincode` 1.x and `paste` are flagged as unmaintained (no known vulnerability).
 - **Move to another device is new in build 86** and had not been tried between physical devices when this was written.
+- **Approving a stake (token lock) is new in build 89** and had not been tried on a physical device with a live site when this was written. Its test data includes a test-only key made of repeated 07 bytes; it holds nothing.
 - **Wallet Link is new in build 77** and had not been tried on a physical device with a live site when this was written.
 - **No certified audit yet.** One outside peer review has been done (see the table above). Treat this document as a description to verify, not as proof.
 - **The first launch after each update verifies in full.** The sealed record is tied to the app build on purpose.
@@ -160,5 +169,3 @@ shasum -a 256 -c <(python3 -c "import json;[print(v+'  '+k) for k,v in json.load
 ```
 
 `GITHUB-SOURCE-MANIFEST.json` lists the SHA-256 of every source file, and `Vendor/sources.json` pins the upstream code.
-
-Build 88 note: this published source differs from the uploaded build 88 in one code comment only (in `App/DeviceMove.swift`), which named an internal planning note and now names the shared P1WMV1 specification. Comments are not compiled, so the app is unchanged; the next build is made from this exact text.

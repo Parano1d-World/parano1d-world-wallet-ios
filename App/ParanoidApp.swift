@@ -460,6 +460,9 @@ struct RootView: View {
             return .handled
         })
         .onOpenURL { url in
+            // Build 89/287 (A1): a Wallet Link can arrive here as well as through the web-link handoff; open() shows one
+            // review even if both deliver it.
+            if WalletLinkProtocol.parse(url.absoluteString) != nil { WalletLinkCenter.shared.open(url.absoluteString); return }
             // Gift card: paramo1d://claim?v=2&c=… (the website's "Open in the app" button), same fields as the web link.
             if url.scheme?.lowercased()=="paramo1d",url.host?.lowercased()=="claim",let query=url.query,!query.isEmpty {
                 let web="https://parano1dworld.com/#Claim?"+query
@@ -1106,6 +1109,9 @@ struct WalletHome: View {
                             Spacer()
                             VStack(alignment:.trailing,spacing:4) {
                                 Text(wallet.amount(Amounts.format(item.text("units")) ?? "—")).monospacedDigit().privacySensitive()
+                                if let locked = Amounts.format(item.text("locked_units")), let until = UInt64(item.text("locked_until")) {
+                                    Label(lockedLine(locked, until: until), systemImage: "lock.fill").font(Theme.caption2).foregroundStyle(Theme.secondary).privacySensitive()
+                                }
                                 Text(wallet.amount(tokenUSD(item) ?? (displayedBalance == nil ? "USD after the balance check" : "USD value unavailable"))).font(Theme.caption).foregroundStyle(Theme.secondary).privacySensitive()
                             }
                         }.padding(.vertical,10).overlay(alignment:.top) {Divider()}
@@ -1202,18 +1208,33 @@ struct WalletHome: View {
             }
         }
     }
+    /// "12.5 locked until block 652,433 (about 3 Mar)": 30 s a block from the verified tip.
+    private func lockedLine(_ amount: String, until: UInt64) -> String {
+        let block = until.formatted(.number)
+        guard let tip = node.verifiedHeight, until > tip else { return L10n.f("%@ locked until block %@", wallet.amount(amount), block) }
+        let date = Date().addingTimeInterval(Double(min(until - tip, 10_000_000)) * 30).formatted(date: .abbreviated, time: .omitted)
+        return L10n.f("%@ locked until block %@ (about %@)", wallet.amount(amount), block, date)
+    }
     private var tokenPositions: [NativeItem] {
         let hidden = HiddenAssets.decode(rawHidden)
         let groups = Dictionary(grouping: live.holdings.filter { $0.type == "token" && $0.text("owner") == wallet.address && !HiddenAssets.hides(hidden, $0) }, by: \.asset)
         return groups.keys.sorted().compactMap { asset in
             guard let entries = groups[asset], let first = entries.first else { return nil }
-            var units: UInt64 = 0
+            var units: UInt64 = 0, locked: UInt64 = 0, until: UInt64 = 0
+            // Build 89/287 (staking): an output whose unlock block is past the verified tip is locked. It counts in the
+            // total but can't be sent (the planner already skips it); Home says how much and until which block.
+            let tip = node.verifiedHeight
             for entry in entries {
                 guard let value = UInt64(entry.text("units")) else { return nil }
                 let (sum, overflow) = units.addingReportingOverflow(value)
                 guard !overflow else { return nil }; units = sum
+                if let tip, let unlock = UInt64(entry.text("unlock_height")), unlock > tip &+ 1 {
+                    let (l, o) = locked.addingReportingOverflow(value); if !o { locked = l }
+                    until = max(until, unlock)
+                }
             }
             var fields = first.fields; fields["units"] = String(units)
+            if locked > 0 { fields["locked_units"] = String(locked); fields["locked_until"] = String(until) }
             return NativeItem(fields: fields)
         }
     }

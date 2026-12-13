@@ -284,11 +284,18 @@ import UIKit
         try? await LocalPaymentHistory.shared.verifiedStatus(root:root,id:receipt.transactionID,status:"Finalized · verified on phone")
         let native=entry["local_native_request"] as? [String:Any]
         let action=native?["action"] as? String
+        if action == "trade" {
+            // Build 89/287: a swap says what was sent and received, from this phone's record of the reviewed swap.
+            let file=try? PaymentStorage.directory(root:root).appendingPathComponent("display-"+receipt.transactionID+".json")
+            let row=file.flatMap {try? Data(contentsOf:$0)}.flatMap {try? JSONSerialization.jsonObject(with:$0) as? [String:Any]} ?? [:]
+            WalletActivityNotifications.tradeConfirmed(txid:receipt.transactionID,row:row,request:native)
+        } else {
         WalletActivityNotifications.finalizedSend(txid:receipt.transactionID,
             amountMicronoid:native == nil ? entry["local_amount"] as? String : nil,
             fee:entry["local_fee"] as? String,
             recipient:(entry["recipient"] as? String) ?? (native?["recipient"] as? String),
             title:action == "transfer_nft" ? "NFT transfer confirmed" : action == "transfer_token" ? "Token transfer confirmed" : native != nil ? "Asset transaction confirmed" : "Payment confirmed")
+        }
         NotificationCenter.default.post(name:changed,object:nil)
         NotificationCenter.default.post(name:LocalPaymentHistory.changed,object:nil)
         return true

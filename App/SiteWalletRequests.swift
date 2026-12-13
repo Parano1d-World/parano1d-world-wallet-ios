@@ -60,6 +60,10 @@ import SwiftUI
         }
     }
     /// A clean copy of the site's request, or nil if it isn't exactly one of the allowed shapes.
+    /// Build 89/287 (staking handoff, 13 Dec): a website's ONE lock request. This wallet's signing engine can't review a
+    /// lock plan yet, so it is refused with a plain message and nothing is signed.
+    static func isStakeLock(_ raw: Any?) -> Bool { (raw as? [String: Any])?["action"] as? String == "lock_token" }
+    static let stakingOff = "This wallet does not offer staking yet. Nothing was signed."
     static func clean(_ raw: Any?) -> [String: Any]? {
         guard let r = raw as? [String: Any], let action = r["action"] as? String, let spec = spec(action, r) else { return nil }
         guard r.keys.allSatisfy({ $0 == "action" || spec[$0] != nil }) else { return nil }
@@ -142,6 +146,76 @@ struct SiteTradesToggle: View {
         } message: {
             Text("Only for testing with a small wallet. Each request still opens this app's own review. Disconnecting the site turns this off.")
         }
+    }
+}
+
+/// Build 89/287 (ONE staking; owner 13 Dec: approvals only, no staking screen on the phone). A website asks to lock
+/// tokens: `{ action: "lock_token", asset_id, units, unlock_height }`, nothing else. The phone plans it itself as a
+/// transfer to this wallet's own address whose first output is locked until that block, checks the plan's bytes are
+/// exactly that lock before signing (Native `verify_lock`), and the site gets only the transaction id.
+struct SiteStake: Equatable {
+    static let marker = "lock_unlock_height"
+    static let oneAsset = "d39e112bd3b6fb5bc3d26e9a32676a888850d11de25c8390cd8b5a18e7de4eb8"
+    /// The longest published lock (90 days at 2,880 blocks a day) plus the website's margin.
+    static let maxBlocks: UInt64 = 90 * 2880 + 64
+    let asset: String
+    let units: String
+    let unlockHeight: UInt64
+
+    static func parse(_ raw: Any?) -> SiteStake? {
+        guard let r = raw as? [String: Any], r["action"] as? String == "lock_token",
+              Set(r.keys) == ["action", "asset_id", "units", "unlock_height"],
+              let asset = r["asset_id"] as? String, asset.count == 64, asset.allSatisfy({ "0123456789abcdef".contains($0) }),
+              let units = r["units"] as? String, (1...20).contains(units.count), units.allSatisfy({ $0.isASCII && $0.isNumber }),
+              !(units.count > 1 && units.hasPrefix("0")), let amount = UInt64(units), amount > 0,
+              let n = r["unlock_height"] as? NSNumber, let h = UInt64(n.stringValue), h > 0, h < (1 << 53) else { return nil }
+        return SiteStake(asset: asset, units: units, unlockHeight: h)
+    }
+    /// The planner's request: a transfer of these units to this wallet's own address, marked with the unlock block.
+    func request(owner: String) -> [String: Any] {
+        ["action": "transfer_token", "asset_id": asset, "units": units, "recipient": owner, Self.marker: unlockHeight]
+    }
+    /// A stake carried through the review (`request(owner:)`), or nil for anything else.
+    static func from(_ request: [String: Any]) -> SiteStake? {
+        guard request["action"] as? String == "transfer_token", let asset = request["asset_id"] as? String,
+              let units = request["units"] as? String,
+              let h = (request[marker] as? UInt64) ?? (request[marker] as? NSNumber).flatMap({ UInt64($0.stringValue) }) else { return nil }
+        return SiteStake(asset: asset, units: units, unlockHeight: h)
+    }
+    /// The terms the signer checks the plan against.
+    var terms: [String: Any] { ["asset_id": asset, "units": units, "unlock_height": unlockHeight] }
+    /// After the block the transaction goes into (verified tip + 1), and no further than the longest lock.
+    static func inRange(_ h: UInt64, tip: UInt64) -> Bool {
+        let candidate = tip &+ 1
+        return candidate > tip && h > candidate && h <= candidate &+ maxBlocks
+    }
+    var amountLabel: String {
+        let shown = Amounts.format(units) ?? units
+        return asset == Self.oneAsset ? shown + " ONE" : L10n.f("%@ of token %@", shown, String(asset.prefix(6)) + "…")
+    }
+    func blockLabel(tip: UInt64?) -> String {
+        let block = unlockHeight.formatted(.number)
+        guard let tip, unlockHeight > tip else { return block }
+        let date = Date().addingTimeInterval(Double(min(unlockHeight - tip, 10_000_000)) * 30).formatted(date: .abbreviated, time: .omitted)
+        return L10n.f("%@ · about %@", block, date)
+    }
+}
+
+/// The stake's terms at the top of the review, in the website's wording.
+struct StakeReviewRows: View {
+    let stake: SiteStake
+    let tip: UInt64?
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Stake ONE (lock tokens)").font(.title3.bold())
+            LabeledContent("Lock", value: stake.amountLabel)
+            LabeledContent("Unlocks at block", value: stake.blockLabel(tip: tip))
+            LabeledContent("Stays at", value: L10n.t("your own address"))
+            LabeledContent("Early unlock", value: L10n.t("not possible"))
+            Label("A website asked for this. The tokens stay in your wallet but can't be sent or traded until that block.", systemImage: "lock.fill")
+                .font(Theme.caption.weight(.semibold)).foregroundStyle(.orange)
+        }
+        .padding(14).themedCard(14)
     }
 }
 
