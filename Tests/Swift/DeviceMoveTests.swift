@@ -41,6 +41,29 @@ final class DeviceMoveTests: XCTestCase {
         XCTAssertEqual(DeviceMove.parseHello(hello, sid: hex(sid)), hex(senderPublic))
         XCTAssertNil(DeviceMove.parseHello(hello, sid: Data(count: 16)), "a hello for another session is refused")
     }
+    /// `P1WMV1:S`: a desktop shows the QR and this phone scans it (vectors from plans/p1wmv1-vectors.json).
+    func testSenderOfferFromADesktop() throws {
+        let senderOffer = "P1WMV1:S:OrkNJcpWF4PTj-0f-e8HgA:BAVs3cGoKQNRJK3BXxj3NJIjDR2plU5nYdUqbna4L_Lom9SAFNv4u7U5tuhxpaznvdU16eXMkfqFTLOzEics690:t:desktop:192.168.1.30:50200"
+        let parsed = try XCTUnwrap(DeviceMove.parseSenderOffer(senderOffer))
+        XCTAssertEqual(parsed.sid, hex(sid)); XCTAssertEqual(parsed.publicKey, hex(senderPublic)); XCTAssertEqual(parsed.endpoints, ["192.168.1.30:50200"])
+        XCTAssertEqual(DeviceMove.helloText(sid: parsed.sid, publicKey: hex(receiverPublic)),
+                       "P1WMV1:H:OrkNJcpWF4PTj-0f-e8HgA:BNAApy3BRa6Mrj4h-SDKPrbD0_aSmpjP4Or41Y3HnA_-_9Anfa1GJ_aYlfCpcAmhAWwx5wRxIaeIOgVM2tsxpsA")
+        // Same keys and both codes as the ordinary direction.
+        let r = try P256.KeyAgreement.PrivateKey(rawRepresentation: hex(receiverPrivate))
+        let keys = DeviceMove.keys(shared: try DeviceMove.shared(r, theirs: parsed.publicKey), sid: parsed.sid, receiverKey: r.publicKey.x963Representation, senderKey: parsed.publicKey)
+        XCTAssertEqual(keys.code, "062699"); XCTAssertEqual(keys.senderCode, "831829")
+        let refused = [
+            senderOffer.replacingOccurrences(of: ":t:desktop:", with: ":q:desktop:"),
+            senderOffer.replacingOccurrences(of: ":t:desktop:", with: ":qt:desktop:"),
+            senderOffer.replacingOccurrences(of: "192.168.1.30:50200", with: ""),
+            senderOffer.replacingOccurrences(of: ":desktop:", with: ":ios:"),
+            senderOffer.replacingOccurrences(of: "192.168.1.30", with: "8.8.8.8"),
+            senderOffer.replacingOccurrences(of: "P1WMV1:S", with: "P1WMV1:O"),
+            senderOffer + "," + Array(repeating: "10.0.0.1:2000", count: 4).joined(separator: ","),
+        ]
+        for bad in refused { XCTAssertNil(DeviceMove.parseSenderOffer(bad), bad) }
+        XCTAssertNil(DeviceMove.parseOffer(senderOffer), "an S offer is never read as a receiver's offer")
+    }
     func testOffersThatPointAnywhereElseAreRefused() {
         let base = offer.replacingOccurrences(of: "192.168.1.20:50123", with: "")  // "...:qt:ios:" with no address
         for bad in [

@@ -100,7 +100,7 @@ targets:
         HEADER_SEARCH_PATHS: ["$(inherited)", "$(BUILT_PRODUCTS_DIR)/include/ParanoidCore", "$(BUILT_PRODUCTS_DIR)/include/ParanoidNode"]
         OTHER_LDFLAGS: ["$(inherited)", "-liconv"]
         MARKETING_VERSION: 1.0.0
-        CURRENT_PROJECT_VERSION: 86
+        CURRENT_PROJECT_VERSION: 88
   Parano1dWatch:
     type: application
     platform: watchOS
@@ -108,6 +108,9 @@ targets:
       - path: WatchApp
     entitlements:
       path: WatchApp/ParanoidWatch.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.com.koajent.parano1d.wallet.watch
     dependencies:
       - target: Parano1dWatchWidgets
         embed: true
@@ -124,7 +127,7 @@ targets:
         SKIP_INSTALL: YES
         TARGETED_DEVICE_FAMILY: '4'
         MARKETING_VERSION: 1.0.0
-        CURRENT_PROJECT_VERSION: 86
+        CURRENT_PROJECT_VERSION: 88
   Parano1dWatchWidgets:
     type: app-extension
     platform: watchOS
@@ -133,6 +136,9 @@ targets:
       - path: WatchApp/WatchGroup.swift
     entitlements:
       path: WatchWidgets/ParanoidWatchWidgets.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.com.koajent.parano1d.wallet.watch
     info:
       path: WatchWidgets/Info.plist
       properties:
@@ -148,7 +154,7 @@ targets:
         SKIP_INSTALL: YES
         TARGETED_DEVICE_FAMILY: '4'
         MARKETING_VERSION: 1.0.0
-        CURRENT_PROJECT_VERSION: 86
+        CURRENT_PROJECT_VERSION: 88
   Parano1dPhoneWidgets:
     type: app-extension
     platform: iOS
@@ -157,6 +163,9 @@ targets:
       - path: App/PhoneWidgetData.swift
     entitlements:
       path: PhoneWidgets/PhoneWidgets.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.com.koajent.parano1d.wallet.widgets
     info:
       path: PhoneWidgets/Info.plist
       properties:
@@ -172,7 +181,7 @@ targets:
         SKIP_INSTALL: YES
         TARGETED_DEVICE_FAMILY: '1,2'
         MARKETING_VERSION: 1.0.0
-        CURRENT_PROJECT_VERSION: 86
+        CURRENT_PROJECT_VERSION: 88
   Parano1dPublicTests:
     type: bundle.unit-test
     platform: iOS

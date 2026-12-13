@@ -1,6 +1,6 @@
-# Security review: Parano1d World Wallet 1.0.0 (build 86)
+# Security review: Parano1d World Wallet 1.0.0 (build 88)
 
-**Date:** 12 December 2026 · **Scope:** the source in this repository (App Store edition) and the Parano1d World alert service it can optionally use.
+**Date:** 13 December 2026 · **Scope:** the source in this repository (App Store edition) and the Parano1d World alert service it can optionally use.
 
 **What this is, and what it is not.** This is the publisher's own review, written by the team that builds the wallet. It is not an independent third-party audit, and it should not be read as one. It is published so that anyone can check the claims against the code. If you find something wrong, see `SECURITY.md`.
 
@@ -8,8 +8,8 @@
 
 | Area | How it was checked | Result |
 | --- | --- | --- |
-| App behaviour | The full XCTest suite (`Scripts/test-public.sh`) | 298 tests, 0 failures |
-| Wallet core and on-device node | `cargo test --locked` for `Node/` and `Native/` | Node: 60 tests, 0 failures. A dependency advisory gate (`Scripts/audit-deps.sh`) runs first and passed. The wallet core's tests run as part of every build |
+| App behaviour | The full XCTest suite (`Scripts/test-public.sh`) | 299 tests, 0 failures |
+| Wallet core and on-device node | `cargo test --locked` for `Node/` and `Native/` | Node: 60 tests, 0 failures (node code unchanged since build 86). A dependency advisory gate (`Scripts/audit-deps.sh`) runs first and passed. The wallet core's tests run as part of every build |
 | Verifier additions | Verifier tests for the sealed verification record and the asset State guard | passed |
 | Live chain | A fresh sync from an empty folder, a second sync on saved data, and a peer-only balance check, all against mainnet | passed (see "What went wrong during this review") |
 | Edition rules | `Scripts/check-public-edition.py`: no exchange, token market, NFT sale, in-app website browser or key export to websites | passed |
@@ -46,7 +46,7 @@ Without instant wallet alerts, nothing about your wallets is sent to the alert s
 
 ## What went wrong during this review, and what was done
 
-Problems found while preparing builds 36 to 86. Each was fixed before the build that carries it was released.
+Problems found while preparing builds 36 to 88. Each was fixed before the build that carries it was released.
 
 | Finding | Fix |
 | --- | --- |
@@ -133,6 +133,10 @@ Problems found while preparing builds 36 to 86. Each was fixed before the build 
 | Trading laws differ by country, and the app had no way to stop approving a site's trade where it isn't allowed | A remote switch: a small file signed with the publisher's offline Ed25519 key (pinned in the app) can turn trade approvals off by country. Region comes from the device setting and App Store country, on the device. A forged, changed or older file is ignored, and an expired one keeps its lists. Sending, receiving and balances are never affected |
 | Wording on the wallet's screens could have read as promoting a token | A build check now fails on such wording; the app shows facts only |
 | The pinned verifier's dependency tree carried libsqlite3-sys 0.30 (RUSTSEC-2026-0459), used only by its relay member | rusqlite 0.41 with libsqlite3-sys 0.39.1. Relay and verifier tests pass, and the advisory gate no longer has an exception for it |
+| "Move to another device" read as a one-way move only, though the copy can also keep several devices in step | Renamed "Move or sync devices", with "Send my wallets" and "Get wallets from my other device". It is still a one-time copy that the person starts on both devices; nothing syncs on its own |
+| (Feature) A computer could not start a move by showing a code | The desktop wallet can show a sender QR (`P1WMV1:S`) that the phone scans. The QR holds only a session id, a one-time public key and 1 to 4 private-network addresses; anything else is refused. Both 6-digit codes are still typed before anything is sent or accepted, and a test checks the shared vectors and 7 malformed codes |
+| The phone and Watch widgets had no shared App Group in their signed entitlements, so the widgets could not read what the app saved for them | Each widget and the Watch app now declare their App Group, and the build checks that all three entitlement files contain it. Widgets show only what the app already chose to share with them |
+| A shared gift card picture could show the amount typed in before the card was funded, and more than the card actually held (tester report: the picture said 10,000 NOID, the card held 0.1) | Share, Email, Text and Print stay off until the card's funding is seen, and the picture shows what the card holds, never more. A card holding less than was typed says so in orange; an empty card says it is empty. The amount is shown once with a single NOID label |
 
 ## Known limits
 
@@ -157,4 +161,4 @@ shasum -a 256 -c <(python3 -c "import json;[print(v+'  '+k) for k,v in json.load
 
 `GITHUB-SOURCE-MANIFEST.json` lists the SHA-256 of every source file, and `Vendor/sources.json` pins the upstream code.
 
-Build 86 note: this published source differs from the uploaded build 86 in two code comments only (in `App/DeviceMove.swift` and `Tests/Swift/DeviceMoveTests.swift`), which named an internal planning note and now name the shared P1WMV1 specification. Comments are not compiled, so the app is unchanged; the next build is made from this exact text.
+Build 88 note: this published source differs from the uploaded build 88 in one code comment only (in `App/DeviceMove.swift`), which named an internal planning note and now names the shared P1WMV1 specification. Comments are not compiled, so the app is unchanged; the next build is made from this exact text.

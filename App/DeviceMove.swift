@@ -99,6 +99,24 @@ enum DeviceMove {
         }
         return Offer(sid: sid, publicKey: key, canScan: caps.contains("q"), platform: platform, endpoints: endpoints)
     }
+    /// `P1WMV1:S` (agreed 12 Dec 2026, in the shared P1WMV1 specification): a desktop, which has no camera, sends
+    /// and shows the QR; this phone scans it, connects and answers with its hello. Roles, keys and both codes are unchanged.
+    struct SenderOffer: Equatable { let sid: Data; let publicKey: Data; let endpoints: [String] }
+    static func parseSenderOffer(_ text: String) -> SenderOffer? {
+        guard text.utf8.count <= 300 else { return nil }
+        let f = text.split(separator: ":", omittingEmptySubsequences: false).map(String.init)
+        guard f.count >= 7, f[0] == "P1WMV1", f[1] == "S", let sid = unb64u(f[2]), sid.count == 16,
+              let key = unb64u(f[3]), validPoint(key), f[4] == "t", f[5] == Platform.desktop.rawValue else { return nil }
+        let rest = f[6...].joined(separator: ":")
+        guard !rest.isEmpty else { return nil }
+        let endpoints = rest.split(separator: ",", omittingEmptySubsequences: false).map(String.init)
+        guard endpoints.count <= 4 else { return nil }
+        for endpoint in endpoints {
+            let parts = endpoint.split(separator: ":", omittingEmptySubsequences: false)
+            guard parts.count == 2, privateIPv4(String(parts[0])), validPort(parts[1]) else { return nil }
+        }
+        return SenderOffer(sid: sid, publicKey: key, endpoints: endpoints)
+    }
     static func helloText(sid: Data, publicKey: Data) -> String { "P1WMV1:H:\(b64u(sid)):\(b64u(publicKey))" }
     static func parseHello(_ text: String, sid: Data) -> Data? {
         let f = text.split(separator: ":", omittingEmptySubsequences: false).map(String.init)

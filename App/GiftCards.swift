@@ -350,10 +350,11 @@ struct GiftCardFace: View {
                 Spacer(minLength: 4 * s)
                 Group {
                     if let amount {
+                        // Never wider than the text column, so a long amount shrinks instead of running into the art.
                         HStack(alignment: .firstTextBaseline, spacing: 6 * s) {
-                            Text(amount).font(.system(size: 40 * s, weight: .black)).minimumScaleFactor(0.5).lineLimit(1)
-                            Text("NOID").font(.system(size: 16 * s, weight: .bold)).tracking(1.6 * s).opacity(0.85)
-                        }
+                            Text(amount).font(.system(size: 40 * s, weight: .black)).minimumScaleFactor(0.3).lineLimit(1)
+                            Text("NOID").font(.system(size: 16 * s, weight: .bold)).tracking(1.6 * s).opacity(0.85).fixedSize()
+                        }.frame(maxWidth: proxy.size.width * 0.6, alignment: .leading)
                     } else {
                         Text(L10n.t("A NOID gift for you", lang: lang)).font(.system(size: 24 * s, weight: .black)).lineLimit(1).minimumScaleFactor(0.6)
                     }
@@ -524,7 +525,7 @@ struct GiftCardDetailView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                GiftCardFace(design: GiftCardDesign.from(card.design), amount: Amounts.format(card.micro).map { $0 + " NOID" }, to: card.to, from: card.from ?? "", message: card.message, lang: card.lang)
+                GiftCardFace(design: GiftCardDesign.from(card.design), amount: Amounts.format(card.micro), to: card.to, from: card.from ?? "", message: card.message, lang: card.lang)
                     .frame(maxWidth: .infinity).aspectRatio(1200.0 / 759.0, contentMode: .fit)
                 HStack {
                     Text("Still on the card").font(Theme.subheadline.weight(.semibold))
@@ -609,7 +610,7 @@ struct GiftCardDetailView: View {
     /// The card front only (design, amount, names, note). The claim QR code is kept for printed cards, where
     /// scanning makes sense; on a phone the recipient taps the link instead.
     static func render(_ c: MadeGiftCard, link: String) -> UIImage? {
-        let page = GiftCardFace(design: GiftCardDesign.from(c.design), amount: Amounts.format(c.micro).map { $0 + " NOID" }, to: c.to, from: c.from ?? "", message: c.message, lang: c.lang)
+        let page = GiftCardFace(design: GiftCardDesign.from(c.design), amount: Amounts.format(c.micro), to: c.to, from: c.from ?? "", message: c.message, lang: c.lang)
             .frame(width: 1200, height: 759).environment(\.colorScheme, .light)
         let renderer = ImageRenderer(content: page); renderer.scale = 2
         return renderer.uiImage
@@ -792,6 +793,8 @@ private struct MakeGiftCardView: View {
     @State private var fundingCard: MadeGiftCard?
     /// Set once this card's funding payment is broadcast; the screen then shows it as funded.
     @State private var fundedTx: String?
+    /// What the card's address holds (explorer, fresh). Sending and printing wait for it, and never show more than it.
+    @State private var held: UInt64?
     @FocusState private var typing: Bool
 
     /// `again`: an existing card shown again to reprint or reshare (build 44/243); its funding is not offered again.
@@ -931,13 +934,43 @@ private struct MakeGiftCardView: View {
 
     // MARK: After making
 
-    private func madeView(_ m: Made) -> some View {
-        let shown = Amounts.format(m.card.micro) ?? "0"
+    /// The card as it may be shown to others: never more than the card's address holds.
+    private func onCard(_ m: Made) -> Made {
+        var shown = m
+        // Less than entered: show exactly what it holds (0.1 shows as "0.1 NOID"), and drop the dollar estimate made for the old amount.
+        if let held, held < (UInt64(m.card.micro) ?? 0) { shown.card.micro = String(held); shown.card.usdCents = nil }
+        return shown
+    }
+    private var fundsReady: Bool { (held ?? 0) > 0 }
+    /// Checks the card's balance every 10 s until it holds NOID (owner, 12 Dec: a shared card must never promise
+    /// more than it holds).
+    private func watchFunds(_ address: String) async {
+        held = nil
+        while !Task.isCancelled, made?.card.address == address {
+            if let seen = try? await GiftCardNumbers.seen(address) {
+                held = seen.balance
+                if seen.balance > 0 { return }
+            }
+            try? await Task.sleep(nanoseconds: 10_000_000_000)
+        }
+    }
+    private func madeView(_ m0: Made) -> some View {
+        let m = onCard(m0)
+        let shown = Amounts.format(m0.card.micro) ?? "0"
         let oneStep = m.card.oneStep == true
         return VStack(alignment: .leading, spacing: 14) {
             if !oneStep { Text("SAVE THE CLAIM CODE").font(Theme.caption).tracking(1.4).foregroundStyle(Theme.mint) }
-            GiftCardFace(design: GiftCardDesign.from(m.card.design), amount: shown, to: m.card.to, from: m.card.from ?? "", message: m.card.message, address: m.card.address, lang: m.card.lang)
+            GiftCardFace(design: GiftCardDesign.from(m.card.design), amount: fundsReady ? (Amounts.format(m.card.micro) ?? "0") : shown, to: m.card.to, from: m.card.from ?? "", message: m.card.message, address: m.card.address, lang: m.card.lang)
                 .frame(maxWidth: .infinity)
+                .task(id: m0.card.address) { await watchFunds(m0.card.address) }
+            if m0.again, held == 0 {
+                Label("This card is empty: it was claimed or taken back. Make a new card instead.", systemImage: "exclamationmark.circle").font(Theme.caption).foregroundStyle(.orange)
+            } else if !fundsReady {
+                Label("Send and print unlock once the funding confirms and the card holds NOID.", systemImage: "hourglass").font(Theme.caption).foregroundStyle(.orange)
+            } else if let held, held < (UInt64(m0.card.micro) ?? 0) {
+                Text(L10n.f("This card holds %@ NOID, less than you entered. The card and its message show %@ NOID.", Amounts.format(String(held)) ?? "0", Amounts.format(String(held)) ?? "0"))
+                    .font(Theme.caption.weight(.semibold)).foregroundStyle(.orange)
+            }
             if oneStep {
                 Text("One-step: the link opens the card, no code. Not claimed? Take it back under Your cards.")
                     .font(Theme.caption).foregroundStyle(Theme.secondary)
@@ -963,11 +996,11 @@ private struct MakeGiftCardView: View {
                     .buttonStyle(MintButtonStyle()).accessibilityIdentifier("giftcards.email")
                 Button { open(GiftCardMessage.smsURL(to: phone, body: GiftCardMessage.text(m.card, link: m.link))) } label: { Label("Text", systemImage: "message") }
                     .buttonStyle(MintButtonStyle()).accessibilityIdentifier("giftcards.text")
-            }.disabled(!saved)
+            }.disabled(!saved || !fundsReady)
             HStack(spacing: 10) {
                 GiftCardShareButton(card: m.card, link: m.link) { sent = true }
                 Button { printCard(m); sent = true } label: { Label("Print card", systemImage: "printer") }.buttonStyle(MintButtonStyle())
-            }.disabled(!saved)
+            }.disabled(!saved || !fundsReady)
             if sent && !oneStep {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Now send the claim code a different way, or tell them in person.").font(Theme.footnote.weight(.semibold))

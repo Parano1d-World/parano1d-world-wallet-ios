@@ -117,8 +117,8 @@ struct SettingsView: View {
                     NavigationLink { ConnectedSitesView() } label: { SettingsLabel(title:"Connected sites",subtitle:"Link a website and approve what it asks",icon:"link",tint:SettingsTint.color("wallet")) }
                     NavigationLink { TradeLimitsSettingsView() } label: { SettingsLabel(title:"Trade limits",subtitle:"Extra check above "+TradeLimits.defaultLimit().label,icon:"checkmark.shield",tint:SettingsTint.color("wallet")) }
                 }.themedRow()
-                SettingsSection("Move to another device") {
-                    NavigationLink { MoveHubView() } label: { SettingsLabel(title:"Move to another device",subtitle:"Wallets, contacts, chats and settings, device to device",icon:"arrow.left.arrow.right",tint:SettingsTint.color("wallet")) }
+                SettingsSection("Move or sync devices") {
+                    NavigationLink { MoveHubView() } label: { SettingsLabel(title:"Move or sync devices",subtitle:"Move to a new device, or sync the ones you use",icon:"arrow.left.arrow.right",tint:SettingsTint.color("wallet")) }
                 }.themedRow()
                 SettingsSection("Delete data") {
                     NavigationLink { DeleteDataView() } label: { SettingsLabel(title:"Delete everything from this phone",subtitle:"Wallets, keys, chats, contacts and settings",icon:"trash",tint:SettingsTint.color("danger")) }

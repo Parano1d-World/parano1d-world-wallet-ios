@@ -13,16 +13,16 @@ struct MoveHubView: View {
     var body: some View {
         List {
             Section {
-                Text("Carry your wallets, contacts, chats, profile picture and settings to another device. They go straight from one device to the other: on the same Wi-Fi, by QR codes on screen, or in an encrypted file you keep. No server ever sees them.")
+                Text("Keep the same wallets, contacts, chats, picture and settings on your phone, desktop and browser. Use it once to move to a new device, or any time to keep two or more devices the same. Each run adds what the other device has that this one doesn't; nothing is ever replaced or deleted. Nothing syncs on its own: run it again whenever you want the devices to match. It goes straight from one device to the other: on the same Wi-Fi, by QR codes on screen, or in an encrypted file you keep. No server is involved.")
                     .font(Theme.subheadline).foregroundStyle(Theme.secondary)
             }.themedRow()
             Section {
                 NavigationLink { MoveReceiveView() } label: {
-                    SettingsLabel(title: "Receive from my other device", subtitle: "Use this on the new device", icon: "arrow.down.to.line", tint: SettingsTint.color("wallet"))
+                    SettingsLabel(title: "Get wallets from my other device", subtitle: "Use this on the device that should get them", icon: "arrow.down.to.line", tint: SettingsTint.color("wallet"))
                 }
                 if !newDevice {
                     NavigationLink { MoveSendView() } label: {
-                        SettingsLabel(title: "Send to a new device", subtitle: "Use this on the device you're moving from", icon: "arrow.up.forward.app", tint: SettingsTint.color("wallet"))
+                        SettingsLabel(title: "Send my wallets", subtitle: "Use this on the device that has your wallets", icon: "arrow.up.forward.app", tint: SettingsTint.color("wallet"))
                     }.disabled(wallet.locked)
                 }
             } header: { Text("Device to device") }.themedRow()
@@ -38,11 +38,11 @@ struct MoveHubView: View {
             } header: { Text("Encrypted file") }.themedRow()
             Section {
                 Label("Your recovery key is still the only way back if every device is lost. Keep it written down.", systemImage: "key.horizontal")
-                Label("Wallet Link site connections and paired mining computers don't move. Link them again on the new device.", systemImage: "link")
+                Label("Wallet Link site connections and paired mining computers aren't copied. Link them again on the other device.", systemImage: "link")
             }.font(Theme.caption).foregroundStyle(Theme.secondary).themedRow()
         }
         .scrollContentBackground(.hidden).background(AmbientBackground())
-        .navigationTitle("Move to another device")
+        .navigationTitle("Move or sync devices")
     }
 }
 
@@ -235,6 +235,27 @@ struct MoveImportStep: View {
         if channel == nil { listener?.stop(); listener = nil; task?.cancel() }
         phase = .code
     }
+    /// A desktop's own QR (`P1WMV1:S`): join its session, connect to it and answer with this device's hello. From here on
+    /// it is the ordinary receive path: R shown here and typed there, then S shown there and typed here.
+    func senderOffer(_ text: String) {
+        guard phase == .waiting, keys == nil, channel == nil, let offer = DeviceMove.parseSenderOffer(text) else { return }
+        task?.cancel(); task = nil; listener?.stop(); listener = nil
+        sid = offer.sid; phase = .starting
+        task = Task { [weak self] in
+            do {
+                let channel = try await DeviceMoveLink.connect(.init(sid: offer.sid, publicKey: offer.publicKey, canScan: false, platform: .desktop, endpoints: offer.endpoints))
+                guard let self, !Task.isCancelled else { channel.close(); return }
+                try await channel.send(Data((DeviceMove.helloText(sid: offer.sid, publicKey: self.key.publicKey.x963Representation) + "\n").utf8))
+                self.joined(offer, channel: channel)
+            } catch { if !Task.isCancelled { self?.fail("The other device couldn't be reached on this Wi-Fi. Make sure both are on the same network, then start again.") } }
+        }
+    }
+    private func joined(_ offer: DeviceMove.SenderOffer, channel: DeviceMoveLink.Channel) {
+        guard phase == .starting, keys == nil, let shared = try? DeviceMove.shared(key, theirs: offer.publicKey) else { channel.close(); return }
+        keys = DeviceMove.keys(shared: shared, sid: offer.sid, receiverKey: key.publicKey.x963Representation, senderKey: offer.publicKey)
+        code = keys?.code ?? ""; senderCode = keys?.senderCode ?? ""
+        self.channel = channel; connected = true; phase = .code
+    }
     /// Only after the person typed the code the old device shows: proves the old device is the one in this session.
     func confirm(typed: String) {
         guard phase == .code, let keys, DeviceMove.typed(typed, matches: keys.senderCode) else { return }
@@ -307,9 +328,10 @@ struct MoveReceiveView: View {
                 case .starting:
                     ProgressView("Getting ready…").frame(maxWidth: .infinity)
                 case .waiting:
-                    Text("On your other device, open Settings › Move to another device › Send to a new device, and scan this code.").font(Theme.subheadline)
+                    Text("On your other device, open Settings › Move or sync devices › Send my wallets, and scan this code.").font(Theme.subheadline)
                     MoveQR(text: move.offerText).frame(maxWidth: .infinity)
                     Label("Same Wi-Fi is fastest. Without it, the other device shows a code for this one to scan.", systemImage: "wifi").font(Theme.caption).foregroundStyle(Theme.secondary)
+                    Label("From a computer: choose Send my wallets there and scan the code it shows.", systemImage: "desktopcomputer").font(Theme.caption).foregroundStyle(Theme.secondary)
                     Label("This code works once and expires in 10 minutes. It holds no keys or personal data.", systemImage: "clock").font(Theme.caption).foregroundStyle(Theme.secondary)
                     if AVCaptureDevice.default(for: .video) != nil {
                         Button("Scan the code on my other device") { scanningHello = true }.frame(maxWidth: .infinity)
@@ -334,7 +356,7 @@ struct MoveReceiveView: View {
                 case .ready:
                     MoveImportStep(bundle: move.bundle, saved: { move.saved() }) { saved in move.finished(saved) }
                 case .done:
-                    Label("Everything is on this device now.", systemImage: "checkmark.circle.fill").font(Theme.headline).foregroundStyle(StatusColor.good)
+                    Label("Your wallets are on this device now.", systemImage: "checkmark.circle.fill").font(Theme.headline).foregroundStyle(StatusColor.good)
                     Button("Done") { dismiss() }.buttonStyle(MintButtonStyle())
                 case .failed(let message):
                     Label(L10n.t(message), systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
@@ -342,13 +364,14 @@ struct MoveReceiveView: View {
                 }
             }.padding(24)
         }
-        .background(AmbientBackground()).navigationTitle("Receive from my other device").navigationBarTitleDisplayMode(.inline)
+        .background(AmbientBackground()).navigationTitle("Get wallets from my other device").navigationBarTitleDisplayMode(.inline)
         .task { if move.phase == .starting { await move.start() } }
         .onDisappear { move.stop() }
         .sheet(isPresented: $scanningHello) {
             NavigationStack {
                 ColdQRScanner { text in
                     if text.hasPrefix("P1WMV1:H:") { move.hello(text); scanningHello = false }
+                    else if text.hasPrefix("P1WMV1:S:") { move.senderOffer(text); scanningHello = false }
                 }
                 .ignoresSafeArea()
                 .navigationTitle("Scan the other device's code").navigationBarTitleDisplayMode(.inline)
@@ -405,9 +428,9 @@ struct MoveReceiveView: View {
         task = Task { [weak self] in
             guard let self else { return }
             do {
-                let context = try await wallet.requireAuthentication("Move your wallet to another device", fresh: true, keyPassphraseChecked: true)
+                let context = try await wallet.requireAuthentication("Copy your wallets to another device", fresh: true, keyPassphraseChecked: true)
                 if KeySeal.enabled {
-                    let phrase = try await PassphraseChoice.request(reason: "Move your wallet to another device")
+                    let phrase = try await PassphraseChoice.request(reason: "Copy your wallets to another device")
                     try await KeySeal.confirm(phrase)
                 }
                 let bundle = try await DeviceMoveBundle.build(context: context, native: offer.platform == .ios, includeChats: includeChats)
@@ -457,7 +480,7 @@ struct MoveSendView: View {
             VStack(alignment: .leading, spacing: 20) {
                 switch move.phase {
                 case .scanning:
-                    Text("On the new device, open Receive from my other device, then scan the code it shows.").font(Theme.subheadline)
+                    Text("On the other device, open Get wallets from my other device, then scan the code it shows.").font(Theme.subheadline)
                     ColdQRScanner { move.scanned($0) }.frame(height: 380).clipShape(RoundedRectangle(cornerRadius: 18))
                 case .connecting:
                     ProgressView("Looking for the new device…").frame(maxWidth: .infinity)
@@ -466,13 +489,13 @@ struct MoveSendView: View {
                         Text("Not on the same Wi-Fi: on the new device, tap Scan the code on my other device and scan this first.").font(Theme.caption).foregroundStyle(Theme.secondary)
                         MoveQR(text: move.helloText).frame(maxWidth: .infinity)
                     }
-                    Text("Step 1: type the 6-digit code shown on your new device.").font(Theme.subheadline)
+                    Text("Step 1: type the 6-digit code shown on your other device.").font(Theme.subheadline)
                     MoveCodeField(text: $typedCode, placeholder: "Code on the new device")
                     if typedCode.count == 6 && !DeviceMove.typed(typedCode, matches: move.code) {
                         Text("That code doesn't match. If you typed it correctly, someone else may be trying to connect: tap Stop.").font(Theme.caption).foregroundStyle(StatusColor.bad)
                     }
                     Toggle("Include chat history", isOn: $includeChats).tint(Theme.mint)
-                    Text("Your keys move too. Only continue if the new device is yours and in front of you.").font(Theme.caption).foregroundStyle(.orange)
+                    Text("Your keys are copied too. Only continue if the other device is yours and in front of you.").font(Theme.caption).foregroundStyle(.orange)
                     Button("Continue") { move.confirm(wallet: wallet, includeChats: includeChats, typed: typedCode) }.buttonStyle(MintButtonStyle())
                         .disabled(!DeviceMove.typed(typedCode, matches: move.code))
                     Button("Stop", role: .destructive) { move.stop(); dismiss() }.frame(maxWidth: .infinity)
@@ -488,11 +511,11 @@ struct MoveSendView: View {
                     MoveCodeCard(code: move.senderCode, prompt: "Step 2: type this code on your new device, then let it scan below.")
                     Text("Point the new device's camera at this moving code until it says it has everything.").font(Theme.subheadline)
                     ColdQRLoop(frames: move.frames).frame(maxWidth: .infinity)
-                    Button("The new device has everything") { move.framesDone() }.buttonStyle(MintButtonStyle())
+                    Button("The other device has everything") { move.framesDone() }.buttonStyle(MintButtonStyle())
                 case .done:
-                    Label("Your wallet is on the new device.", systemImage: "checkmark.circle.fill").font(Theme.headline).foregroundStyle(StatusColor.good)
+                    Label("Your wallets are now on both devices.", systemImage: "checkmark.circle.fill").font(Theme.headline).foregroundStyle(StatusColor.good)
                     Text("Keep it here too, or erase this device now. If you keep both, chat messages arrive on whichever device checks first.").font(Theme.caption).foregroundStyle(Theme.secondary)
-                    Button("Keep it on this device too") { dismiss() }.buttonStyle(MintButtonStyle())
+                    Button("Keep them on this device") { dismiss() }.buttonStyle(MintButtonStyle())
                     Button("Erase this device", role: .destructive) { erase = true }.frame(maxWidth: .infinity).disabled(erasing)
                 case .failed(let message):
                     Label(L10n.t(message), systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
@@ -501,7 +524,7 @@ struct MoveSendView: View {
                 if let error { Text(L10n.t(error)).font(Theme.footnote).foregroundStyle(StatusColor.bad) }
             }.padding(24)
         }
-        .background(AmbientBackground()).navigationTitle("Send to a new device").navigationBarTitleDisplayMode(.inline)
+        .background(AmbientBackground()).navigationTitle("Send my wallets").navigationBarTitleDisplayMode(.inline)
         .onDisappear { move.stop() }
         .onChange(of: wallet.locked) { _, locked in if locked { move.stop(); dismiss() } }
         .confirmationDialog("Erase everything from this device?", isPresented: $erase, titleVisibility: .visible) {
