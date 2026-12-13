@@ -12,7 +12,7 @@ import UIKit
     private static weak var controller: UIViewController?
     static func request(reason: String, kind: AppCodeKind, biometricName: String?) async throws -> Selection {
         guard completion == nil else { throw AppFailure("Authentication is already in progress.") }
-        guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first(where: { $0.activationState == .foregroundActive }),
+        guard let scene = await ForegroundScene.active(),
               var presenter = scene.windows.first(where: { $0.isKeyWindow })?.rootViewController else { throw AppFailure("Return to the app to authenticate.") }
         while let presented = presenter.presentedViewController { presenter = presented }
         guard !presenter.isBeingDismissed else { throw AppFailure("Wait for the current screen to close, then try again.") }
@@ -98,5 +98,20 @@ struct AppApprovalView: View {
     private func send(_ result: Result<AuthenticationChoice.Selection, Error>) {
         guard !done else { return }
         done = true; finish(result)
+    }
+}
+
+/// Build 91/289 (owner 13 Dec, recording of Move or sync: Face ID succeeded, then "Return to the app to authenticate."):
+/// for a moment after Face ID's own overlay closes, the app is not yet the active scene. The next approval step asked
+/// right then failed at once. It now waits up to 3 seconds for the app to be active again before giving up.
+@MainActor enum ForegroundScene {
+    static func active(timeout: TimeInterval = 3) async -> UIWindowScene? {
+        let deadline = Date().addingTimeInterval(timeout)
+        while true {
+            if let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene })
+                .first(where: { $0.activationState == .foregroundActive }) { return scene }
+            if Date() >= deadline || Task.isCancelled { return nil }
+            try? await Task.sleep(nanoseconds: 100_000_000)
+        }
     }
 }

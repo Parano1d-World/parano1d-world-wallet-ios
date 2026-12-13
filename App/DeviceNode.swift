@@ -361,7 +361,10 @@ enum NodeWork {
         let started=Date()
         // Something the person asked for (a send, an NFT review) goes before a routine background check:
         // that check is cancelled and simply runs again afterwards.
-        yieldRoutineCheck()
+        // Build 91/289 (owner 13 Dec: the approval screen sat on "Checking the latest block…"): a chain check that
+        // started in the last 30 s, usually the one the app starts as it opens, is finished and its result used, not
+        // thrown away and started again. An older one is still set aside as before.
+        if let began=syncStartedAt,routineCheckRunning,Date().timeIntervalSince(began)<30 {} else { yieldRoutineCheck() }
         if running {
             paymentStage="Waiting for the node's current chain check to finish…"
             paymentWaiters+=1;defer{paymentWaiters-=1}

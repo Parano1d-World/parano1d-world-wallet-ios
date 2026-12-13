@@ -99,7 +99,7 @@ struct KeyPassphraseView: View {
     private static weak var controller: UIViewController?
     static func request(reason: String) async throws -> String {
         guard completion == nil else { throw AppFailure("Authentication is already in progress.") }
-        guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first(where: { $0.activationState == .foregroundActive }),
+        guard let scene = await ForegroundScene.active(),
               var presenter = scene.windows.first(where: { $0.isKeyWindow })?.rootViewController else { throw AppFailure("Return to the app to authenticate.") }
         while let presented = presenter.presentedViewController { presenter = presented }
         guard !presenter.isBeingDismissed else { throw AppFailure("Wait for the current screen to close, then try again.") }

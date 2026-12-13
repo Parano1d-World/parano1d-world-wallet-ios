@@ -2,6 +2,7 @@ import Foundation
 import CryptoKit
 import Security
 import SwiftUI
+import UIKit
 
 /// Wallet Link: approve or reject requests from websites the person chooses to link.
 /// A website (parano1dworld.com, or any site using parano1d-connect.js) shows a QR code or an
@@ -298,9 +299,42 @@ struct WalletLinkOffer: Identifiable {
 
     /// Build 89/287 (A3b): when the app comes back to the front, every link asks the relay at once instead of finishing
     /// a long wait the phone may have frozen. A link answering a request right now is left alone.
+    /// Build 91/289 (owner 13 Dec: a trade rejected on the phone stayed "Approve on your phone…" on the site).
+    /// A reply must reach the site even when the person goes straight back to the browser and iOS suspends this app.
+    /// Replies leave in order; one that can't be sent yet waits here and is sent before any later one.
+    private var outbox: [String: [String]] = [:]
+    private var sending: Set<String> = []
+    private func deliver(_ sid: String, _ box: String) async {
+        outbox[sid, default: []].append(box)
+        await flush(sid)
+    }
+    private func flush(_ sid: String) async {
+        guard !sending.contains(sid) else { return }
+        sending.insert(sid)
+        defer { sending.remove(sid) }
+        let task = UIApplication.shared.beginBackgroundTask(withName: "wallet-link-reply")
+        defer { if task != .invalid { UIApplication.shared.endBackgroundTask(task) } }
+        while let box = outbox[sid]?.first {
+            var sent = false
+            for attempt in 0..<4 {
+                if (try? await WalletLinkRelay.send(sid, box: box)) != nil { sent = true; break }
+                try? await Task.sleep(nanoseconds: UInt64(500_000_000) << UInt64(attempt))
+            }
+            guard sent, channels[sid] != nil else { break }
+            outbox[sid]?.removeFirst()
+        }
+        if outbox[sid]?.isEmpty == true || channels[sid] == nil { outbox[sid] = nil }
+    }
+
+    /// Build 91/289: when the app last came to the front, and how long a site's request then took to reach the phone.
+    static var openedAt: ContinuousClock.Instant?
+    static var requestDelay: Duration?
+
     func wake() {
         guard let wallet, !wallet.locked else { return }
+        WalletLinkCenter.openedAt = ContinuousClock().now
         if !restored { restored = true; restore() }
+        for sid in outbox.keys { Task { await flush(sid) } }
         for s in sessions where channels[s.id] != nil && !busy.contains(s.id) {
             tasks[s.id]?.cancel()
             let sid = s.id, origin = s.origin
@@ -445,7 +479,7 @@ struct WalletLinkOffer: Identifiable {
                 guard var out = channels[sid], let sealed = try? out.seal(reply) else { continue }
                 channels[sid] = out
                 persist()
-                try? await WalletLinkRelay.send(sid, box: sealed)
+                await deliver(sid, sealed)
                 if method == "p1w_disconnect" { disconnect(sid, tellSite: false); return }
                 if WalletLinkCenter.tooManyRejections(rejections[sid] ?? [], now: Date()) {
                     disconnect(sid); notice = "\(URL(string: origin)?.host ?? origin) was disconnected: it kept asking after you rejected its requests."; return
@@ -512,6 +546,7 @@ struct WalletLinkOffer: Identifiable {
             }
             guard pending == nil, SiteRequestCenter.shared.pending == nil else { return error(-32002, "A request from this site is already waiting in the wallet.") }
             guard wallet.localWallet?.recoveryVerified == true else { return error(4100, "This wallet can't sign. Import a signing wallet and verify its backup first.") }
+            if let opened = WalletLinkCenter.openedAt { let d = ContinuousClock().now - opened; WalletLinkCenter.requestDelay = d < .seconds(300) ? d : nil }
             let txid = await withCheckedContinuation { (done: CheckedContinuation<String?, Never>) in
                 pending = SiteNativeRequest(origin: origin, request: request) { [weak self] txid in
                     self?.pending = nil; done.resume(returning: txid)

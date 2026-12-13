@@ -1,4 +1,4 @@
-# Security review: Parano1d World Wallet 1.0.0 (build 90)
+# Security review: Parano1d World Wallet 1.0.0 (build 91)
 
 **Date:** 13 December 2026 · **Scope:** the source in this repository (App Store edition) and the Parano1d World alert service it can optionally use.
 
@@ -46,7 +46,7 @@ Without instant wallet alerts, nothing about your wallets is sent to the alert s
 
 ## What went wrong during this review, and what was done
 
-Problems found while preparing builds 36 to 90. Each was fixed before the build that carries it was released.
+Problems found while preparing builds 36 to 91. Each was fixed before the build that carries it was released.
 
 | Finding | Fix |
 | --- | --- |
@@ -144,6 +144,8 @@ Problems found while preparing builds 36 to 90. Each was fixed before the build 
 | (Feature) A website could not ask this wallet to lock tokens (staking) | A site's lock request (asset, units, unlock block; no recipient) is planned on the phone as a transfer to the wallet's own address with the first output locked until that block. Before review and again before signing, the wallet core checks the transaction's own bytes: a transfer of that asset from this wallet, every token output the wallet's own, exactly one locked, with exactly the approved units and block, first in order, and the block within 90 days. The review says the tokens can't be sent or traded until then and that early unlock is not possible |
 | A token or NFT transfer could have carried a time-locked output the person never asked for | Any plan signed without lock terms is refused if a token or NFT output is time-locked. A stake can only be signed as a stake |
 | A stake request could be approved in this edition before a real stake had been tried on a phone | Build 90 answers every stake (token lock) request with "This wallet does not offer staking yet. Nothing was signed." (code 4200) until it has been tested on a physical phone. The review behind that switch now also needs a tick ("I understand these tokens can't be sent or traded until block N") and one extra step: the key passphrase if set, otherwise typing the last 4 characters of the wallet's own address |
+| A website could wait forever for an answer the wallet had already given (the app was suspended right after Reject) | Each answer to a linked site is sent inside a background task, tried up to 4 times, kept until it is delivered, and always sent in order |
+| An approval step opened right after Face ID could fail with "Return to the app to authenticate." and end the action (seen in Move or sync) | Every approval sheet now waits up to 3 seconds for the app to be active again before giving up |
 | A confirmed swap said only that an asset transaction was confirmed | "Trade confirmed" shows what was sent and what was received as quoted on this phone; with Hide balances on, no amounts; never an address |
 | Locked tokens looked the same as spendable ones on Home | Home shows how much of a token is locked and until which block; sending already skipped locked outputs |
 
