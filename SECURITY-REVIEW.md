@@ -1,4 +1,4 @@
-# Security review: Parano1d World Wallet 1.0.0 (build 89)
+# Security review: Parano1d World Wallet 1.0.0 (build 90)
 
 **Date:** 13 December 2026 · **Scope:** the source in this repository (App Store edition) and the Parano1d World alert service it can optionally use.
 
@@ -8,7 +8,7 @@
 
 | Area | How it was checked | Result |
 | --- | --- | --- |
-| App behaviour | The full XCTest suite (`Scripts/test-public.sh`) | 304 tests, 0 failures |
+| App behaviour | The full XCTest suite (`Scripts/test-public.sh`) | 305 tests, 0 failures |
 | Wallet core and on-device node | `cargo test --locked` for `Node/` and `Native/` | Node: 61 tests, 0 failures, run on the same planner files in the publisher's test edition for this build (the stake planning change below). Wallet core: 66 tests, 0 failures, including the stake lock checks. A dependency advisory gate (`Scripts/audit-deps.sh`) runs first and passed. The wallet core's tests run as part of every build |
 | Verifier additions | Verifier tests for the sealed verification record and the asset State guard | passed |
 | Live chain | A fresh sync from an empty folder, a second sync on saved data, and a peer-only balance check, all against mainnet | passed (see "What went wrong during this review") |
@@ -46,7 +46,7 @@ Without instant wallet alerts, nothing about your wallets is sent to the alert s
 
 ## What went wrong during this review, and what was done
 
-Problems found while preparing builds 36 to 89. Each was fixed before the build that carries it was released.
+Problems found while preparing builds 36 to 90. Each was fixed before the build that carries it was released.
 
 | Finding | Fix |
 | --- | --- |
@@ -143,6 +143,7 @@ Problems found while preparing builds 36 to 89. Each was fixed before the build 
 | A gift card could be funded with a different amount than its picture showed (tester report: a 9,999 NOID picture on a card holding 0.1) | Funding a gift card sends exactly the card's amount (not editable; review and signing refuse anything else). No card picture is drawn until the card's address is seen holding NOID, and the picture, message and printed card then show exactly what it holds. Send and print options appear only after that |
 | (Feature) A website could not ask this wallet to lock tokens (staking) | A site's lock request (asset, units, unlock block; no recipient) is planned on the phone as a transfer to the wallet's own address with the first output locked until that block. Before review and again before signing, the wallet core checks the transaction's own bytes: a transfer of that asset from this wallet, every token output the wallet's own, exactly one locked, with exactly the approved units and block, first in order, and the block within 90 days. The review says the tokens can't be sent or traded until then and that early unlock is not possible |
 | A token or NFT transfer could have carried a time-locked output the person never asked for | Any plan signed without lock terms is refused if a token or NFT output is time-locked. A stake can only be signed as a stake |
+| A stake request could be approved in this edition before a real stake had been tried on a phone | Build 90 answers every stake (token lock) request with "This wallet does not offer staking yet. Nothing was signed." (code 4200) until it has been tested on a physical phone. The review behind that switch now also needs a tick ("I understand these tokens can't be sent or traded until block N") and one extra step: the key passphrase if set, otherwise typing the last 4 characters of the wallet's own address |
 | A confirmed swap said only that an asset transaction was confirmed | "Trade confirmed" shows what was sent and what was received as quoted on this phone; with Hide balances on, no amounts; never an address |
 | Locked tokens looked the same as spendable ones on Home | Home shows how much of a token is locked and until which block; sending already skipped locked outputs |
 
@@ -152,7 +153,7 @@ Problems found while preparing builds 36 to 89. Each was fixed before the build 
 - **The Bluetooth hand-off to the internet is new in build 61** and had not been tried across three physical phones when this was written. It passes on only signed, encrypted packets exactly as received.
 - **One advisory waits for an upstream release.** curve25519-dalek 4.x (RUSTSEC-2026-0620) comes in through `crypto_box` 0.9.1, the newest stable release of the message-encryption library. Its only release on curve25519-dalek 5 is a pre-release, and moving encryption onto a pre-release would be a step down. The bug is in the AVX-512 backend, which is only compiled on nightly Rust with a special compiler flag. This wallet builds with a pinned stable Rust release, and a build guard fails the build if nightly Rust or that flag is ever turned on. It will be taken when `crypto_box` 0.10 is released. `bincode` 1.x and `paste` are flagged as unmaintained (no known vulnerability).
 - **Move to another device is new in build 86** and had not been tried between physical devices when this was written.
-- **Approving a stake (token lock) is new in build 89** and had not been tried on a physical device with a live site when this was written. Its test data includes a test-only key made of repeated 07 bytes; it holds nothing.
+- **Approving a stake (token lock) is switched off in build 90** (requests are refused and nothing is signed) until it has been tested on a physical device with a live site. Its test data includes a test-only key made of repeated 07 bytes; it holds nothing.
 - **Wallet Link is new in build 77** and had not been tried on a physical device with a live site when this was written.
 - **No certified audit yet.** One outside peer review has been done (see the table above). Treat this document as a description to verify, not as proof.
 - **The first launch after each update verifies in full.** The sealed record is tied to the app build on purpose.

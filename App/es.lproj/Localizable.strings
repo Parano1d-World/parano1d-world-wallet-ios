@@ -3599,3 +3599,10 @@
 "The unlock block is outside the allowed range. Nothing was signed." = "El bloque de desbloqueo está fuera del rango permitido. No se firmó nada.";
 "A stake is planned on this phone only. Turn off the custom gateway to approve it." = "Un staking solo se prepara en este teléfono. Desactiva la pasarela personalizada para aprobarlo.";
 "Stake sent" = "Staking enviado";
+
+/* Build 90/288: stake acknowledgement */
+"I understand these tokens can't be sent or traded until block %@" = "Entiendo que estos tokens no se pueden enviar ni intercambiar hasta el bloque %@";
+"Locking your tokens" = "Bloqueo de tus tokens";
+"A website asked for this lock. The tokens stay at your own address. Type its last 4 characters (%@) to confirm." = "Un sitio web pidió este bloqueo. Los tokens se quedan en tu propia dirección. Escribe sus últimos 4 caracteres (%@) para confirmar.";
+"Approve locking your tokens" = "Aprobar el bloqueo de tus tokens";
+"Confirm that you understand the lock first." = "Primero confirma que entiendes el bloqueo.";

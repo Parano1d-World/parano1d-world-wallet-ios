@@ -99,5 +99,10 @@ final class WalletLinkConvenienceTests: XCTestCase {
         XCTAssertFalse(SiteStake.inRange(1002 + SiteStake.maxBlocks, tip: 1000))
         XCTAssertEqual(stake!.amountLabel, "12.5 ONE")
     }
+
+    /// Build 90/288: stake approvals are held back in this edition.
+    func testStakeApprovalSwitchForThisEdition() {
+        XCTAssertFalse(SiteStake.approvalsOn)
+    }
 }
 

@@ -155,6 +155,9 @@ struct SiteTradesToggle: View {
 /// exactly that lock before signing (Native `verify_lock`), and the site gets only the transaction id.
 struct SiteStake: Equatable {
     static let marker = "lock_unlock_height"
+    /// Build 90/288 (owner, 13 Dec 13:15): the App Store edition refuses stake requests until a real stake has passed
+    /// on a phone with the test edition, the same hold as the Android Play edition.
+    static let approvalsOn = false
     static let oneAsset = "d39e112bd3b6fb5bc3d26e9a32676a888850d11de25c8390cd8b5a18e7de4eb8"
     /// The longest published lock (90 days at 2,880 blocks a day) plus the website's margin.
     static let maxBlocks: UInt64 = 90 * 2880 + 64
@@ -205,6 +208,7 @@ struct SiteStake: Equatable {
 struct StakeReviewRows: View {
     let stake: SiteStake
     let tip: UInt64?
+    @Binding var understood: Bool
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Stake ONE (lock tokens)").font(.title3.bold())
@@ -214,6 +218,10 @@ struct StakeReviewRows: View {
             LabeledContent("Early unlock", value: L10n.t("not possible"))
             Label("A website asked for this. The tokens stay in your wallet but can't be sent or traded until that block.", systemImage: "lock.fill")
                 .font(Theme.caption.weight(.semibold)).foregroundStyle(.orange)
+            // Build 90/288: the same acknowledgement as the Android wallet, before the approve button turns on.
+            Toggle(isOn: $understood) {
+                Text(L10n.f("I understand these tokens can't be sent or traded until block %@", stake.unlockHeight.formatted(.number))).font(Theme.subheadline)
+            }.tint(Theme.mint).accessibilityIdentifier("stake.understood")
         }
         .padding(14).themedCard(14)
     }

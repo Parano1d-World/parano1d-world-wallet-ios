@@ -3599,3 +3599,10 @@
 "The unlock block is outside the allowed range. Nothing was signed." = "解鎖區塊超出允許範圍。未簽署任何內容。";
 "A stake is planned on this phone only. Turn off the custom gateway to approve it." = "質押只在本手機上規劃。請關閉自訂閘道後再核准。";
 "Stake sent" = "質押已傳送";
+
+/* Build 90/288: stake acknowledgement */
+"I understand these tokens can't be sent or traded until block %@" = "我了解這些代幣在區塊 %@ 之前無法傳送或交易";
+"Locking your tokens" = "鎖定你的代幣";
+"A website asked for this lock. The tokens stay at your own address. Type its last 4 characters (%@) to confirm." = "這是網站要求的鎖定。代幣留在你自己的地址。請輸入該地址的最後 4 個字元（%@）以確認。";
+"Approve locking your tokens" = "核准鎖定你的代幣";
+"Confirm that you understand the lock first." = "請先確認你了解此鎖定。";

@@ -492,6 +492,7 @@ struct WalletLinkOffer: Identifiable {
             // phone as a transfer to this wallet's own address, and signed only as exactly this lock.
             var stakeRequest: [String: Any]?
             if let first = list.first as? [String: Any], SiteTrades.isStakeLock(first["request"]) {
+                guard SiteStake.approvalsOn else { return error(4200, SiteTrades.stakingOff) }
                 guard let stake = SiteStake.parse(first["request"]) else { return error(-32602, "This lock request is not one the wallet can check. Nothing was signed.") }
                 guard let tip = SiteRequestCenter.shared.node?.verifiedHeight, SiteStake.inRange(stake.unlockHeight, tip: tip) else {
                     return error(4200, "The unlock block is outside the allowed range. Nothing was signed.")

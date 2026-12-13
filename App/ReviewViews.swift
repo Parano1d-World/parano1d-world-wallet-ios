@@ -157,6 +157,7 @@ struct OperationReview:View {
     private var isTrade:Bool {request["action"] as? String=="trade"}
     /// Build 89/287 (ONE staking): a website's lock, planned as a transfer to this wallet's own address.
     private var stake:SiteStake? {SiteStake.from(request)}
+    @State private var stakeUnderstood=false
     /// What the planner and verifier see: the transfer itself, without the lock marker.
     private var plannerRequest:[String:Any] {var r=request;r.removeValue(forKey:SiteStake.marker);return r}
     private var lockTerms:[String:Any] {stake.map {["expected_lock":$0.terms]} ?? [:]}
@@ -169,7 +170,7 @@ struct OperationReview:View {
     var body:some View {
         NavigationStack { ScrollView { VStack(alignment:.leading,spacing:20) {
             Text("Review exact terms").font(.title2.bold())
-            if let stake { StakeReviewRows(stake:stake,tip:node.verifiedHeight) }
+            if let stake { StakeReviewRows(stake:stake,tip:node.verifiedHeight,understood:$stakeUnderstood) }
             if working { ProgressView { VStack(alignment: .leading, spacing: 3) { Text(node.paymentStage ?? "Verifying…"); Text("Keep the app open.").font(Theme.caption).foregroundStyle(Theme.secondary) } } }
             if let checked {
                 if let approvedRequest=checked["request"] as? [String:Any] {
@@ -223,7 +224,7 @@ struct OperationReview:View {
                         Text("This review expired. Refresh the terms and review them again before approving.").font(.callout).foregroundStyle(Theme.secondary)
                         Button("Refresh terms"){Task{await prepare()}}.buttonStyle(MintButtonStyle()).disabled(working || wallet.locked || wallet.offlineMode)
                     } else {
-                        Button("Authenticate and submit"){submit()}.buttonStyle(MintButtonStyle()).disabled(working || wallet.locked || wallet.offlineMode || operation==nil || !reviewFresh)
+                        Button("Authenticate and submit"){submit()}.buttonStyle(MintButtonStyle()).disabled(working || wallet.locked || wallet.offlineMode || operation==nil || !reviewFresh || (stake != nil && !stakeUnderstood))
                     }
                 }
             }
@@ -346,6 +347,23 @@ struct OperationReview:View {
                     } else {
                         try await AmountConfirmation.request(amount:tail,title:"Sending to another wallet",
                             message:L10n.f("A website asked for this transfer. Check the recipient in the review, then type its last 4 characters (%@) to confirm.", tail),text:true)
+                    }
+                    guard active(token) else{return}
+                    guard reviewFresh else{throw AppFailure("Review expired. Refresh the terms before approving.")}
+                }
+                // Build 90/288 (same as Android): a stake a website asked for gets one extra step after the acknowledgement:
+                // the key passphrase if set, otherwise typing the last 4 characters of this wallet's own address.
+                if siteOrigin != nil,stake != nil {
+                    guard stakeUnderstood else{throw AppFailure("Confirm that you understand the lock first.")}
+                    if KeySeal.enabled {
+                        if !KeySeal.asksEveryApproval {
+                            let phrase=try await PassphraseChoice.request(reason:"Approve locking your tokens")
+                            try await KeySeal.confirm(phrase)
+                        }
+                    } else {
+                        let tail=String(wallet.address.suffix(4))
+                        try await AmountConfirmation.request(amount:tail,title:"Locking your tokens",
+                            message:L10n.f("A website asked for this lock. The tokens stay at your own address. Type its last 4 characters (%@) to confirm.", tail),text:true)
                     }
                     guard active(token) else{return}
                     guard reviewFresh else{throw AppFailure("Review expired. Refresh the terms before approving.")}
