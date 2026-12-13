@@ -429,6 +429,91 @@ actor MessageArchive {
     }
 }
 
+/// Move to another device (P1WMV1, 12 Dec 2026): every conversation in the shared format. The packets are the signed,
+/// encrypted envelopes exactly as they were delivered, so any device that holds the wallet key reads them the same way.
+/// Nothing is decrypted to make the move.
+extension MessageArchive {
+    private func moveIdentities() throws -> [String] {
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: base().path)) ?? []
+        var ids = Set<String>()
+        for name in names {
+            let id = String(name.prefix(64))
+            guard id.count == 64, Data(hex: id)?.count == 32,
+                  [".json", ".older.json", ".requests.json"].contains(String(name.dropFirst(64))) else { continue }
+            ids.insert(id)
+        }
+        return ids.sorted()
+    }
+    func exportPortable() throws -> [[String: Any]] {
+        func row(_ p: Packet, _ box: String) -> [String: Any] {
+            ["id": p.id, "contact": p.contactID, "received": p.received, "date_ms": Int64(p.date.timeIntervalSince1970 * 1000),
+             "envelope": p.envelope.base64EncodedString(), "box": box]
+        }
+        return try moveIdentities().map { id -> [String: Any] in
+            let archive = try snapshot(identity: id), older = try side(id, .older), requests = try side(id, .requests)
+            var item: [String: Any] = ["identity": id,
+                                       "packets": archive.packets.map { row($0, "main") } + older.packets.map { row($0, "older") } + requests.packets.map { row($0, "requests") },
+                                       "read": archive.readIDs ?? [], "accepted": archive.acceptedSenders ?? Array(Set(archive.packets.map(\.contactID))).sorted(),
+                                       "order": archive.conversationOrder ?? [], "archived": archive.archivedContactIDs ?? []]
+            if let cursor = archive.cursor { item["cursor"] = String(cursor) }
+            return item
+        }
+    }
+    /// Adds moved conversations. Messages already here are kept; nothing is deleted. Limits and roll-over to Older
+    /// messages work exactly as for messages that arrive normally.
+    func importPortable(_ chats: [[String: Any]]) throws {
+        guard chats.count <= 32 else { throw AppFailure("The moved chats are damaged. Nothing more was imported.") }
+        for chat in chats {
+            guard let id = chat["identity"] as? String, id.count == 64, Data(hex: id)?.count == 32,
+                  let rows = chat["packets"] as? [[String: Any]], rows.count <= Self.mainTotal + Self.olderTotal + Self.requestsTotal else {
+                throw AppFailure("The moved chats are damaged. Nothing more was imported.")
+            }
+            var main: [Packet] = [], older: [Packet] = [], requests: [Packet] = []
+            for row in rows {
+                guard let packetID = row["id"] as? String, (1...128).contains(packetID.count), let contact = row["contact"] as? String, contact.count <= 128,
+                      let received = row["received"] as? Bool, let ms = (row["date_ms"] as? NSNumber)?.doubleValue, ms > 0,
+                      let text = row["envelope"] as? String, let envelope = Data(base64Encoded: text), (1...1_048_576).contains(envelope.count),
+                      let box = row["box"] as? String else { throw AppFailure("A moved message is damaged. Nothing more was imported.") }
+                let packet = Packet(id: packetID, contactID: contact, received: received, date: Date(timeIntervalSince1970: ms / 1000), envelope: envelope)
+                switch box {
+                case "main": main.append(packet)
+                case "older": older.append(packet)
+                case "requests": requests.append(packet)
+                default: throw AppFailure("A moved message is damaged. Nothing more was imported.")
+                }
+            }
+            func strings(_ key: String, _ limit: Int) -> [String] { ((chat[key] as? [String]) ?? []).filter { !$0.isEmpty && $0.count <= 128 }.prefix(limit).map { $0 } }
+            var archive = try snapshot(identity: id)
+            var olderSide = try side(id, .older), requestSide = try side(id, .requests)
+            let buried = live(&archive)
+            var seen = Set(archive.packets.map(\.id)).union(olderSide.packets.map(\.id)).union(requestSide.packets.map(\.id)).union(buried)
+            archive.packets.append(contentsOf: main.filter { seen.insert($0.id).inserted })
+            let newOlder = older.filter { seen.insert($0.id).inserted }
+            let newRequests = requests.filter { seen.insert($0.id).inserted }
+            if let text = chat["cursor"] as? String, text.count <= 20, let cursor = UInt64(text) { archive.cursor = max(archive.cursor ?? 0, cursor) }
+            archive.readIDs = Array(Set(archive.readIDs ?? []).union(strings("read", Self.mainTotal))).sorted()
+            remember(strings("accepted", 5000), in: &archive)
+            if (archive.conversationOrder ?? []).isEmpty {
+                var unique = Set<String>(); let order = strings("order", 500).filter { unique.insert($0).inserted }
+                archive.conversationOrder = order.isEmpty ? nil : order
+            }
+            var archived = Set(archive.archivedContactIDs ?? []); archived.formUnion(strings("archived", 500))
+            archive.archivedContactIDs = archived.isEmpty ? nil : Array(archived.sorted().prefix(500))
+            if !newOlder.isEmpty {
+                olderSide.packets.append(contentsOf: newOlder)
+                olderSide.packets.sort { $0.date == $1.date ? $0.id < $1.id : $0.date < $1.date }
+                if olderSide.packets.count > Self.olderTotal { olderSide.packets.removeFirst(olderSide.packets.count - Self.olderTotal) }
+                while ((try? JSONEncoder().encode(olderSide).count) ?? Int.max) > Self.olderBytes, !olderSide.packets.isEmpty {
+                    olderSide.packets.removeFirst(max(1, olderSide.packets.count / 20))
+                }
+                try write(olderSide, id, .older, limit: Self.olderBytes)
+            }
+            if !newRequests.isEmpty { requestSide.packets.append(contentsOf: newRequests); try saveRequests(&requestSide, identity: id) }
+            try save(&archive, identity: id)
+        }
+    }
+}
+
 struct MessagingView:View {
     @AppStorage(DisplayStyle.storageKey) private var appDisplayStyle="system"
     var initialInvitation:String=""

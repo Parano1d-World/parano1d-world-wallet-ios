@@ -287,6 +287,7 @@ struct RootView: View {
                 UserDefaults.standard.set(wallet.address, forKey: BackgroundNodeSync.ownerKey)
             }
             ChatUnread.shared.tick(wallet: wallet, active: scenePhase == .active)
+            if scenePhase == .active && !wallet.locked { TradingRules.tick(offline: wallet.offlineMode) }
             NearbyBridge.tick(transport: nearby, offline: wallet.offlineMode, active: scenePhase == .active)
             if !wallet.address.isEmpty {WalletRelayLifecycle.enrollWallet()}
             WalletRelayLifecycle.configure()
@@ -553,6 +554,7 @@ struct WatchAddressEntryView: View {
 struct WalletWelcome: View {
     @AppStorage(DisplayStyle.storageKey) private var appDisplayStyle="system"
     @EnvironmentObject private var wallet: WalletState
+    @State private var moving = false
     @State private var resetRequested = false
     @State private var discardRequested = false
     let create: () -> Void
@@ -593,6 +595,9 @@ struct WalletWelcome: View {
                             Button("Import an existing wallet", action: recover)
                                 .font(.system(size: 15, weight: .medium)).frame(maxWidth: .infinity).padding(.vertical, 15)
                                 .foregroundStyle(Theme.text).background(Theme.panel, in: Capsule()).overlay(Capsule().stroke(Theme.line))
+                            Button("Move from my other device") { moving = true }
+                                .font(.system(size: 15, weight: .medium)).frame(maxWidth: .infinity).padding(.vertical, 15)
+                                .foregroundStyle(Theme.text).background(Theme.panel, in: Capsule()).overlay(Capsule().stroke(Theme.line))
                             if !wallet.recoveryRequired { Button("Watch an address", action: watch).font(Theme.footnote).foregroundStyle(Theme.secondary).frame(minHeight: 44) }
                         }
                         if wallet.recoveryRequired {
@@ -604,7 +609,13 @@ struct WalletWelcome: View {
                     }.disabled(wallet.authenticating)
                 }.padding(.horizontal, 28).padding(.bottom, 20).frame(minHeight: geometry.size.height)
             }.background(AmbientBackground()).foregroundStyle(Theme.text)
-        }.confirmationDialog("Reset missing wallet record?", isPresented: $resetRequested, titleVisibility: .visible) {
+        }.sheet(isPresented: $moving) {
+            NavigationStack {
+                MoveHubView(newDevice: true)
+                    .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { moving = false } } }
+            }.environmentObject(wallet)
+        }
+        .confirmationDialog("Reset missing wallet record?", isPresented: $resetRequested, titleVisibility: .visible) {
             Button("Clear missing device record", role: .destructive) { Task { await wallet.resetMissingIdentity() } }
             Button("Cancel", role: .cancel) { }
         } message: {

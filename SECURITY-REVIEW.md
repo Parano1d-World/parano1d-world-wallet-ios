@@ -1,6 +1,6 @@
-# Security review: Parano1d World Wallet 1.0.0 (build 85)
+# Security review: Parano1d World Wallet 1.0.0 (build 86)
 
-**Date:** 9 December 2026 · **Scope:** the source in this repository (App Store edition) and the Parano1d World alert service it can optionally use.
+**Date:** 12 December 2026 · **Scope:** the source in this repository (App Store edition) and the Parano1d World alert service it can optionally use.
 
 **What this is, and what it is not.** This is the publisher's own review, written by the team that builds the wallet. It is not an independent third-party audit, and it should not be read as one. It is published so that anyone can check the claims against the code. If you find something wrong, see `SECURITY.md`.
 
@@ -8,11 +8,13 @@
 
 | Area | How it was checked | Result |
 | --- | --- | --- |
-| App behaviour | The full XCTest suite (`Scripts/test-public.sh`) | 273 tests, 0 failures |
+| App behaviour | The full XCTest suite (`Scripts/test-public.sh`) | 298 tests, 0 failures |
 | Wallet core and on-device node | `cargo test --locked` for `Node/` and `Native/` | Node: 60 tests, 0 failures. A dependency advisory gate (`Scripts/audit-deps.sh`) runs first and passed. The wallet core's tests run as part of every build |
 | Verifier additions | Verifier tests for the sealed verification record and the asset State guard | passed |
 | Live chain | A fresh sync from an empty folder, a second sync on saved data, and a peer-only balance check, all against mainnet | passed (see "What went wrong during this review") |
 | Edition rules | `Scripts/check-public-edition.py`: no exchange, token market, NFT sale, in-app website browser or key export to websites | passed |
+| Neutral wording | `Scripts/check-no-promotion.py` (run by `Scripts/audit-deps.sh`): no wording anywhere in the app that recommends, ranks or promotes a token | passed |
+| Move to another device | Shared test vectors from the reference implementation (keys, both codes, records, compression, QR frames, encrypted file), tampering tests, wallet and chat moves, and 23 attack simulations on the design | passed |
 | Release bundle | `Scripts/check-release-bundle.sh`: no notes, documents or internal wording inside the app | passed |
 | Published source | A scan of every published file for names, personal paths, private keys and access tokens. Publishing stops if anything is found | clean |
 | Alert service | Unit tests for registration, signatures, replay, alert rules and removal, plus a live end-to-end check with a throwaway identity | passed |
@@ -37,13 +39,14 @@ All of these are off, or do nothing, in Offline mode. None of them receives keys
 | Public node, mainnet peers | Fallback, cross-check, and Parano1d mode | The same, for the requests sent to them |
 | Chat relay | Private chat and the public room | Encrypted private messages it cannot read; which chat identities exchange messages, and when |
 | Instant message alerts | Only if you turn them on | Your device's push address and chat identity; which identities message each other |
+| Trading rules file | When a linked site asks for a trade, and every few hours while the app is open (not in Parano1d mode) | A request for one public, signed file; nothing about you or your wallets is sent |
 | Instant wallet alerts | Only if you turn them on, after a prompt that explains the difference | Your device's push address and up to 8 wallet addresses, so the service can tell that those wallets belong to one device. The alert itself carries no address or amount. Turning the setting off removes them |
 
 Without instant wallet alerts, nothing about your wallets is sent to the alert service; alerts come only from checks the device makes itself.
 
 ## What went wrong during this review, and what was done
 
-Problems found while preparing builds 36 to 85. Each was fixed before the build that carries it was released.
+Problems found while preparing builds 36 to 86. Each was fixed before the build that carries it was released.
 
 | Finding | Fix |
 | --- | --- |
@@ -126,6 +129,9 @@ Problems found while preparing builds 36 to 85. Each was fixed before the build 
 | Price protection for swaps a site asks for was fixed at 0.5, 1 or 3 %, so swaps on fast-moving tokens often failed | Any value from 0.1 % to 15 % is accepted (a custom setting with a cap, as other wallets have). Above 5 % the review shows a warning. The 15 % price-impact refusal is unchanged |
 | (Feature) An NFT you hold could not be your picture in this edition | It can now, display only: the artwork is shown like in the gallery and unlocks nothing. A shared NFT picture is still checked and labelled as not proof of current ownership |
 | Two alerts could show text supplied by the link service | Only the app's own wording is shown |
+| (Feature) Moving to a new phone meant restoring each wallet from its recovery key, and chats, contacts and settings stayed behind | Move to another device (new). It goes straight from one device to the other: the same Wi-Fi (one direct connection, private-network addresses only), QR codes on screen, or an encrypted file the person keeps. No server is involved. Each move makes new one-time P-256 keys (HKDF-SHA256, AES-256-GCM records with counters and a final mark). The new device shows a 6-digit code that must be typed on the old device before anything leaves it, and the old device then shows a second code that must be typed on the new device before anything is accepted. The old device also needs a fresh approval and the key passphrase if set, refuses while a payment may still settle, and a cold signer never moves its key this way. The new device checks every key against its address and every contact's signature, and only adds what it doesn't have. Backup files use Argon2id (64 MiB, 3 passes) and a passphrase of at least 12 characters |
+| Trading laws differ by country, and the app had no way to stop approving a site's trade where it isn't allowed | A remote switch: a small file signed with the publisher's offline Ed25519 key (pinned in the app) can turn trade approvals off by country. Region comes from the device setting and App Store country, on the device. A forged, changed or older file is ignored, and an expired one keeps its lists. Sending, receiving and balances are never affected |
+| Wording on the wallet's screens could have read as promoting a token | A build check now fails on such wording; the app shows facts only |
 | The pinned verifier's dependency tree carried libsqlite3-sys 0.30 (RUSTSEC-2026-0459), used only by its relay member | rusqlite 0.41 with libsqlite3-sys 0.39.1. Relay and verifier tests pass, and the advisory gate no longer has an exception for it |
 
 ## Known limits
@@ -133,6 +139,7 @@ Problems found while preparing builds 36 to 85. Each was fixed before the build 
 - **The cold wallet is new in build 61 and had not been tried on physical devices when this was written.** It signs only while the phone reports no network path and Bluetooth off, after the same payment review as an ordinary send. A phone's radios are switched off, not removed, so it is below a dedicated hardware wallet.
 - **The Bluetooth hand-off to the internet is new in build 61** and had not been tried across three physical phones when this was written. It passes on only signed, encrypted packets exactly as received.
 - **One advisory waits for an upstream release.** curve25519-dalek 4.x (RUSTSEC-2026-0620) comes in through `crypto_box` 0.9.1, the newest stable release of the message-encryption library. Its only release on curve25519-dalek 5 is a pre-release, and moving encryption onto a pre-release would be a step down. The bug is in the AVX-512 backend, which is only compiled on nightly Rust with a special compiler flag. This wallet builds with a pinned stable Rust release, and a build guard fails the build if nightly Rust or that flag is ever turned on. It will be taken when `crypto_box` 0.10 is released. `bincode` 1.x and `paste` are flagged as unmaintained (no known vulnerability).
+- **Move to another device is new in build 86** and had not been tried between physical devices when this was written.
 - **Wallet Link is new in build 77** and had not been tried on a physical device with a live site when this was written.
 - **No certified audit yet.** One outside peer review has been done (see the table above). Treat this document as a description to verify, not as proof.
 - **The first launch after each update verifies in full.** The sealed record is tied to the app build on purpose.
@@ -149,3 +156,5 @@ shasum -a 256 -c <(python3 -c "import json;[print(v+'  '+k) for k,v in json.load
 ```
 
 `GITHUB-SOURCE-MANIFEST.json` lists the SHA-256 of every source file, and `Vendor/sources.json` pins the upstream code.
+
+Build 86 note: this published source differs from the uploaded build 86 in two code comments only (in `App/DeviceMove.swift` and `Tests/Swift/DeviceMoveTests.swift`), which named an internal planning note and now name the shared P1WMV1 specification. Comments are not compiled, so the app is unchanged; the next build is made from this exact text.

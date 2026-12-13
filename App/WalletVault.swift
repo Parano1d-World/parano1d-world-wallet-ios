@@ -662,6 +662,110 @@ actor WalletVault {
     func importAdditional(keyHex: String, name: String? = nil, context: LAContext) async throws -> WalletSummary {
         try await recover(keyHex: keyHex, name: name, context: context)
     }
+    // MARK: Move to another device (P1WMV1, 12 Dec 2026)
+
+    /// Every wallet on this device in the shared move format: master keys with their names, accounts and order.
+    /// Only for the encrypted move or backup, after a fresh approval. Refused on a cold signer (its key never goes
+    /// over a connection) and while any payment may still settle. Nil for a watch-only device.
+    func movePackage(context: LAContext) async throws -> [String: Any]? {
+        try enter(); defer { busy = false }
+        guard UserDefaults.standard.string(forKey: ColdWallet.roleKey) != "signer" else {
+            throw AppFailure("A cold signer's key never leaves it over a connection. On the new device, restore it from its written recovery key instead.")
+        }
+        guard let portfolio = try readPortfolio(context) else { return nil }
+        for item in portfolio.wallets { try await ensureNoUnresolvedPayment(root: item.address) }
+        let hidden = Set(portfolio.hiddenRoots ?? [])
+        let wallets: [[String: Any]] = portfolio.wallets.map { wallet in
+            var item: [String: Any] = ["master_hex": wallet.master.map { String(format: "%02x", $0) }.joined(), "address": wallet.address,
+                                       "verified": wallet.recoveryVerified, "hidden": hidden.contains(wallet.address),
+                                       "created_ms": Int64(wallet.created.timeIntervalSince1970 * 1000)]
+            if let name = wallet.displayName { item["name"] = name }
+            if let accounts = wallet.accounts {
+                item["accounts"] = accounts.map { ["index": Int($0.index), "address": $0.address, "name": $0.name, "used": $0.knownUsed] as [String: Any] }
+            }
+            if let selected = wallet.selectedIndex { item["selected_account"] = Int(selected) }
+            return item
+        }
+        return ["wallets": wallets, "selected": portfolio.selectedRoot, "default": portfolio.effectiveDefault,
+                "order": portfolio.orderedRoots, "key_passphrase": KeySeal.enabled]
+    }
+
+    /// Reads and checks wallets from a move or backup. Every master key must produce its stated address, and every
+    /// account its stated address, in the wallet core, or nothing is imported.
+    private func movedWallets(_ package: [String: Any]) async throws -> [StoredWallet] {
+        guard let list = package["wallets"] as? [[String: Any]], (1...16).contains(list.count) else { throw AppFailure("The moved wallet list is damaged. Nothing was imported.") }
+        var result: [StoredWallet] = []
+        for item in list {
+            guard let hex = item["master_hex"] as? String, hex.count == 64, let master = Data(hex: hex), master.count == 32,
+                  let address = item["address"] as? String, AddressValidator.valid(address) else { throw AppFailure("A moved wallet is damaged. Nothing was imported.") }
+            guard try await core.address(master: master) == address else { throw AppFailure("A moved wallet's key doesn't match its address. Nothing was imported.") }
+            let name = (item["name"] as? String).flatMap { StoredWallet.validName($0) ? $0 : nil }
+            var accounts: [WalletAccount]? = nil
+            if let rows = item["accounts"] as? [[String: Any]] {
+                guard (1...128).contains(rows.count) else { throw AppFailure("A moved wallet's accounts are damaged. Nothing was imported.") }
+                accounts = try rows.map { row -> WalletAccount in
+                    guard let index = (row["index"] as? NSNumber)?.intValue, (0...100_000).contains(index), let account = row["address"] as? String,
+                          let label = row["name"] as? String else { throw AppFailure("A moved wallet's accounts are damaged. Nothing was imported.") }
+                    return WalletAccount(index: UInt32(index), address: account, name: label, knownUsed: row["used"] as? Bool ?? false)
+                }
+            }
+            let selected = (item["selected_account"] as? NSNumber).map { UInt32(truncatingIfNeeded: $0.intValue) }
+            let created = (item["created_ms"] as? NSNumber).map { Date(timeIntervalSince1970: $0.doubleValue / 1000) } ?? Date()
+            let record = StoredWallet(version: accounts == nil ? 1 : 2, scheme: "parano1d-master-entropy-v1", master: master, address: address,
+                                      created: created, recoveryVerified: item["verified"] as? Bool ?? false,
+                                      accounts: accounts, selectedIndex: accounts == nil ? nil : (selected ?? 0), displayName: name)
+            try record.validate()
+            _ = try await accountSummary(record)
+            guard !result.contains(where: { $0.address == address || $0.master == master }) else { throw AppFailure("The moved wallet list repeats a wallet. Nothing was imported.") }
+            result.append(record)
+        }
+        return result
+    }
+
+    /// Saves wallets from a move or backup. On a device without a wallet, the whole list becomes this device's
+    /// wallets, in the same order. On a device that already has wallets, only wallets it doesn't have yet are added;
+    /// nothing it holds is replaced or removed.
+    func importMoved(_ package: [String: Any], context: LAContext) async throws -> WalletSummary {
+        try enter(); defer { busy = false }
+        let incoming = try await movedWallets(package)
+        let roots = incoming.map(\.address)
+        if var portfolio = try readPortfolio(context) {
+            for wallet in incoming where !portfolio.wallets.contains(where: { $0.address == wallet.address }) {
+                guard portfolio.wallets.count < 16 else { throw AppFailure("This device supports up to 16 separate master keys. Nothing more was added.") }
+                guard !portfolio.wallets.contains(where: { $0.master == wallet.master }) else { throw AppFailure("Wallet identity collision. Nothing was imported.") }
+                portfolio.wallets.append(wallet)
+                if portfolio.displayOrder != nil { portfolio.displayOrder?.append(wallet.address) }
+            }
+            try writePortfolio(portfolio, context: context)
+            guard let saved = try readPortfolio(context), incoming.allSatisfy({ w in saved.wallets.contains { $0.address == w.address && $0.master == w.master } }),
+                  let selected = saved.wallets.first(where: { $0.address == saved.selectedRoot }) else {
+                throw AppFailure("The moved wallets couldn't be checked in protected storage.")
+            }
+            return try await decoratedSummary(selected, context: context)
+        }
+        let origin = roots[0]
+        if let expected = identity.expectedAddress, expected != origin {
+            throw AppFailure("This device still remembers a different wallet. Use Settings › Security › Delete data first, then move again.")
+        }
+        let selectedRoot = (package["selected"] as? String).flatMap { roots.contains($0) ? $0 : nil } ?? origin
+        let defaultRoot = (package["default"] as? String).flatMap { roots.contains($0) ? $0 : nil }
+        let order = (package["order"] as? [String]).flatMap { $0.count == roots.count && Set($0) == Set(roots) ? $0 : nil }
+        let rows = package["wallets"] as? [[String: Any]] ?? []
+        var hidden = incoming.enumerated().filter { pair in pair.offset < rows.count && (rows[pair.offset]["hidden"] as? Bool) == true }.map { $0.element.address }
+        hidden.removeAll { $0 == selectedRoot }
+        let portfolio = WalletPortfolio(version: 1, originAddress: origin, selectedRoot: selectedRoot, wallets: incoming,
+                                        displayOrder: order, hiddenRoots: hidden.isEmpty || hidden.count >= incoming.count ? nil : hidden, defaultRoot: defaultRoot)
+        try portfolio.validate()
+        var data = try JSONEncoder().encode(portfolio)
+        defer { data.resetBytes(in: 0..<data.count) }
+        try storage.insert(data, context: context)
+        guard let saved = try readPortfolio(context), saved.wallets.map(\.address) == roots,
+              zip(saved.wallets, incoming).allSatisfy({ $0.0.master == $0.1.master }),
+              let selected = saved.wallets.first(where: { $0.address == saved.selectedRoot }) else {
+            throw AppFailure("The moved wallets couldn't be checked in protected storage. Do not send funds until you restore from your recovery key.")
+        }
+        return try await decoratedSummary(selected, context: context)
+    }
     func selectWallet(_ root: String, context: LAContext) async throws -> WalletSummary {
         try enter(); defer { busy = false }
         guard var portfolio = try readPortfolio(context), let record = portfolio.wallets.first(where: { $0.address == root }) else {

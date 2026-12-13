@@ -89,6 +89,7 @@ targets:
         INFOPLIST_KEY_NSFaceIDUsageDescription: Unlock your wallet and protect your recovery key.
         INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription: Save NFT artwork you own to Photos. Parano1d only adds images and never reads your library.
         INFOPLIST_KEY_NSCameraUsageDescription: Scan a Parano1d address, a gift card or a contact's invitation QR code. Photos are not saved or uploaded.
+        INFOPLIST_KEY_NSLocalNetworkUsageDescription: Move your wallet to your own other device directly over this Wi-Fi. Nothing goes through a server.
         INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription: If you turn on nearby relay, Bluetooth carries encrypted messages between nearby Parano1d wallets, including while the app is in the background.
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
@@ -99,7 +100,7 @@ targets:
         HEADER_SEARCH_PATHS: ["$(inherited)", "$(BUILT_PRODUCTS_DIR)/include/ParanoidCore", "$(BUILT_PRODUCTS_DIR)/include/ParanoidNode"]
         OTHER_LDFLAGS: ["$(inherited)", "-liconv"]
         MARKETING_VERSION: 1.0.0
-        CURRENT_PROJECT_VERSION: 85
+        CURRENT_PROJECT_VERSION: 86
   Parano1dWatch:
     type: application
     platform: watchOS
@@ -123,7 +124,7 @@ targets:
         SKIP_INSTALL: YES
         TARGETED_DEVICE_FAMILY: '4'
         MARKETING_VERSION: 1.0.0
-        CURRENT_PROJECT_VERSION: 85
+        CURRENT_PROJECT_VERSION: 86
   Parano1dWatchWidgets:
     type: app-extension
     platform: watchOS
@@ -147,7 +148,7 @@ targets:
         SKIP_INSTALL: YES
         TARGETED_DEVICE_FAMILY: '4'
         MARKETING_VERSION: 1.0.0
-        CURRENT_PROJECT_VERSION: 85
+        CURRENT_PROJECT_VERSION: 86
   Parano1dPhoneWidgets:
     type: app-extension
     platform: iOS
@@ -171,7 +172,7 @@ targets:
         SKIP_INSTALL: YES
         TARGETED_DEVICE_FAMILY: '1,2'
         MARKETING_VERSION: 1.0.0
-        CURRENT_PROJECT_VERSION: 85
+        CURRENT_PROJECT_VERSION: 86
   Parano1dPublicTests:
     type: bundle.unit-test
     platform: iOS

@@ -7,6 +7,9 @@
 	<true/>
 	<key>com.apple.security.network.client</key>
 	<true/>
+	<!-- Move to another device: the Mac listens for one direct connection from the user's own other device on the same Wi-Fi. -->
+	<key>com.apple.security.network.server</key>
+	<true/>
 	<key>com.apple.security.device.bluetooth</key>
 	<true/>
 	<key>com.apple.security.device.camera</key>

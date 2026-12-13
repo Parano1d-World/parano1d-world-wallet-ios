@@ -248,6 +248,8 @@ struct OperationReview:View {
         guard !working else{return}
         guard wallet.localWallet?.recoveryVerified == true else{error="Import a signing wallet and verify its backup before authorizing a transaction.";return}
         guard !wallet.offlineMode,!wallet.locked,!wallet.address.isEmpty else{error="Unlock and synchronize the wallet before reviewing an asset transaction.";return}
+        // Remote trading switch: a trade can be off for this region. A transfer never is.
+        if TradingRules.gated(request), await TradingRules.tradingOff() { error = TradingRules.message; return }
         let config=GatewayConfiguration.saved
         let token=generation;let owner=wallet.address;working=true;error=nil;status=nil;submittedID=nil;checked=nil;operation=nil;reviewHash=nil;configuration=nil;reviewDeadline=nil
         defer{if token==generation{working=false}}

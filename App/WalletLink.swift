@@ -334,6 +334,7 @@ struct WalletLinkOffer: Identifiable {
                 continue
             }
             defer { if channels[sid] != nil { persist() } }
+            if got["tradeOff"] as? Bool == true { TradingRules.noteRelayOff() }
             for message in got["msgs"] as? [[String: Any]] ?? [] {
                 guard let n = message["n"] as? Int, let box = message["box"] as? String else { continue }
                 cursors[sid] = max(cursors[sid] ?? 0, n)
@@ -391,6 +392,12 @@ struct WalletLinkOffer: Identifiable {
             guard SiteTrades.allowed(origin) else { return error(4200, "Approving trades from this site is switched off in this wallet (Settings → Security → Connected sites).") }
             guard let first = list.first as? [String: Any], let request = SiteTrades.clean(first["request"]) else {
                 return error(-32602, "This request is not one the wallet can check, so it cannot be approved.")
+            }
+            // Remote trading switch (second lock): a trade can be off for this region; a transfer never is. The link
+            // already talks to this same host, so checking its signed rules file here tells it nothing new.
+            if TradingRules.gated(request) {
+                await TradingRules.refresh()
+                guard !(await TradingRules.tradingOff()) else { return error(4200, TradingRules.message) }
             }
             guard pending == nil, SiteRequestCenter.shared.pending == nil else { return error(-32002, "A request from this site is already waiting in the wallet.") }
             guard wallet.localWallet?.recoveryVerified == true else { return error(4100, "This wallet can't sign. Import a signing wallet and verify its backup first.") }
