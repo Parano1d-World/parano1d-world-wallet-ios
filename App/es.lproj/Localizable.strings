@@ -3660,3 +3660,5 @@
 "Look up" = "Buscar";
 "Opens the explorer in your browser. Looking up an address tells that website which address you looked at." = "Abre el explorador en tu navegador. Buscar una dirección le dice a ese sitio qué dirección consultaste.";
 "Verify a receipt on this phone" = "Verificar un recibo en este teléfono";
+
+"A new block arrived and the terms changed. Check the new review, then approve again." = "Llegó un bloque nuevo y las condiciones cambiaron. Revisa la nueva revisión y vuelve a aprobar.";

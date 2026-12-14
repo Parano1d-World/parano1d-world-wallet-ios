@@ -200,3 +200,29 @@ enum TokenSwap {
         return want <= have
     }
 }
+/// Build 97/294 (owner 14 Dec): when a new block arrives between the review and signing, the phone plans again on its
+/// new verified tip. It may sign the new plan only if everything the person approved is the same and the fee is no higher.
+enum ReviewRefresh {
+    /// The node's answer when the reviewed parent is no longer this phone's verified tip.
+    static func tipMoved(_ error: Error) -> Bool {
+        error.localizedDescription.contains("not the device's verified tip")
+    }
+    /// Fields that follow the block the plan was made on, not the terms: the parent, its state, the transaction id and
+    /// candidate height, the validity window, and how many coins and outputs the planner picked.
+    static let blockBound: Set<String> = ["parent_hash", "state_root", "txid", "candidate_height", "valid_until", "input_count", "output_count"]
+    static func sameApprovedTerms(_ approved: [String: Any]?, _ fresh: [String: Any]?) -> Bool {
+        guard let approved, let fresh,
+              let oldFee = UInt64(approved["fee_micronoid"] as? String ?? ""), let newFee = UInt64(fresh["fee_micronoid"] as? String ?? ""),
+              let oldDebit = UInt64(approved["noid_debit_micronoid"] as? String ?? ""), let newDebit = UInt64(fresh["noid_debit_micronoid"] as? String ?? ""),
+              newFee <= oldFee, oldDebit >= oldFee, newDebit >= newFee, oldDebit - oldFee == newDebit - newFee else { return false }
+        let skip = blockBound.union(["fee_micronoid", "noid_debit_micronoid"])
+        let keys = Set(approved.keys).union(fresh.keys).subtracting(skip)
+        return keys.allSatisfy { canonical(approved[$0]) == canonical(fresh[$0]) }
+    }
+    private static func canonical(_ value: Any?) -> String {
+        guard let value, !(value is NSNull) else { return "null" }
+        if JSONSerialization.isValidJSONObject(value),
+           let data = try? JSONSerialization.data(withJSONObject: value, options: [.sortedKeys]) { return String(decoding: data, as: UTF8.self) }
+        return String(describing: value)
+    }
+}

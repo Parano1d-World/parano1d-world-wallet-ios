@@ -292,6 +292,18 @@ struct OperationReview:View {
             if let fee=review["fee_micronoid"] as? String,UInt64(fee) != nil {UserDefaults.standard.set(fee,forKey:"send.lastFee.native")}
         }catch{if active(token){self.error=error.localizedDescription}}
     }
+    /// Build 97/294: the same planning as prepare(), on the phone's current verified tip, for the final check in submit().
+    private func replan(chain:String,owner:String) async throws -> (input:[String:Any],review:[String:Any],hash:String) {
+        let verified=try await node.paymentOperation(["op":"verify_parent","expected_chain":chain])
+        guard verified["chain_id"] as? String==chain,let parent=verified["verified_parent_hash"] as? String else{throw AppFailure("Couldn't check the latest block. Try again in a moment.")}
+        guard let root=wallet.accounts.first(where:{$0.index==0})?.address else{throw AppFailure("Signing wallet unavailable.")}
+        let plan=try await node.paymentOperation(["op":"native_prepare","owner":owner,"account_index":wallet.selectedIndex,"expected_parent_hash":parent,"request":plannerRequest,"journal_directory":PaymentStorage.directory(root:root).path].merging(stake.map {[SiteStake.marker:$0.unlockHeight] as [String:Any]} ?? [:]) {$1})
+        guard plan["owner"] as? String==owner else{throw AppFailure("Plan belongs to another wallet.")}
+        let input:[String:Any]=["native_plan":plan,"expected_request":plannerRequest,"expected_chain":chain,"expected_parent_hash":parent,"maximum_fee_micronoid":"100000"]
+        let response=try await NativeCore.shared.call(["op":"review","operation":input].merging(lockTerms) {$1})
+        guard let review=response["review"] as? [String:Any],let hash=response["review_hash"] as? String,!hash.isEmpty else{throw AppFailure("The native verifier returned an incomplete review. No authorization was started. Retry preparation.")}
+        return (input,review,hash)
+    }
     private func submit() {
         guard !working,reviewFresh,let operation,let hash=reviewHash,let plan=operation["native_plan"] as? [String:Any],let id=plan["intent_id"] as? String else{return}
         // A swap quote older than TokenSwap.recheckAfter is worked out again before Face ID. The person then approves
@@ -373,7 +385,25 @@ struct OperationReview:View {
                 }
                 guard let parent=operation["expected_parent_hash"] as? String else{throw AppFailure("Couldn't check the latest block. Review again.")}
                 guard let chain=operation["expected_chain"] as? String else{throw AppFailure("Missing pinned chain. Review again.")}
-                _=try await node.paymentOperation(["op":"verify_parent","expected_chain":chain,"expected_parent_hash":parent])
+                // Build 97/294 (owner 14 Dec): a block can arrive while the person goes through Face ID and the extra steps.
+                // Then this phone plans again on its new verified tip and signs only if every term the person approved is
+                // unchanged and the fee is no higher. Otherwise the new review is shown and nothing is signed.
+                var signOperation=operation,signHash=hash,signPlan=plan,signID=id
+                do {
+                    _=try await node.paymentOperation(["op":"verify_parent","expected_chain":chain,"expected_parent_hash":parent])
+                } catch where config == nil && ReviewRefresh.tipMoved(error) {
+                    guard active(token) else{return}
+                    let fresh=try await replan(chain:chain,owner:wallet.address)
+                    guard active(token) else{return}
+                    guard ReviewRefresh.sameApprovedTerms(checked,fresh.review),let freshPlan=fresh.input["native_plan"] as? [String:Any],
+                          let freshID=freshPlan["intent_id"] as? String else {
+                        checked=fresh.review;self.operation=fresh.input;reviewHash=fresh.hash;preparedAt=Date()
+                        reviewDeadline=ContinuousClock().now.advanced(by:.seconds(60))
+                        throw AppFailure("A new block arrived and the terms changed. Check the new review, then approve again.")
+                    }
+                    signOperation=fresh.input;signHash=fresh.hash;signPlan=freshPlan;signID=freshID
+                    checked=fresh.review;reviewHash=fresh.hash;reviewDeadline=ContinuousClock().now.advanced(by:.seconds(60))
+                }
                 guard active(token),GatewayConfiguration.saved==config,reviewFresh else{throw AppFailure("The review changed or expired during the final chain check. Refresh terms.")}
                 // Once authorization starts, do not offer a new authorization
                 // from this screen: the durable journal owns retries thereafter.
@@ -381,31 +411,31 @@ struct OperationReview:View {
                 try await WatchBridge.shared.confirmOnWatchIfRequired(title:"Approve this token or NFT transaction",recipient:operation["to"] as? String ?? "",amount:nil,fee:Amounts.format(checked?["fee_micronoid"] as? String ?? ""))
                 guard active(token) else{return}
                 self.operation=nil
-                let signed=try await WalletVault.shared.authorizeNative(["operation":operation,"approved_review_hash":hash].merging(lockTerms) {$1},context:context)
+                let signed=try await WalletVault.shared.authorizeNative(["operation":signOperation,"approved_review_hash":signHash].merging(lockTerms) {$1},context:context)
                 guard active(token) else{return}
-                guard signed["txid"] as? String==id,let intent=signed["intent_hex"] as? String,!intent.isEmpty else{throw AppFailure("The signing result did not match the reviewed transaction. Nothing was submitted from this screen. Check saved authorization in Send before retrying.")}
+                guard signed["txid"] as? String==signID,let intent=signed["intent_hex"] as? String,!intent.isEmpty else{throw AppFailure("The signing result did not match the reviewed transaction. Nothing was submitted from this screen. Check saved authorization in Send before retrying.")}
                 self.operation=nil
                 guard let root=wallet.accounts.first(where:{$0.index==0})?.address else{throw AppFailure("Signing wallet unavailable. Saved authorization retained in Send.")}
-                let submitted=try await node.paymentOperation(["op":"native_submit","expected_txid":id,"journal_directory":PaymentStorage.directory(root:root).path])
+                let submitted=try await node.paymentOperation(["op":"native_submit","expected_txid":signID,"journal_directory":PaymentStorage.directory(root:root).path])
                 guard active(token) else{return}
-                guard submitted["txid"] as? String==id else{throw AppFailure("Submission identity mismatch. Saved authorization retained; check settlement before retrying.")}
+                guard submitted["txid"] as? String==signID else{throw AppFailure("Submission identity mismatch. Saved authorization retained; check settlement before retrying.")}
                 if let root=wallet.accounts.first(where:{$0.index==0})?.address {
                     let action=request["action"] as? String ?? ""
                     let kind=stake != nil ? "Stake" : action == "transfer_nft" ? "NFT sent" : action == "transfer_token" ? "Token sent" : action == "trade" ? "Swap" : "Native asset transaction"
-                    try? await LocalPaymentHistory.shared.record(root:root,owner:wallet.address,id:id,kind:kind,
+                    try? await LocalPaymentHistory.shared.record(root:root,owner:wallet.address,id:signID,kind:kind,
                         recipient:request["recipient"] as? String,assetID:request["asset_id"] as? String,
                         collectionID:request["collection_id"] as? String,serial:request["serial"] as? String,
                         status:"Submitted · settlement not verified",extra:TokenSwap.receipt(request:request,review:checked,site:siteOrigin)
-                            .merging(await TradeReceived.signingFields(request:request,plan:plan,owner:wallet.address,items:data.holdings)) {$1})
+                            .merging(await TradeReceived.signingFields(request:request,plan:signPlan,owner:wallet.address,items:data.holdings)) {$1})
                 }
-                submittedID=id
+                submittedID=signID
                 status="Sent. Confirming on the network; this phone verifies it automatically."
                 let item=WalletActivityNotifications.itemLabel(request)
                 let action=request["action"] as? String
-                WalletActivityNotifications.sent(txid:id,fee:checked?["fee_micronoid"] as? String,recipient:request["recipient"] as? String,item:item,
+                WalletActivityNotifications.sent(txid:signID,fee:checked?["fee_micronoid"] as? String,recipient:request["recipient"] as? String,item:item,
                     title:stake != nil ? "Stake sent" : action == "transfer_nft" ? "NFT sent" : action == "transfer_token" ? "Tokens sent" : action == "trade" ? "Swap sent" : "Transaction sent")
                 if ["transfer_nft","transfer_token"].contains(action ?? "") {SendOutcome.finish("Sent "+(item ?? "item")+" · confirming");dismiss()}
-                onSubmitted?(id)
+                onSubmitted?(signID)
             }catch{if active(token){self.error=error.localizedDescription+(self.operation==nil ? " Any saved authorization remains available in Send." : " No authorization was started.")}}
         }
     }

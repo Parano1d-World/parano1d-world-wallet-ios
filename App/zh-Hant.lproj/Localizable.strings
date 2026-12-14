@@ -3660,3 +3660,5 @@
 "Look up" = "查詢";
 "Opens the explorer in your browser. Looking up an address tells that website which address you looked at." = "在瀏覽器中開啟瀏覽器頁面。查詢地址會讓該網站知道你查看了哪個地址。";
 "Verify a receipt on this phone" = "在本手機上驗證收據";
+
+"A new block arrived and the terms changed. Check the new review, then approve again." = "新區塊已到達，條款已變更。請查看新的審核內容，然後再次核准。";

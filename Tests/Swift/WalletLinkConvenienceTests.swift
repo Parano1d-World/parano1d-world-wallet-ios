@@ -141,5 +141,29 @@ final class WalletLinkConvenienceTests: XCTestCase {
         XCTAssertNil(SocialPost(["id": "1", "handle": "bad handle!", "text": "x"]))
         XCTAssertEqual(SocialPost(["id": "12", "handle": "a_b", "text": "t"])?.link?.absoluteString, "https://x.com/a_b/status/12")
     }
-}
 
+    /// Build 97/294 (owner 14 Dec): a new block between review and signing. The new plan may be signed only with the same
+    /// terms and a fee no higher; anything else needs a new review.
+    func testReviewRefreshSignsOnlyTheSameTerms() {
+        let request: [String: Any] = ["action": "transfer_token", "asset_id": String(repeating: "ab", count: 32), "recipient": "o1me", "amount": "230000000"]
+        let approved: [String: Any] = ["request": request, "fee_micronoid": "9800", "noid_debit_micronoid": "9800", "noid_credit_micronoid": "0",
+                                       "parent_hash": "aa", "state_root": "bb", "txid": "t1", "candidate_height": 100, "valid_until": 120, "input_count": 2, "output_count": 3]
+        var fresh = approved
+        fresh["parent_hash"] = "cc"; fresh["state_root"] = "dd"; fresh["txid"] = "t2"; fresh["candidate_height"] = 101; fresh["valid_until"] = 121; fresh["input_count"] = 1
+        XCTAssertTrue(ReviewRefresh.sameApprovedTerms(approved, fresh), "only block-bound fields moved")
+        var cheaper = fresh; cheaper["fee_micronoid"] = "9000"; cheaper["noid_debit_micronoid"] = "9000"
+        XCTAssertTrue(ReviewRefresh.sameApprovedTerms(approved, cheaper), "a lower fee is fine")
+        var dearer = fresh; dearer["fee_micronoid"] = "9900"; dearer["noid_debit_micronoid"] = "9900"
+        XCTAssertFalse(ReviewRefresh.sameApprovedTerms(approved, dearer), "a higher fee needs a new review")
+        var moreDebit = fresh; moreDebit["noid_debit_micronoid"] = "19800"
+        XCTAssertFalse(ReviewRefresh.sameApprovedTerms(approved, moreDebit), "more NOID out needs a new review")
+        var otherAmount = fresh; var r2 = request; r2["amount"] = "230000001"; otherAmount["request"] = r2
+        XCTAssertFalse(ReviewRefresh.sameApprovedTerms(approved, otherAmount), "a different amount needs a new review")
+        var otherQuote = fresh; otherQuote["quoted_output"] = "5"
+        XCTAssertFalse(ReviewRefresh.sameApprovedTerms(approved, otherQuote), "a new field needs a new review")
+        XCTAssertFalse(ReviewRefresh.sameApprovedTerms(nil, fresh))
+        struct E: LocalizedError { var errorDescription: String? }
+        XCTAssertTrue(ReviewRefresh.tipMoved(E(errorDescription: "Reviewed parent is not the device's verified tip. Refresh markets and review again")))
+        XCTAssertFalse(ReviewRefresh.tipMoved(E(errorDescription: "Device node synchronization did not verify a parent")))
+    }
+}

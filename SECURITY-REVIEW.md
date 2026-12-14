@@ -1,4 +1,4 @@
-# Security review: Parano1d World Wallet 1.0.0 (build 96)
+# Security review: Parano1d World Wallet 1.0.0 (build 97)
 
 **Date:** 14 December 2026 · **Scope:** the source in this repository (App Store edition) and the Parano1d World alert service it can optionally use.
 
@@ -8,7 +8,7 @@
 
 | Area | How it was checked | Result |
 | --- | --- | --- |
-| App behaviour | The full XCTest suite (`Scripts/test-public.sh`) | 309 tests, 0 failures |
+| App behaviour | The full XCTest suite (`Scripts/test-public.sh`) | 310 tests, 0 failures |
 | Wallet core and on-device node | `cargo test --locked` for `Node/` and `Native/` | Node: 61 tests, 0 failures, run on the same planner files in the publisher's test edition for this build (the stake planning change below). Wallet core: 68 tests, 0 failures, including the stake lock checks and the trade receipt checks (shared test vectors). A dependency advisory gate (`Scripts/audit-deps.sh`) runs first and passed. The wallet core's tests run as part of every build |
 | Verifier additions | Verifier tests for the sealed verification record and the asset State guard | passed |
 | Live chain | A fresh sync from an empty folder, a second sync on saved data, and a peer-only balance check, all against mainnet | passed (see "What went wrong during this review") |
@@ -46,7 +46,7 @@ Without instant wallet alerts, nothing about your wallets is sent to the alert s
 
 ## What went wrong during this review, and what was done
 
-Problems found while preparing builds 36 to 96. Each was fixed before the build that carries it was released.
+Problems found while preparing builds 36 to 97. Each was fixed before the build that carries it was released.
 
 | Finding | Fix |
 | --- | --- |
@@ -145,6 +145,7 @@ Problems found while preparing builds 36 to 96. Each was fixed before the build 
 | A token or NFT transfer could have carried a time-locked output the person never asked for | Any plan signed without lock terms is refused if a token or NFT output is time-locked. A stake can only be signed as a stake |
 | A stake request could be approved in this edition before a real stake had been tried on a phone | Build 90 answers every stake (token lock) request with "This wallet does not offer staking yet. Nothing was signed." (code 4200) until it has been tested on a physical phone. The review behind that switch now also needs a tick ("I understand these tokens can't be sent or traded until block N") and one extra step: the key passphrase if set, otherwise typing the last 4 characters of the wallet's own address |
 | Stake approvals needed to be tried on a real phone with a live site | Build 96 turns stake approvals on in this edition. Nothing else about them changed: the wallet core checks the lock against the site's request (amount, unlock block in the allowed range, the coins stay at this wallet's own address), the review shows the unlock block and that early unlock is not possible, and approving still needs the tick, Face ID or the app code, and the extra step |
+| A block (about every 30 s) could arrive while the person ticked, used Face ID and did the extra step, and signing then stopped with an error they couldn't act on (owner's test, build 96) | At the final check the phone plans again on its own new verified tip. It signs the new plan only if every reviewed term is the same (request, amount, recipient, asset, lock terms, NOID credit, and NOID debit apart from the fee) and the fee is no higher; otherwise it shows the new review and signs nothing. It never signs against a parent it hasn't verified itself. A unit test covers which changes are allowed |
 | A site could leave its approval waiting on the phone after the person cancelled it on the site | The phone now closes a waiting review when the site cancels, but only before anything is authorized: once Face ID or the app code has been given, a cancel no longer changes it. The site gets the standard "user rejected" answer (4001) and the phone shows a short notice. Replies to the site are retried in order a few times so a slow connection doesn't leave the site waiting |
 | The cold wallet's offline check could count a VPN tunnel as a network, and could not tell "Bluetooth not allowed for this app" from "Bluetooth off" (tester report) | Only Wi-Fi, cellular and wired paths count as a network, so a VPN profile alone no longer blocks signing while every real radio is off. When the app has no Bluetooth permission, it says so: the app cannot use Bluetooth, which the check accepts as quiet. Signing still needs no network path and no Bluetooth use, after the same payment review |
 | On an iPad, opening an approval while the keyboard was open could crash the app (crash report, build 90) | The keyboard is closed before any approval sheet, Face ID prompt or passphrase screen opens, and the app waits for the screen to be active again |
