@@ -12,6 +12,7 @@ import UIKit
     private static weak var controller: UIViewController?
     static func request(reason: String, kind: AppCodeKind, biometricName: String?) async throws -> Selection {
         guard completion == nil else { throw AppFailure("Authentication is already in progress.") }
+        ForegroundScene.closeKeyboard()
         guard let scene = await ForegroundScene.active(),
               var presenter = scene.windows.first(where: { $0.isKeyWindow })?.rootViewController else { throw AppFailure("Return to the app to authenticate.") }
         while let presented = presenter.presentedViewController { presenter = presented }
@@ -105,6 +106,15 @@ struct AppApprovalView: View {
 /// for a moment after Face ID's own overlay closes, the app is not yet the active scene. The next approval step asked
 /// right then failed at once. It now waits up to 3 seconds for the app to be active again before giving up.
 @MainActor enum ForegroundScene {
+    /// Build 93/291 (TestFlight crash, iPad Air, build 90, receiving Move or sync): iPadOS ended the app inside its own
+    /// keyboard layout (UIInputWindowController, a constraint exception) when an approval sheet opened while the code
+    /// field's keyboard was still up. The keyboard is now put away before any approval sheet is shown.
+    static func closeKeyboard() {
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        for scene in UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }) {
+            for window in scene.windows { window.endEditing(true) }
+        }
+    }
     static func active(timeout: TimeInterval = 3) async -> UIWindowScene? {
         let deadline = Date().addingTimeInterval(timeout)
         while true {

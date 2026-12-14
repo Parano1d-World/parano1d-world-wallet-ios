@@ -11,17 +11,18 @@ struct AppSidebar: View {
     }
     @Binding var selected: Int
     @AppStorage(TabLayout.storageKey) private var rawTabs = TabLayout.encoded(TabLayout.defaults)
+    @AppStorage(TabLayout.extraKey) private var rawExtra = ""
     @ObservedObject private var unread = ChatUnread.shared
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             Brand().padding(.horizontal, 12).padding(.top, 18).padding(.bottom, 14)
-            ForEach(0..<4, id: \.self) { index in
+            ForEach(0..<(1+TabLayout.all(rawTabs,rawExtra).count), id: \.self) { index in
                 Button { selected = index } label: {
-                    Label { Text(L10n.t(index == 0 ? "Home" : TabLayout.read(rawTabs)[index - 1].title)) }
-                          icon: { TabSymbol(name: index == 0 ? "house" : TabLayout.read(rawTabs)[index - 1].icon, size: 17) }
+                    Label { Text(L10n.t(index == 0 ? "Home" : TabLayout.all(rawTabs,rawExtra)[index - 1].title)) }
+                          icon: { TabSymbol(name: index == 0 ? "house" : TabLayout.all(rawTabs,rawExtra)[index - 1].icon, size: 17) }
                         .font(.body.weight(selected == index ? .semibold : .regular))
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .overlay(alignment: .trailing) { UnreadBubble(count: index > 0 && TabLayout.read(rawTabs)[index - 1] == .chat ? unread.total : 0) }
+                        .overlay(alignment: .trailing) { UnreadBubble(count: index > 0 && TabLayout.all(rawTabs,rawExtra)[index - 1] == .chat ? unread.total : 0) }
                         .padding(.horizontal, 12).padding(.vertical, 9)
                         .foregroundStyle(selected == index ? Theme.mint : Theme.text)
                         .background(selected == index ? Theme.soft : .clear, in: RoundedRectangle(cornerRadius: 9))

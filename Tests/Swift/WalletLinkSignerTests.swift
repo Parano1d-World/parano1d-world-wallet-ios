@@ -81,7 +81,8 @@ import CryptoKit
         XCTAssertNil(again?["minimum_output"])
         XCTAssertNil(TokenSwap.retryRequest(["local_kind": "NOID transfer"]))
         XCTAssertEqual(TokenSwap.receipt(request: ["action": "transfer_token"], review: nil, site: nil), [:])
-        XCTAssertEqual(HistoryRows.summary(["local_kind": "Swap", "swap_side": "buy", "swap_noid_micronoid": "2000000"]), "Bought token · 2 NOID")
+        // Build 94/292 (owner 13 Dec): no amount on a swap row unless this phone verified what arrived.
+        XCTAssertEqual(HistoryRows.summary(["local_kind": "Swap", "swap_side": "buy", "swap_noid_micronoid": "2000000"]), "Bought token")
         XCTAssertEqual(HistoryRows.summary(["local_kind": "Swap", "swap_side": "sell", "swap_noid_micronoid": "2000000"], hideAmounts: true), "Sold token")
     }
 
@@ -97,7 +98,7 @@ import CryptoKit
         XCTAssertNil(WalletLinkProtocol.parse("https://go.parano1dworld.com.example.net/walletlink#p1wc1.\(sid).\(sitePub)"), "look-alike host")
         XCTAssertEqual(link, WalletLinkProtocol.parse("p1wc1.\(sid).\(sitePub)"))
         XCTAssertNil(WalletLinkProtocol.parse("p1wc2.\(sid).\(sitePub)"))
-        XCTAssertNil(WalletLinkProtocol.parse("p1wc1.\(sid).\(String(sitePub.dropLast()))A"), "not a curve point")
+        XCTAssertNil(WalletLinkProtocol.parse("p1wc1.\(sid).\(String(sitePub.dropLast()))\(sitePub.hasSuffix("A") ? "Q" : "A")"), "not a curve point")
         let origin = "https://parano1dworld.com"
         let phoneKeys = try WalletLinkProtocol.derive(phone, sitePub: sitePub, sid: sid, origin: origin)
         let siteKeys = try WalletLinkProtocol.derive(site, sitePub: phonePub, sid: sid, origin: origin)

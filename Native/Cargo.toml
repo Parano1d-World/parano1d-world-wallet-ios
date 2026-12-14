@@ -20,3 +20,5 @@ subtle = "2.6"
 sha2 = "0.10"
 noid_tx = { path = "../Vendor/parano1d-sdk/vendor/noid_tx" }
 noid_gkr = { path = "../Vendor/parano1d-sdk/vendor/noid_gkr" }
+serde = { version = "1", features = ["derive"] }
+bincode = "1.3"

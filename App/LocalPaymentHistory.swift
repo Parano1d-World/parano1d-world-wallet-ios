@@ -44,7 +44,23 @@ actor LocalPaymentHistory {
     }
     /// Swap receipts (owner 8 Dec): buy or sell, the NOID side and the token side as this phone quoted them, and the
     /// website that asked, kept with the row in this wallet's protected history file.
-    static let swapKeys=["swap_side","swap_noid_micronoid","swap_token_units","site_origin","swap_asset","swap_gross_input","swap_slippage_bps"]
+    static let swapKeys=["swap_side","swap_noid_micronoid","swap_token_units","site_origin","swap_asset","swap_gross_input","swap_slippage_bps"]+TradeReceived.keys
+    /// Build 94/292: what a buy actually delivered, once verified on this phone (TradeReceived). Only these fields change.
+    func updateSwap(root:String,owner:String,id:String,fields:[String:String]) throws {
+        guard id.count==64,Data(hex:id)?.count==32 else {throw AppFailure("Invalid payment identity.")}
+        let file=try PaymentStorage.directory(root:root).appendingPathComponent("display-"+id+".json")
+        guard let bytes=try? Data(contentsOf:file),bytes.count<16384,
+              var row=try? JSONSerialization.jsonObject(with:bytes) as? [String:Any],
+              row["txid"] as? String == id,row["owner"] as? String == owner,
+              row["chain_id"] as? String == (try DisplaySnapshotStore.chainID()) else { return }
+        var changed=false
+        for (key,value) in fields where TradeReceived.keys.contains(key) && row[key] as? String != value {row[key]=value;changed=true}
+        guard changed else {return}
+        let encoded=try JSONSerialization.data(withJSONObject:row,options:.sortedKeys)
+        guard encoded.count<16384 else{throw AppFailure("History summary too large.")}
+        try encoded.write(to:file,options:[.atomic,.completeFileProtection])
+        NotificationCenter.default.post(name:Self.changed,object:nil)
+    }
     func record(root:String,owner:String,id:String,kind:String,amount:String?=nil,recipient:String?=nil,assetID:String?=nil,collectionID:String?=nil,serial:String?=nil,status:String,extra:[String:String]=[:]) throws {
         guard id.count==64,Data(hex:id)?.count==32,AddressValidator.valid(owner) else{throw AppFailure("Invalid history identity.")}
         let directory=try PaymentStorage.directory(root:root)
@@ -199,9 +215,16 @@ enum HistoryRows {
         }
         if row["local_kind"] as? String == "Token sent" {return "Sent native token"}
         if row["local_kind"] as? String == "Swap",let side=row["swap_side"] as? String {
-            let verb=side=="buy" ? "Bought token" : "Sold token"
-            guard !hideAmounts,let raw=row["swap_noid_micronoid"] as? String,let noid=Amounts.format(raw) else{return verb}
-            return verb+" · "+noid+" NOID"
+            // Build 94/292 (owner 13 Dec): the amount shown is the one verified on this phone, never the quote. The quote
+            // shows only with "about", only while the swap is pending.
+            let name=row["swap_token_name"] as? String ?? L10n.t("token")
+            if side=="buy" {
+                if !hideAmounts,let units=row["swap_received_units"] as? String,let shown=Amounts.format(units) {return L10n.f("Bought %@ %@",shown,name)}
+                if phase(row)=="Pending",!hideAmounts,let quoted=Amounts.format(row["swap_token_units"] as? String ?? "") {return L10n.f("Buying about %@ %@",quoted,name)}
+                return L10n.f("Bought %@",name)
+            }
+            if !hideAmounts,let sold=Amounts.format(row["swap_gross_input"] as? String ?? "") {return L10n.f("Sold %@ %@",sold,name)}
+            return L10n.f("Sold %@",name)
         }
         if row["local_kind"] as? String == "NOID transfer",let raw=row["local_amount"] as? String,let amount=Amounts.format(raw) {
             // a transfer to this same wallet is Combine coins, not a payment to someone.

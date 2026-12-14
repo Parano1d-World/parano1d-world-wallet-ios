@@ -326,6 +326,39 @@ struct WalletLinkOffer: Identifiable {
         if outbox[sid]?.isEmpty == true || channels[sid] == nil { outbox[sid] = nil }
     }
 
+    /// Build 92/290: set when the person starts authorizing a site's request (Face ID, app code, passphrase). From then
+    /// on a cancel from the site is ignored, so a request is never reported as rejected while it may be signed.
+    static var authorizing = false
+
+    /// Reads the link's later messages without using them up: it opens them on a copy of the channel, so the normal
+    /// loop still receives every message in order afterwards. Only a cancel for this request's own id acts.
+    private func watchForCancel(sid: String, origin: String, id: String, after: Int) -> Task<Void, Never>? {
+        guard let start = channels[sid] else { return nil }
+        return Task { [weak self] in
+            var peek = start
+            var cursor = after
+            while !Task.isCancelled {
+                guard let got = try? await WalletLinkRelay.receive(sid, after: cursor) else {
+                    try? await Task.sleep(nanoseconds: 2_000_000_000); continue
+                }
+                guard !Task.isCancelled, let self else { return }
+                for message in got["msgs"] as? [[String: Any]] ?? [] {
+                    guard let n = message["n"] as? Int, n > cursor, let box = message["box"] as? String else { continue }
+                    cursor = n
+                    guard let object = try? peek.open(box) else { continue }
+                    if object["type"] as? String == "cancel", object["id"] as? String == id {
+                        self.cancelPending(origin: origin); return
+                    }
+                }
+            }
+        }
+    }
+    private func cancelPending(origin: String) {
+        guard let waiting = pending, waiting.origin == origin, !WalletLinkCenter.authorizing else { return }
+        waiting.finish(nil); pending = nil
+        notice = L10n.f("%@ cancelled the request on the site. Nothing was signed.", URL(string: origin)?.host ?? origin)
+    }
+
     /// Build 91/289: when the app last came to the front, and how long a site's request then took to reach the phone.
     static var openedAt: ContinuousClock.Instant?
     static var requestDelay: Duration?
@@ -470,7 +503,11 @@ struct WalletLinkOffer: Identifiable {
                     disconnect(sid, tellSite: false); notice = "\(URL(string: origin)?.host ?? origin) ended the link."; return
                 }
                 guard let id = object["id"] as? String, (1...40).contains(id.count), let method = object["method"] as? String else { continue }
+                // Build 92/290 (website kit 0094): while a trade or stake waits on this phone, the site's Cancel
+                // ({type:"cancel", id}) closes the review if nothing has been authorized yet; the answer is then 4001.
+                let watcher = method == "p1w_nativeRequest" ? watchForCancel(sid: sid, origin: origin, id: id, after: cursors[sid] ?? 0) : nil
                 var reply = await answer(sid: sid, origin: origin, method: method, params: object["params"])
+                watcher?.cancel()
                 reply["id"] = id
                 if ((reply["error"] as? [String: Any])?["code"] as? Int) == 4001 {
                     let now = Date()
@@ -548,7 +585,9 @@ struct WalletLinkOffer: Identifiable {
             guard wallet.localWallet?.recoveryVerified == true else { return error(4100, "This wallet can't sign. Import a signing wallet and verify its backup first.") }
             if let opened = WalletLinkCenter.openedAt { let d = ContinuousClock().now - opened; WalletLinkCenter.requestDelay = d < .seconds(300) ? d : nil }
             let txid = await withCheckedContinuation { (done: CheckedContinuation<String?, Never>) in
+                WalletLinkCenter.authorizing = false
                 pending = SiteNativeRequest(origin: origin, request: request) { [weak self] txid in
+                    WalletLinkCenter.authorizing = false
                     self?.pending = nil; done.resume(returning: txid)
                 }
             }

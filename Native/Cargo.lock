@@ -661,6 +661,7 @@ name = "paranoid-ios-core"
 version = "0.1.0"
 dependencies = [
  "argon2",
+ "bincode",
  "hex",
  "noid_core",
  "noid_gkr",
@@ -668,6 +669,7 @@ dependencies = [
  "noid_tx",
  "paramo1d-courier",
  "parano1d-authorization",
+ "serde",
  "serde_json",
  "sha2",
  "sha3",

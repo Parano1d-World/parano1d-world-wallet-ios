@@ -343,7 +343,7 @@ struct MoveReceiveView: View {
                     if typed.count == 6 && !DeviceMove.typed(typed, matches: move.senderCode) {
                         Text("That code doesn't match. If you typed it correctly, someone else may be trying to connect: tap Start over.").font(Theme.caption).foregroundStyle(StatusColor.bad)
                     }
-                    Button("Continue") { move.confirm(typed: typed) }.buttonStyle(MintButtonStyle()).disabled(!DeviceMove.typed(typed, matches: move.senderCode))
+                    Button("Continue") { ForegroundScene.closeKeyboard(); move.confirm(typed: typed) }.buttonStyle(MintButtonStyle()).disabled(!DeviceMove.typed(typed, matches: move.senderCode))
                     Button("Start over", role: .destructive) { typed = ""; move.stop(); Task { await move.start() } }.frame(maxWidth: .infinity)
                 case .receiving:
                     ProgressView(L10n.f("Receiving… %@", ByteCountFormatter.string(fromByteCount: Int64(move.received), countStyle: .file))).frame(maxWidth: .infinity)
@@ -496,7 +496,7 @@ struct MoveSendView: View {
                     }
                     Toggle("Include chat history", isOn: $includeChats).tint(Theme.mint)
                     Text("Your keys are copied too. Only continue if the other device is yours and in front of you.").font(Theme.caption).foregroundStyle(.orange)
-                    Button("Continue") { move.confirm(wallet: wallet, includeChats: includeChats, typed: typedCode) }.buttonStyle(MintButtonStyle())
+                    Button("Continue") { ForegroundScene.closeKeyboard(); move.confirm(wallet: wallet, includeChats: includeChats, typed: typedCode) }.buttonStyle(MintButtonStyle())
                         .disabled(!DeviceMove.typed(typedCode, matches: move.code))
                     Button("Stop", role: .destructive) { move.stop(); dismiss() }.frame(maxWidth: .infinity)
                 case .preparing:

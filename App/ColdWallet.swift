@@ -98,15 +98,20 @@ enum ColdWallet {
 /// known, it reports "not offline".
 final class ColdConnection: NSObject, ObservableObject, CBCentralManagerDelegate {
     @Published private(set) var networkUp = true
-    @Published private(set) var bluetooth = "checking"   // "off", "on", "checking", "unknown"
+    @Published private(set) var bluetooth = "checking"   // "off", "on", "checking", "denied", "unknown"
     private var monitor: NWPathMonitor?
     private var manager: CBCentralManager?
-    var offline: Bool { !networkUp && bluetooth == "off" }
+    /// Build 92/290 (tester report, iPad): with Bluetooth access not allowed for this app, iOS never says whether
+    /// Bluetooth is on, so the check could never pass. Without that access this app can't use Bluetooth at all, so
+    /// for the cold wallet it counts as off. It still fails closed while the state is unknown.
+    var bluetoothQuiet: Bool { bluetooth == "off" || bluetooth == "denied" }
+    var offline: Bool { !networkUp && bluetoothQuiet }
     var bluetoothLabel: String {
         switch bluetooth {
         case "off": return L10n.t("Off")
         case "on": return L10n.t("On")
         case "checking": return L10n.t("Checking…")
+        case "denied": return L10n.t("Off for this app: Bluetooth access isn't allowed, so it can't use Bluetooth.")
         default: return L10n.t("Can't tell. Allow Bluetooth access in iOS Settings, then turn Bluetooth off.")
         }
     }
@@ -114,7 +119,10 @@ final class ColdConnection: NSObject, ObservableObject, CBCentralManagerDelegate
         guard monitor == nil else { return }
         let watcher = NWPathMonitor()
         watcher.pathUpdateHandler = { [weak self] path in
-            let up = path.status != .unsatisfied
+            // Build 92/290 (tester report: a VPN app's kill switch kept the check "On" in Airplane Mode): a VPN's own
+            // tunnel can stay up with no network under it. Only Wi-Fi, cellular or wired links count as a way out.
+            let physical = path.availableInterfaces.contains { [.wifi, .cellular, .wiredEthernet].contains($0.type) }
+            let up = path.status != .unsatisfied && physical
             DispatchQueue.main.async { self?.networkUp = up }
         }
         watcher.start(queue: DispatchQueue(label: "parano1d.cold-path"))
@@ -127,6 +135,7 @@ final class ColdConnection: NSObject, ObservableObject, CBCentralManagerDelegate
         case .poweredOff, .unsupported: bluetooth = "off"
         case .poweredOn: bluetooth = "on"
         case .unknown, .resetting: bluetooth = "checking"
+        case .unauthorized: bluetooth = "denied"
         default: bluetooth = "unknown"
         }
     }
@@ -262,7 +271,7 @@ private struct ColdSignerView: View {
     var body: some View {
         List {
             Section {
-                ColdStatusHero(offline: connection.offline, internetOff: !connection.networkUp, bluetoothOff: connection.bluetooth == "off", bluetoothLabel: connection.bluetoothLabel)
+                ColdStatusHero(offline: connection.offline, internetOff: !connection.networkUp, bluetoothOff: connection.bluetoothQuiet, bluetoothLabel: connection.bluetoothLabel)
                 if !connection.offline { Text("Turn on Airplane Mode and turn off Wi-Fi and Bluetooth. This phone signs only while fully offline.").font(Theme.caption).foregroundStyle(.orange) }
                 if usedOnline { Text("This phone has checked the chain online before. For a true cold wallet, erase the phone and create a new wallet while offline.").font(Theme.caption).foregroundStyle(.orange) }
             }.themedRow()

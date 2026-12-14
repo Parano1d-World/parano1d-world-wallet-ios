@@ -48,7 +48,7 @@ struct ColdSetupFlow: View {
                     } }.tint(Theme.mint).padding(14).themedCard(16).themedOutline(16, understood ? Theme.mint.opacity(0.45) : Theme.line, 1))),
             Step(icon: "airplane", title: "Go fully offline", lead: "Turn on Airplane Mode, then turn off Wi-Fi and Bluetooth in Control Center.",
                  checks: [Check(id: "net", title: "Internet", detail: connection.networkUp ? "On. Turn on Airplane Mode and turn off Wi-Fi." : "Off", ok: !connection.networkUp),
-                          Check(id: "bt", title: "Bluetooth", detail: connection.bluetoothLabel, ok: connection.bluetooth == "off")],
+                          Check(id: "bt", title: "Bluetooth", detail: connection.bluetoothLabel, ok: connection.bluetoothQuiet)],
                  ready: connection.offline),
             Step(icon: "lock.iphone", title: "Device passcode", lead: "The key can only be stored while the phone has a passcode.",
                  checks: [Check(id: "code", title: "Passcode", detail: passcode ? "Set" : "Not set. Add one in iPhone Settings, Face ID and Passcode.", ok: passcode)],

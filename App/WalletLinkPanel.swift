@@ -30,6 +30,7 @@ import UIKit
         style(controller, kind)
         controller.presentationController?.delegate = self
         host = controller; shownKind = kind
+        ForegroundScene.closeKeyboard() // Build 93/291: never move a live keyboard into a new sheet (iPad crash)
         top.present(controller, animated: true)
     }
 

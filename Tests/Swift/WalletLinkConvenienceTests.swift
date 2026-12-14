@@ -100,9 +100,46 @@ final class WalletLinkConvenienceTests: XCTestCase {
         XCTAssertEqual(stake!.amountLabel, "12.5 ONE")
     }
 
-    /// Build 90/288: stake approvals are held back in this edition.
+    /// Build 96 (owner 14 Dec): stake approvals are on in this edition, with the same review and extra step as the test edition.
     func testStakeApprovalSwitchForThisEdition() {
-        XCTAssertFalse(SiteStake.approvalsOn)
+        XCTAssertTrue(SiteStake.approvalsOn)
+    }
+
+    /// Build 94/292 (owner 13 Dec): a swap row shows the quote only with "about" while pending, and afterwards only an
+    /// amount verified on this phone, or none.
+    func testSwapHistoryShowsOnlyAVerifiedAmount() {
+        var row: [String: Any] = ["local_kind": "Swap", "swap_side": "buy", "swap_token_units": "558893998", "swap_noid_micronoid": "50000000",
+                                  "swap_token_name": "No One", "local_status": "Submitted · settlement not verified"]
+        XCTAssertTrue(HistoryRows.summary(row).contains("about"))
+        row["local_status"] = "Completed · from your verified balance"
+        XCTAssertFalse(HistoryRows.summary(row).contains("558"))
+        row["swap_received_units"] = "558890000"
+        XCTAssertTrue(HistoryRows.summary(row).contains("558.89"))
+        XCTAssertFalse(HistoryRows.summary(row).contains("about"))
+    }
+    func testAnExecutionMustSpendEveryFundingInputInsideTheWindow() {
+        let funding = TradeReceived.Funding(inputs: ["3:77", "4:78"], validFrom: 100, validUntil: 103)
+        let both: [[String: Any]] = [["slot_index": 3, "creation_id": "77"], ["slot_index": 4, "creation_id": "78"], ["slot_index": 9, "creation_id": "5"]]
+        XCTAssertTrue(TradeReceived.isExecution(of: funding, inputs: both, height: 101))
+        XCTAssertFalse(TradeReceived.isExecution(of: funding, inputs: Array(both.prefix(1)), height: 101))
+        XCTAssertFalse(TradeReceived.isExecution(of: funding, inputs: both, height: 104))
+    }
+
+    /// Build 95/293: the optional 4th tab shows only when chosen, offered and not already one of the three.
+    func testOptionalFourthTab() {
+        let raw = TabLayout.encoded(TabLayout.defaults)
+        XCTAssertEqual(TabLayout.all(raw, "").count, 3)
+        XCTAssertEqual(TabLayout.all(raw, WalletTab.social.rawValue).last, .social)
+        XCTAssertEqual(TabLayout.all(raw, TabLayout.defaults[0].rawValue).count, 3)
+        XCTAssertEqual(TabLayout.all(raw, "nonsense").count, 3)
+        XCTAssertTrue(WalletTab.everyday.contains(.send) && WalletTab.walletTools.contains(.receipts) && WalletTab.community.contains(.social))
+    }
+    @MainActor func testSocialFilterAndPostParsing() {
+        XCTAssertTrue(SocialFeed.clean("Native receipts are verifiable on phones"))
+        XCTAssertFalse(SocialFeed.clean(String(data: Data(base64Encoded: "c2hpdA==")!, encoding: .utf8)!))
+        XCTAssertNotNil(SocialPost(["id": "2131833880680255975", "handle": "parano1d_chain", "text": "hello"]))
+        XCTAssertNil(SocialPost(["id": "1", "handle": "bad handle!", "text": "x"]))
+        XCTAssertEqual(SocialPost(["id": "12", "handle": "a_b", "text": "t"])?.link?.absoluteString, "https://x.com/a_b/status/12")
     }
 }
 

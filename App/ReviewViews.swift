@@ -311,6 +311,9 @@ struct OperationReview:View {
             }
             return
         }
+        // Build 92/290 (moved in 94/292 after the checks above, which can still end the attempt): from here a site's
+        // Cancel no longer closes this review (see WalletLinkCenter.authorizing).
+        if siteOrigin != nil { WalletLinkCenter.authorizing = true }
         let config=configuration
         let token=generation;working=true;error=nil
         Task { @MainActor in
@@ -392,7 +395,8 @@ struct OperationReview:View {
                     try? await LocalPaymentHistory.shared.record(root:root,owner:wallet.address,id:id,kind:kind,
                         recipient:request["recipient"] as? String,assetID:request["asset_id"] as? String,
                         collectionID:request["collection_id"] as? String,serial:request["serial"] as? String,
-                        status:"Submitted · settlement not verified",extra:TokenSwap.receipt(request:request,review:checked,site:siteOrigin))
+                        status:"Submitted · settlement not verified",extra:TokenSwap.receipt(request:request,review:checked,site:siteOrigin)
+                            .merging(await TradeReceived.signingFields(request:request,plan:plan,owner:wallet.address,items:data.holdings)) {$1})
                 }
                 submittedID=id
                 status="Sent. Confirming on the network; this phone verifies it automatically."

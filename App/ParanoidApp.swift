@@ -71,6 +71,7 @@ struct RootView: View {
     @AppStorage("livePrices") private var livePrices = true
     @AppStorage("externalMedia") private var externalMedia = true
     @AppStorage(TabLayout.storageKey) private var rawTabs = TabLayout.encoded(TabLayout.defaults)
+    @AppStorage(TabLayout.extraKey) private var rawExtra = ""
     @State private var settings = false
     @State private var pendingContactInvitation=""
     @State private var showContactInvitation=false
@@ -197,18 +198,25 @@ struct RootView: View {
                 layout {
                     if AppSidebar.enabled && !websiteDisplay.expanded { AppSidebar(selected: $selectedTab) }
                     ZStack {
-                    ForEach(0..<4,id: \.self) { index in
+                    ForEach(0..<(1+TabLayout.all(rawTabs,rawExtra).count),id: \.self) { index in
                     if visitedTabs.contains(index) {
                     NavigationStack {
                         Group {
                             if index == 0 { HomeWalletSlot(settings: $settings) }
                             else {
-                                switch TabLayout.read(rawTabs)[index - 1] {
+                                switch TabLayout.all(rawTabs,rawExtra)[index - 1] {
                                 case .nfts: CollectionsView()
                                 case .chat: ChatLandingView()
                                 case .ecosystem: PublicEcosystemView()
                                 case .mining: MiningView()
                                 case .giftCards: GiftCardsView()
+                                case .social: SocialView()
+                                case .receipts: ReceiptLookupView(scope:.all)
+                                case .explorer: ExplorerLookupView()
+                                case .contacts: ContactsTabScreen()
+                                case .walletLink: ConnectedSitesView()
+                                case .send: SendView()
+                                case .receive: ReceiveView()
                                 default: PublicEcosystemView()
                                 }
                             }
@@ -221,7 +229,7 @@ struct RootView: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
                     }
-                    }.id(rawTabs + "|" + wallet.address)
+                    }.id(rawTabs + "|" + rawExtra + "|" + wallet.address)
                     if !AppSidebar.enabled && !websiteDisplay.expanded && !keyboard.visible { AppTabBar(selected: $selectedTab) }
                 }
 
@@ -306,7 +314,7 @@ struct RootView: View {
         .onChange(of:meshRelayEnabled) {_,_ in if !coldSigner { WalletRelayLifecycle.configure() } }
         .onChange(of:coldRole) {_,role in if role == "signer" { UserDefaults.standard.set(false, forKey: Self.offlineAutoKey); wallet.offlineMode = true; if nearby.enabled { nearby.stop() } } }
         .onChange(of:selectedTab) { _, index in visitedTabs.insert(index); websiteDisplay.expanded=false }
-        .onChange(of:rawTabs) { _, _ in selectedTab=0;visitedTabs=[0] }
+        .onChange(of:rawTabs+"|"+rawExtra) { _, _ in selectedTab=0;visitedTabs=[0] }
     }
     @AppStorage(NodeEndpoints.paranoidKey) private var paranoidForAlerts = false
     private var walletAlertsKey: String {
@@ -392,7 +400,7 @@ struct RootView: View {
         }
         .onChange(of: wallet.locked) { _, locked in if !locked { let owner = wallet.address; Task { try? await LastBalanceStore.shared.setCurrent(AddressValidator.valid(owner) ? owner : nil) } } }
         .onChange(of: wallet.locked) { _, locked in if locked { Task { await AssetMedia.shared.cancelLoads() }; websiteDisplay.expanded = false; live.clear(); node.pauseUnlessChainCheck(); setupMode = nil; settings = false; watchEntry = false; resumeTab = selectedTab; resumeAt = Date().timeIntervalSince1970; selectedTab = 0; visitedTabs=[0] }
-            else if resumeTab > 0, resumeTab <= 3, Date().timeIntervalSince1970 - resumeAt < Self.resumeWindow, pendingPayLink == nil, giftLink == nil { selectedTab = resumeTab; visitedTabs.insert(resumeTab) } }
+            else if resumeTab > 0, resumeTab <= TabLayout.all(rawTabs,rawExtra).count, Date().timeIntervalSince1970 - resumeAt < Self.resumeWindow, pendingPayLink == nil, giftLink == nil { selectedTab = resumeTab; visitedTabs.insert(resumeTab) } }
     }
     /// Saves Bluetooth messages addressed to this wallet as soon as they arrive, which also
     /// posts the private-message notification. Without a chat profile nothing is imported.
@@ -429,14 +437,14 @@ struct RootView: View {
         MiningAlerts.pendingOpen = true
         guard !wallet.locked else { return }
         MiningAlerts.pendingOpen = false
-        if let slot=TabLayout.read(rawTabs).firstIndex(of:.mining) { selectedTab=slot+1; visitedTabs.insert(slot+1) }
+        if let slot=TabLayout.all(rawTabs,rawExtra).firstIndex(of:.mining) { selectedTab=slot+1; visitedTabs.insert(slot+1) }
         else { showMiningSheet=true }
     }
     /// Hands a pairing code to the Mining screen: its tab when Mining is in the tab bar, otherwise a sheet.
     private func openMiningPairing(_ code:String) {
         RigPairRequest.shared.code=code
         guard !wallet.locked else { return }   // shown after unlock (see onChange below)
-        if let slot=TabLayout.read(rawTabs).firstIndex(of:.mining) { selectedTab=slot+1; visitedTabs.insert(slot+1) }
+        if let slot=TabLayout.all(rawTabs,rawExtra).firstIndex(of:.mining) { selectedTab=slot+1; visitedTabs.insert(slot+1) }
         else { showMiningSheet=true }
     }
     var body: some View {
@@ -1074,6 +1082,12 @@ struct WalletHome: View {
                     if names.count<=512,let bytes=try? JSONEncoder().encode(names) {rawTokenNames=bytes}
                 }
             }
+        }
+        // Build 94/292: once the verified holdings change, look for what recent buys actually delivered (TradeReceived).
+        .task(id:"trade-received-\(live.holdingsHash ?? "")-\(wallet.locked)") {
+            guard !wallet.locked,!wallet.offlineMode,live.holdingsVerifiedLocally,
+                  let root=wallet.accounts.first(where:{$0.index==0})?.address else{return}
+            await TradeReceived.check(root:root,owner:wallet.address,items:live.holdings,names:tokenNames,node:node)
         }
         .task(id:"\(externalMedia)-\(live.collections.map { $0.text("metadata_hash") }.joined())") {
             guard externalMedia && !wallet.offlineMode && !wallet.locked else{return}

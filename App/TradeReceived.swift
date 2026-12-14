@@ -1,0 +1,206 @@
+import Foundation
+
+/// Build 94/292 (owner 13 Dec: "make sure the tx history is the actual, not the original estimated … it must be verified
+/// … one of those methods should be provable"). What a buy actually delivered, verified on this phone.
+///
+/// Method 1 (provable): the trade's execution transaction is found by asking the explorer which transaction created a
+/// new token output (an untrusted pointer only), its receipt is checked against this phone's verified chain, the receipt
+/// must spend every funding input the order committed to, and the shared engine's `trade_received` adds up the outputs
+/// of that transaction that pay this wallet. The receipt plus those openings is a proof anyone can re-check.
+///
+/// Method 2 (fallback, verified but not a proof of the trade): when the explorer can't be asked (Parano1d mode or a
+/// private level) or no receipt is available, the token outputs that are new in this phone's verified holdings since the
+/// order was signed, if nothing else could have brought that token in the meantime.
+///
+/// Neither: the row shows no amount. The quoted amount is only ever shown with "about", and only while pending.
+enum TradeReceived {
+    /// Fields kept with a swap's history row (see LocalPaymentHistory.swapKeys).
+    static let keys = ["swap_funding", "swap_prior_roots", "swap_token_name",
+                       "swap_received_units", "swap_received_txid", "swap_received_height", "swap_received_method"]
+
+    // MARK: At signing
+
+    /// The order's funding inputs and validity window, from the plan's own unsigned intent; nil if it isn't a trade.
+    static func funding(plan: [String: Any]) async -> String? {
+        guard let hex = plan["unsigned_intent_hex"] as? String,
+              let result = try? await NativeCore.shared.call(["op": "trade_funding", "intent_hex": hex]),
+              let list = result["funding"] as? [[String: Any]], !list.isEmpty, list.count <= 64 else { return nil }
+        let record: [String: Any] = ["funding": list,
+                                     "valid_from": (result["valid_from"] as? NSNumber)?.uint64Value ?? 0,
+                                     "valid_until": (result["valid_until"] as? NSNumber)?.uint64Value ?? 0]
+        guard let data = try? JSONSerialization.data(withJSONObject: record, options: .sortedKeys) else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+    /// The roots of this token that the wallet already held when the order was signed (for Method 2).
+    static func priorRoots(asset: String, owner: String, items: [NativeItem]) -> String? {
+        let roots = items.filter { $0.type == "token" && $0.asset == asset && $0.text("owner") == owner }.map { $0.text("root") }
+        guard roots.count <= 200, let data = try? JSONSerialization.data(withJSONObject: roots) else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+    /// The extra history fields for a trade being signed now.
+    static func signingFields(request: [String: Any], plan: [String: Any], owner: String, items: [NativeItem]) async -> [String: String] {
+        guard request["action"] as? String == "trade", request["buy"] as? Bool == true, let asset = request["asset_id"] as? String else { return [:] }
+        var out: [String: String] = [:]
+        if let f = await funding(plan: plan) { out["swap_funding"] = f }
+        if let p = priorRoots(asset: asset, owner: owner, items: items) { out["swap_prior_roots"] = p }
+        return out
+    }
+
+    // MARK: Afterwards
+
+    @MainActor private static var running = false
+    /// Roots already looked up, so the explorer is asked about each output at most once per app run.
+    @MainActor private static var asked: Set<String> = []
+
+    /// Called when the verified holdings change. Looks at recent buys that have no verified amount yet.
+    @MainActor static func check(root: String, owner: String, items: [NativeItem], names: [String: String], node: DeviceNode) async {
+        guard !running else { return }
+        running = true; defer { running = false }
+        guard let rows = try? await LocalPaymentHistory.shared.load(root: root, owner: owner) else { return }
+        let now = Date().timeIntervalSince1970
+        let open = rows.filter {
+            $0["local_kind"] as? String == "Swap" && $0["swap_side"] as? String == "buy" && $0["swap_received_units"] == nil
+                && $0["swap_funding"] is String && (($0["timestamp"] as? Double).map { now - $0 < 3 * 86400 } ?? false)
+                && !($0["local_status"] as? String ?? "").hasPrefix("Didn't go through")
+        }
+        for row in open {
+            guard let id = row["txid"] as? String, let asset = row["swap_asset"] as? String,
+                  let funding = parseFunding(row["swap_funding"] as? String) else { continue }
+            if let name = names[asset], row["swap_token_name"] == nil {
+                try? await LocalPaymentHistory.shared.updateSwap(root: root, owner: owner, id: id, fields: ["swap_token_name": name])
+            }
+            let held = items.filter { $0.type == "token" && $0.asset == asset && $0.text("owner") == owner }
+            guard !held.isEmpty, let openings = await openings(held) else { continue }
+            if let found = await method1(owner: owner, asset: asset, funding: funding, openings: openings, node: node) {
+                await save(root: root, owner: owner, id: id, units: found.units, txid: found.txid, height: found.height,
+                           method: "receipt", status: "Completed · received in block \(found.height) · verified on this phone")
+                try? saveProof(root: root, id: id, receiptHex: found.receiptHex, proof: found.proof)
+                continue
+            }
+            if let units = await method2(row: row, rows: rows, asset: asset, owner: owner, openings: openings) {
+                await save(root: root, owner: owner, id: id, units: units, txid: nil, height: nil,
+                           method: "balance", status: "Completed · from your verified balance")
+            }
+        }
+    }
+
+    struct Funding { let inputs: Set<String>; let validFrom: UInt64; let validUntil: UInt64 }
+    static func parseFunding(_ text: String?) -> Funding? {
+        guard let text, let data = text.data(using: .utf8),
+              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let list = object["funding"] as? [[String: Any]], !list.isEmpty else { return nil }
+        var inputs = Set<String>()
+        for item in list {
+            guard let slot = (item["slot_index"] as? NSNumber)?.uint32Value, let creation = item["creation_id"] as? String,
+                  UInt64(creation) != nil else { return nil }
+            inputs.insert("\(slot):\(creation)")
+        }
+        return Funding(inputs: inputs, validFrom: (object["valid_from"] as? NSNumber)?.uint64Value ?? 0,
+                       validUntil: (object["valid_until"] as? NSNumber)?.uint64Value ?? .max)
+    }
+    /// Openings rebuilt from the verified holdings: [root: opening_hex].
+    static func openings(_ held: [NativeItem]) async -> [String: String]? {
+        let items: [[String: String]] = held.map { ["asset_id": $0.asset, "owner": $0.text("owner"), "units": $0.text("units"),
+                                                    "unlock_height": $0.text("unlock_height").isEmpty ? "0" : $0.text("unlock_height")] }
+        guard let result = try? await NativeCore.shared.call(["op": "token_openings", "items": items]),
+              let list = result["openings"] as? [[String: Any]] else { return nil }
+        var out: [String: String] = [:]
+        for entry in list { if let root = entry["root"] as? String, let hex = entry["opening_hex"] as? String { out[root] = hex } }
+        return out
+    }
+    /// The receipt's own transaction must spend every funding input of the order, inside its validity window.
+    static func isExecution(of funding: Funding, inputs: [[String: Any]], height: UInt64) -> Bool {
+        let spent = Set(inputs.compactMap { item -> String? in
+            guard let slot = (item["slot_index"] as? NSNumber)?.uint32Value, let creation = item["creation_id"] as? String else { return nil }
+            return "\(slot):\(creation)"
+        })
+        return funding.inputs.isSubset(of: spent) && height >= funding.validFrom && height <= funding.validUntil
+    }
+
+    struct Found { let units: String; let txid: String; let height: UInt64; let receiptHex: String; let proof: [String: Any] }
+    @MainActor static func method1(owner: String, asset: String, funding: Funding, openings: [String: String], node: DeviceNode) async -> Found? {
+        var tried = Set<String>()
+        for root in openings.keys.sorted() where !asked.contains(root) {
+            guard let url = URL(string: "https://parano1dworld.com/api/explorer/output/" + root), !ParanoidNetwork.blocked(url) else { return nil }
+            asked.insert(root)
+            for txid in await candidates(url: url, root: root) where !tried.contains(txid) {
+                tried.insert(txid)
+                // The receipt is checked against this phone's own verified chain before anything is read from it.
+                guard let settled = try? await node.fetchSettlement(transactionID: txid), settled.1 != nil, let hex = settled.2,
+                      let outputs = try? await NativeCore.shared.call(["op": "receipt_outputs", "receipt_hex": hex]),
+                      outputs["txid"] as? String == txid, let roots = outputs["tx_output_roots"] as? [String],
+                      let inputs = outputs["tx_inputs"] as? [[String: Any]], let height = (outputs["height"] as? NSNumber)?.uint64Value,
+                      isExecution(of: funding, inputs: inputs, height: height) else { continue }
+                let request: [String: Any] = ["op": "trade_received", "owner": owner, "asset_id": asset,
+                                              "tx_output_roots": roots, "openings": Array(openings.values)]
+                guard let result = try? await NativeCore.shared.call(request), let units = result["units"] as? String,
+                      let value = UInt64(units), value > 0, let proof = result["proof"] as? [String: Any] else { continue }
+                return Found(units: units, txid: txid, height: height, receiptHex: hex, proof: proof)
+            }
+        }
+        return nil
+    }
+    /// The explorer's answer is only a pointer: whatever it says is checked from the receipt itself.
+    static func candidates(url: URL, root: String) async -> [String] {
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 8)
+        request.httpShouldHandleCookies = false
+        guard let (data, response) = try? await URLSession(configuration: .ephemeral).data(for: request),
+              (response as? HTTPURLResponse)?.statusCode == 200, data.count < 64 * 1024,
+              let body = try? JSONSerialization.jsonObject(with: data) as? [String: Any], body["root"] as? String == root else { return [] }
+        var list: [String] = []
+        if let txid = body["txid"] as? String { list.append(txid) }
+        for match in body["matches"] as? [[String: Any]] ?? [] { if let txid = match["txid"] as? String { list.append(txid) } }
+        var seen = Set<String>(), unique: [String] = []
+        for txid in list where txid.count == 64 && txid.allSatisfy(\.isHexDigit) && !seen.contains(txid) { seen.insert(txid); unique.append(txid) }
+        return Array(unique.prefix(8))
+    }
+    /// Method 2: new outputs of this token since signing, only if no other row could have brought this token in.
+    static func method2(row: [String: Any], rows: [[String: Any]], asset: String, owner: String, openings: [String: String]) async -> String? {
+        guard let text = row["swap_prior_roots"] as? String, let data = text.data(using: .utf8),
+              let prior = try? JSONSerialization.jsonObject(with: data) as? [String], let id = row["txid"] as? String,
+              let at = row["timestamp"] as? Double else { return nil }
+        // Another trade or transfer of this token since this order makes the difference ambiguous: show no amount.
+        let others = rows.contains { other in
+            other["txid"] as? String != id && (other["timestamp"] as? Double ?? 0) >= at - 60
+                && ((other["swap_asset"] as? String) == asset || (other["asset_id"] as? String) == asset)
+        }
+        guard !others else { return nil }
+        let fresh = openings.keys.filter { !prior.contains($0) }
+        guard !fresh.isEmpty else { return nil }
+        let request: [String: Any] = ["op": "trade_received", "owner": owner, "asset_id": asset,
+                                      "tx_output_roots": fresh.sorted(), "openings": fresh.sorted().compactMap { openings[$0] }]
+        guard let result = try? await NativeCore.shared.call(request), let units = result["units"] as? String,
+              let value = UInt64(units), value > 0 else { return nil }
+        return units
+    }
+
+    @MainActor private static func save(root: String, owner: String, id: String, units: String, txid: String?, height: UInt64?, method: String, status: String) async {
+        var fields = ["swap_received_units": units, "swap_received_method": method]
+        if let txid { fields["swap_received_txid"] = txid }
+        if let height { fields["swap_received_height"] = String(height) }
+        try? await LocalPaymentHistory.shared.updateSwap(root: root, owner: owner, id: id, fields: fields)
+        try? await LocalPaymentHistory.shared.verifiedStatus(root: root, id: id, status: status)
+    }
+
+    // MARK: Proof
+
+    /// "Export proof": the receipt and the openings, no keys. Kept with the wallet's protected payment files.
+    static func proofURL(root: String, id: String) throws -> URL {
+        try PaymentStorage.directory(root: root).appendingPathComponent("trade-proof-" + id + ".json")
+    }
+    static func saveProof(root: String, id: String, receiptHex: String, proof: [String: Any]) throws {
+        var document = proof
+        document["receipt_hex"] = receiptHex
+        document["order"] = id
+        document["about"] = "Parano1d trade proof: check with trade_received_check {proof, receipt_hex}, and the receipt against your own node."
+        let data = try JSONSerialization.data(withJSONObject: document, options: [.sortedKeys, .prettyPrinted])
+        try data.write(to: try proofURL(root: root, id: id), options: [.atomic, .completeFileProtection])
+    }
+    /// A copy to share, under a plain name, outside the protected folder only for the share sheet.
+    static func exportCopy(root: String, id: String) -> URL? {
+        guard let source = try? proofURL(root: root, id: id), let data = try? Data(contentsOf: source) else { return nil }
+        let target = FileManager.default.temporaryDirectory.appendingPathComponent("trade-proof-\(id.prefix(8)).json")
+        try? FileManager.default.removeItem(at: target)
+        return (try? data.write(to: target, options: .atomic)) != nil ? target : nil
+    }
+}

@@ -3606,3 +3606,57 @@
 "A website asked for this lock. The tokens stay at your own address. Type its last 4 characters (%@) to confirm." = "這是網站要求的鎖定。代幣留在你自己的地址。請輸入該地址的最後 4 個字元（%@）以確認。";
 "Approve locking your tokens" = "核准鎖定你的代幣";
 "Confirm that you understand the lock first." = "請先確認你了解此鎖定。";
+
+/* Build 92/290: site cancel */
+"%@ cancelled the request on the site. Nothing was signed." = "%@ 已在網站上取消了請求。未簽署任何內容。";
+
+/* Build 92/290: cold wallet Bluetooth */
+"Off for this app: Bluetooth access isn't allowed, so it can't use Bluetooth." = "對此 App 已關閉：未允許藍牙存取，因此無法使用藍牙。";
+
+/* Build 94/292: verified trade display */
+"token" = "代幣";
+"Bought %@ %@" = "已買入 %@ %@";
+"Buying about %@ %@" = "正在買入約 %@ %@";
+"Bought %@" = "已買入 %@";
+"Sold %@ %@" = "已賣出 %@ %@";
+"Sold %@" = "已賣出 %@";
+"Quoted" = "報價";
+"Verified on this phone from the trade's receipt, block %@. Proof available." = "已在本手機上用交易收據驗證，區塊 %@。可提供證明。";
+"Export proof" = "匯出證明";
+"From your verified balance: the new tokens this phone verified after the order. Not a proof of the trade itself." = "來自你已驗證的餘額：本手機在下單後驗證到的新代幣。這不是該交易本身的證明。";
+
+/* Build 95/293: Social tab and tab choices */
+"Social" = "社群";
+"Explorer" = "瀏覽器";
+"Contacts" = "聯絡人";
+"Everyday" = "日常";
+"Wallet tools" = "錢包工具";
+"Community" = "社群";
+"Tab 5 (optional)" = "標籤 5（可選）";
+"Community activity on X. Not advice." = "X 上的社群動態。不構成建議。";
+"Sample data" = "範例資料";
+"Period" = "時間範圍";
+"Posts" = "貼文";
+"Likes" = "按讚";
+"Reposts" = "轉發";
+"Voices" = "發言者";
+"Official accounts" = "官方帳號";
+"Top posts" = "熱門貼文";
+"Top voices" = "活躍發言者";
+"Posts per day" = "每日貼文";
+"Posts per day chart" = "每日貼文圖表";
+"Report post" = "檢舉貼文";
+"Hide this account" = "隱藏此帳號";
+"Post options" = "貼文選項";
+"Account options" = "帳號選項";
+"View on X" = "在 X 上查看";
+"%@ reposts" = "%@ 次轉發";
+"Public posts from X, collected and filtered by the Parano1d World gateway. Report a post or hide an account with the … button on it." = "來自 X 的公開貼文，由 Parano1d World 閘道收集並過濾。可用貼文上的 … 按鈕檢舉貼文或隱藏帳號。";
+"Show hidden accounts again" = "重新顯示已隱藏的帳號";
+"Contact: support@koajent.com" = "聯絡：support@koajent.com";
+"Social is off in Parano1d mode: it would contact a server." = "Parano1d 模式下社群已關閉：它會連線到伺服器。";
+"Social couldn't load right now. Try again in a moment." = "社群暫時無法載入。請稍後再試。";
+"Transaction ID or address" = "交易 ID 或地址";
+"Look up" = "查詢";
+"Opens the explorer in your browser. Looking up an address tells that website which address you looked at." = "在瀏覽器中開啟瀏覽器頁面。查詢地址會讓該網站知道你查看了哪個地址。";
+"Verify a receipt on this phone" = "在本手機上驗證收據";

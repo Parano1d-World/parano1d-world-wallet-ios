@@ -499,7 +499,23 @@ private struct ActivityTransactionDetails:View {
                         LabeledContent(side=="buy" ? "NOID paid" : "NOID received (quoted)",value:wallet.amount(noid+" NOID"))
                     }
                     if let units=Amounts.format(transaction["swap_token_units"] as? String ?? "") {
-                        LabeledContent(side=="buy" ? "Tokens received (quoted)" : "Tokens paid",value:wallet.amount(units))
+                        LabeledContent(side=="buy" ? "Quoted" : "Tokens paid",value:wallet.amount(units))
+                    }
+                    // Build 94/292: what actually arrived, verified on this phone, and how.
+                    if side=="buy" {
+                        if let received=Amounts.format(transaction["swap_received_units"] as? String ?? "") {
+                            LabeledContent("Received",value:wallet.amount(received)).fontWeight(.semibold)
+                            if transaction["swap_received_method"] as? String == "receipt",let block=transaction["swap_received_height"] as? String {
+                                Text(L10n.f("Verified on this phone from the trade's receipt, block %@. Proof available.",block)).foregroundStyle(Theme.secondary)
+                                if let root=wallet.accounts.first(where:{$0.index==0})?.address,let file=TradeReceived.exportCopy(root:root,id:transaction["txid"] as? String ?? id) {
+                                    ShareLink(item:file) {Label("Export proof",systemImage:"square.and.arrow.up")}
+                                }
+                            } else {
+                                Text("From your verified balance: the new tokens this phone verified after the order. Not a proof of the trade itself.").foregroundStyle(Theme.secondary)
+                            }
+                        } else {
+                            LabeledContent("Received",value:L10n.t("Not yet verified"))
+                        }
                     }
                     if let site=(transaction["site_origin"] as? String).flatMap({URL(string:$0)?.host}) {LabeledContent("Asked by",value:site)}
                 }.font(Theme.caption).padding(10).background(Theme.secondary.opacity(0.08),in:RoundedRectangle(cornerRadius:10,style:.continuous))

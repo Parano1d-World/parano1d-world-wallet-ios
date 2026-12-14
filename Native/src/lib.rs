@@ -13,6 +13,7 @@ mod messaging;
 mod payment_journal;
 mod payment;
 mod stake_lock;
+mod trade_received;
 
 const LIMIT: usize = 9 * 1024 * 1024;
 // Matches desktop MasterSecret and Paramo1d derivation at address index 0.
@@ -36,6 +37,8 @@ fn run(input: &[u8], secret: Option<&[u8]>) -> Result<Value,String> {
     let request: Value=serde_json::from_slice(input).map_err(|_|"Invalid JSON")?;
     let limit=if matches!(request["op"].as_str(),Some("chat_open"|"chat_open_archived"|"chat_open_saved"|"chat_inspect")){paramo1d_courier::MAX_ENVELOPE+8192}else{768*1024};
     if request["op"] != "inspect_image" && input.len() > limit { return Err("Native request too large".into()); }
+    // Build 94: the shared engine's verified "tokens received" ops (pure; no keys, no network).
+    if let Some(result)=trade_received::run(&request) { return result; }
     match request["op"].as_str() {
         Some("payment_inspect")=>payment::inspect_signed(request["intent_hex"].as_str().ok_or("Missing payment intent")?),
         Some("payment_review"|"payment_authorize")=>payment::run(&request,secret),

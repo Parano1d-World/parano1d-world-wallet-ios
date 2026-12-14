@@ -84,7 +84,7 @@ final class SharedAvatarTests: XCTestCase {
 
     func testTabMigrationKeepsSupportedChoicesAndDropsWebsiteSlots() {
         // App Store edition: only the four public tabs exist (no trade or website tabs).
-        XCTAssertEqual(Set(WalletTab.allCases),[.nfts,.chat,.ecosystem,.mining,.giftCards])
+        XCTAssertEqual(Set(WalletTab.allCases),[.nfts,.chat,.ecosystem,.mining,.giftCards,.social,.receipts,.explorer,.contacts,.walletLink,.send,.receive]) // build 95
         // App Store edition: the tab layout is fixed. A layout saved by an older
         // install (including Trade or website tabs) never brings those tabs back.
         XCTAssertEqual(TabLayout.read("chat,website1,octonoid"),[.nfts,.giftCards,.chat])
