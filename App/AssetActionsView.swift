@@ -33,9 +33,11 @@ struct AssetActionsView:View {
     }
 }
 
-/// Build 103/300 (owner 15 Dec: "a good place to view your separate stakes: progress bar, duration"). Each locked
-/// output of this token, from this phone's verified holdings: how many, until which block, about when, and how far
-/// along. The start block comes from the stake's own history row when this phone has one.
+/// Build 103/300 (owner 15 Dec: "a good place to view your separate stakes: progress bar, duration"); 104/301
+/// (owner: "add the progress bar for each… make it look better, don't forget logos"). Each locked output of this
+/// token, from this phone's verified holdings, as a card: the token's logo with a lock, how many, the lock period, a
+/// progress bar, the start and unlock blocks and about when. The start block is the stake's own block when this phone
+/// has it; otherwise it is taken from the standard periods (7, 30 or 90 days) and marked "about".
 struct TokenStakesSection: View {
     let asset: String
     @EnvironmentObject private var data: LiveData
@@ -43,6 +45,14 @@ struct TokenStakesSection: View {
     @EnvironmentObject private var wallet: WalletState
     @State private var starts: [UInt64: UInt64] = [:]
     private struct Lock: Identifiable { let id: String; let units: UInt64; let unlock: UInt64 }
+    static let periods: [UInt64] = [7, 30, 90].map { $0 * 2880 }
+    /// The start block: the stake's own when known, else the shortest standard period that has already begun.
+    static func start(unlock: UInt64, tip: UInt64?, known: UInt64?) -> (block: UInt64, exact: Bool)? {
+        if let known, known < unlock { return (known, true) }
+        guard let tip else { return nil }
+        for period in periods where unlock > period && unlock - period <= tip { return (unlock - period, false) }
+        return nil
+    }
     private var locks: [Lock] {
         guard let tip = node.verifiedHeight else { return [] }
         return data.holdings.compactMap { item -> Lock? in
@@ -51,32 +61,63 @@ struct TokenStakesSection: View {
             return Lock(id: item.text("root").isEmpty ? "\(unlock)-\(units)" : item.text("root"), units: units, unlock: unlock)
         }.sorted { $0.unlock < $1.unlock }
     }
+    private var name: String { TokenNames.name(asset) ?? L10n.t("tokens") }
     var body: some View {
         let list = locks
         if !list.isEmpty {
+            let total = list.reduce(UInt64(0)) { $0 &+ $1.units }
             Section {
-                ForEach(list) { lock in
-                    VStack(alignment: .leading, spacing: 6) {
-                        HStack {
-                            Label(wallet.amount((Amounts.format(String(lock.units)) ?? "—") + " " + (TokenNames.name(asset) ?? L10n.t("tokens"))), systemImage: "lock.fill")
-                                .font(Theme.subheadline.weight(.semibold))
-                            Spacer()
-                            if let start = starts[lock.unlock], lock.unlock > start {
-                                Text(L10n.f("%@ days", String(max(1, Int((Double(lock.unlock - start) * 30 / 86_400).rounded())))))
-                                    .font(Theme.caption).foregroundStyle(Theme.secondary)
-                            }
-                        }
-                        if let start = starts[lock.unlock] {
-                            ProgressView(value: StakeHistoryCard.progress(start: start, unlock: lock.unlock, tip: node.verifiedHeight)).tint(Theme.mint)
-                        }
-                        Text(L10n.f("Unlocks at block %@", lock.unlock.formatted()) + " · " + StakeHistoryCard.remaining(unlock: lock.unlock, tip: node.verifiedHeight))
-                            .font(Theme.caption2).foregroundStyle(Theme.secondary)
-                    }.padding(.vertical, 4)
+                ForEach(list) { lock in card(lock) }
+            } header: {
+                HStack {
+                    Text("Staked")
+                    Spacer()
+                    Text(wallet.amount((Amounts.format(String(total)) ?? "—") + " " + name)).monospacedDigit()
                 }
-            } header: { Text("Staked") } footer: { Text("Staked tokens stay in your wallet and can't be sent until their unlock block.") }
+            } footer: { Text("Staked tokens stay in your wallet and can't be sent until their unlock block.") }
             .themedRow()
             .task(id: list.map(\.id).joined()) { await loadStarts() }
         }
+    }
+    @ViewBuilder private func card(_ lock: Lock) -> some View {
+        let tip = node.verifiedHeight
+        let begun = Self.start(unlock: lock.unlock, tip: tip, known: starts[lock.unlock])
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 12) {
+                HistoryAssetIcon(asset: asset, size: 40)
+                    .overlay(alignment: .bottomTrailing) {
+                        Image(systemName: "lock.fill").font(.system(size: 9, weight: .bold)).foregroundStyle(Theme.background)
+                            .padding(3).background(Circle().fill(Theme.mint)).offset(x: 4, y: 4)
+                    }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(wallet.amount((Amounts.format(String(lock.units)) ?? "—") + " " + name))
+                        .font(Theme.subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
+                    if let begun {
+                        let days = max(1, Int((Double(lock.unlock - begun.block) * 30 / 86_400).rounded()))
+                        Text(L10n.f("%@ days", String(days)) + (begun.exact ? "" : " " + L10n.t("(about)")))
+                            .font(Theme.caption).foregroundStyle(Theme.secondary)
+                    }
+                }
+                Spacer(minLength: 8)
+                if let begun {
+                    Text(String(Int((StakeHistoryCard.progress(start: begun.block, unlock: lock.unlock, tip: tip) * 100).rounded())) + "%")
+                        .font(Theme.subheadline.weight(.semibold)).foregroundStyle(Theme.mint).monospacedDigit()
+                }
+            }
+            ProgressView(value: begun.map { StakeHistoryCard.progress(start: $0.block, unlock: lock.unlock, tip: tip) } ?? 0)
+                .tint(Theme.mint)
+            HStack {
+                Text(begun.map { ($0.exact ? "" : "~") + L10n.f("Locked at #%@", $0.block.formatted()) } ?? "")
+                Spacer()
+                Text(L10n.f("Unlocks #%@", lock.unlock.formatted()))
+            }.font(Theme.caption2).foregroundStyle(Theme.secondary).monospacedDigit()
+            Text(StakeHistoryCard.remaining(unlock: lock.unlock, tip: tip)).font(Theme.caption).foregroundStyle(Theme.secondary)
+        }
+        .padding(12)
+        .background(Theme.mint.opacity(0.06), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Theme.mint.opacity(0.18)))
+        .padding(.vertical, 2)
+        .accessibilityElement(children: .combine)
     }
     private func loadStarts() async {
         guard let root = wallet.accounts.first(where: { $0.index == 0 })?.address,
@@ -89,4 +130,3 @@ struct TokenStakesSection: View {
         starts = found
     }
 }
-

@@ -3739,3 +3739,5 @@
 "block %@" = "bloque %@";
 "%@ days" = "%@ días";
 "Unlocks at block %@" = "Se desbloquea en el bloque %@";
+"(about)" = "(aprox.)";
+"%@ locked in %@ stakes · next ~%@" = "%@ bloqueados en %@ stakes · siguiente ~%@";

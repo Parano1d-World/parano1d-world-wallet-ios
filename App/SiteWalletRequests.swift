@@ -240,6 +240,12 @@ struct StakeReviewRows: View {
 /// Build 85: transfers a website asks for (tokens or an NFT leaving the wallet) always get a warning and one extra step.
 enum SiteTransferCheck {
     static func applies(_ request: [String: Any]) -> Bool { ["transfer_token", "transfer_nft"].contains(request["action"] as? String ?? "") }
+    /// Build 103/300 (owner 15 Dec: "I had to enter last 4 of my wallet address… is that really needed?"): moving
+    /// tokens to this same wallet can't send them anywhere, so the type-the-last-4 step is skipped. The review still shows it.
+    static func toSelf(_ request: [String: Any], owner: String) -> Bool {
+        guard let to = request["recipient"] as? String, !owner.isEmpty else { return false }
+        return to == owner
+    }
     static func recipientTail(_ request: [String: Any]) -> String? {
         guard applies(request), let to = request["recipient"] as? String, to.count >= 8 else { return nil }
         return String(to.suffix(4))

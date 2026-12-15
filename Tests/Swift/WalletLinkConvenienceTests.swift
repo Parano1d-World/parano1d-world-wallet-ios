@@ -153,9 +153,11 @@ final class WalletLinkConvenienceTests: XCTestCase {
         let me = "o1me", asset = String(repeating: "d", count: 64)
         let stake = HistoryRows.namedFromLedger(["owner": me, "local_kind": "Native asset operation",
             "journal_request": ["action": "transfer_token", "asset_id": asset, "units": "230000000", "recipient": me]])
-        XCTAssertEqual(stake["local_kind"] as? String, "Stake")
-        XCTAssertEqual(stake["stake_units"] as? String, "230000000")
+        XCTAssertEqual(stake["local_kind"] as? String, "Token sent")   // a stake only once its receipt shows the lock
+        XCTAssertEqual(stake["local_amount"] as? String, "230000000")
         XCTAssertNil(stake["journal_request"])
+        XCTAssertTrue(SiteTransferCheck.toSelf(["action": "transfer_token", "recipient": me], owner: me))
+        XCTAssertFalse(SiteTransferCheck.toSelf(["action": "transfer_token", "recipient": "o1other"], owner: me))
         let sent = HistoryRows.namedFromLedger(["owner": me, "local_kind": "Native asset operation",
             "journal_request": ["action": "transfer_token", "asset_id": asset, "units": "5000000", "recipient": "o1other"]])
         XCTAssertEqual(sent["local_kind"] as? String, "Token sent")
@@ -163,6 +165,13 @@ final class WalletLinkConvenienceTests: XCTestCase {
         let kept = HistoryRows.namedFromLedger(["owner": me, "local_kind": "Stake", "journal_request": ["action": "transfer_token"]])
         XCTAssertEqual(kept["local_kind"] as? String, "Stake")
         XCTAssertTrue(TradeReceived.keys.contains("stake_unlock"))
+    }
+    /// Build 104/301: every stake gets a bar; its start is its own block, or the standard period that has begun.
+    func testStakeStartForTheBar() {
+        XCTAssertEqual(TokenStakesSection.start(unlock: 418_378, tip: 400_000, known: 398_200)?.block, 398_200)
+        XCTAssertEqual(TokenStakesSection.start(unlock: 418_378, tip: 400_000, known: nil)?.block, 418_378 - 20_160)
+        XCTAssertEqual(TokenStakesSection.start(unlock: 484_618, tip: 400_000, known: nil)?.block, 484_618 - 86_400)
+        XCTAssertNil(TokenStakesSection.start(unlock: 418_378, tip: nil, known: nil))
     }
     func testOwnWalletIcons() {
         XCTAssertEqual(CounterpartyBadge.ownIcon("Game wallet"), "gamecontroller.fill")

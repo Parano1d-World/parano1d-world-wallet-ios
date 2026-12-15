@@ -1,4 +1,4 @@
-# Security review: Parano1d World Wallet 1.0.0 (build 103)
+# Security review: Parano1d World Wallet 1.0.0 (build 104)
 
 **Date:** 14 December 2026 · **Scope:** the source in this repository (App Store edition) and the Parano1d World alert service it can optionally use.
 
@@ -46,7 +46,7 @@ Without instant wallet alerts, nothing about your wallets is sent to the alert s
 
 ## What went wrong during this review, and what was done
 
-Problems found while preparing builds 36 to 103. Each was fixed before the build that carries it was released.
+Problems found while preparing builds 36 to 104. Each was fixed before the build that carries it was released.
 
 | Finding | Fix |
 | --- | --- |
@@ -160,6 +160,9 @@ Problems found while preparing builds 36 to 103. Each was fixed before the build
 | Asset State install failed on every try ("atomic native State installation failed"), so token approvals could not start (owner's test) | A failed install sets the derived asset State copy aside and installs the same verified snapshot into an empty database once; errors now carry their full cause |
 | Stakes showed no amount or unlock block, and a stake known only from the payment ledger read 'Native asset operation' (owner's test) | Stake fields are kept; older stakes get them from their own verified receipt; ledger-only rows are named from their request |
 | (Feature) Send in dollars | A NOID or USD switch; the NOID amount (6 decimals) is what is reviewed and signed; no amount without a fresh price |
+| (Feature) The token page shows each stake as a card with its logo, amount, lock period and progress bar | Display only |
+| A stake asked the person to type the last 4 characters of their own address, on top of the lock acknowledgement and Face ID (owner's decision) | Removed for stakes and for transfers to the same wallet: the tokens never leave it. The acknowledgement, Face ID or the app code, and the key passphrase when set, still apply. Transfers to anyone else keep the step |
+| Some final payments' receipts stayed unverified until opened by hand (owner's test) | A final payment is checked again on every new verified block until its receipt verifies; the Receipts list saves what it verifies |
 | A site could leave its approval waiting on the phone after the person cancelled it on the site | The phone now closes a waiting review when the site cancels, but only before anything is authorized: once Face ID or the app code has been given, a cancel no longer changes it. The site gets the standard "user rejected" answer (4001) and the phone shows a short notice. Replies to the site are retried in order a few times so a slow connection doesn't leave the site waiting |
 | The cold wallet's offline check could count a VPN tunnel as a network, and could not tell "Bluetooth not allowed for this app" from "Bluetooth off" (tester report) | Only Wi-Fi, cellular and wired paths count as a network, so a VPN profile alone no longer blocks signing while every real radio is off. When the app has no Bluetooth permission, it says so: the app cannot use Bluetooth, which the check accepts as quiet. Signing still needs no network path and no Bluetooth use, after the same payment review |
 | On an iPad, opening an approval while the keyboard was open could crash the app (crash report, build 90) | The keyboard is closed before any approval sheet, Face ID prompt or passphrase screen opens, and the app waits for the screen to be active again |

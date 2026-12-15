@@ -367,8 +367,14 @@ struct ReceiptLookupView:View {
                     result=try await node.verifyReceipt(supplied,transactionID:entry.id)
                     if let result {try ReceiptStore.device().save(ReceiptInput(hex:supplied,transactionID:result.transactionID))}
                 } else if !wallet.offlineMode {
-                    let (_,checked,_)=try await node.fetchSettlement(transactionID:entry.id)
+                    let (_,checked,hex)=try await node.fetchSettlement(transactionID:entry.id)
                     result=checked
+                    // Build 104/301 (owner 15 Dec: had to open each unverified receipt): a receipt verified here is saved
+                    // to the payment the same way as opening it does, so the list clears itself.
+                    if let checked {
+                        try? await LocalPaymentHistory.shared.verifiedStatus(root:root,id:entry.id,status:checked.finalized ? "Finalized · verified on phone" : "Included · awaiting finality (verified on phone)")
+                        if checked.finalized,let hex { _ = try? await PaymentReconciliation.apply(receipt:checked,hex:hex,root:root,node:node) }
+                    }
                 } else {continue}
                 guard !Task.isCancelled,!wallet.locked,walletRoot==root else{return}
                 if let result {

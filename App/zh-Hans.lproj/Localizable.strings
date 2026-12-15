@@ -3739,3 +3739,5 @@
 "block %@" = "区块 %@";
 "%@ days" = "%@ 天";
 "Unlocks at block %@" = "在区块 %@ 解锁";
+"(about)" = "（约）";
+"%@ locked in %@ stakes · next ~%@" = "%@ 已锁定（%@ 笔质押）· 下次约 %@";

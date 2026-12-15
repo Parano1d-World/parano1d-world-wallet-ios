@@ -222,7 +222,7 @@ struct OperationReview:View {
                 if isTrade,let siteOrigin {
                     TradeLimitReviewRow(origin:siteOrigin,value:TradeLimits.value(request:request,review:checked))
                 }
-                if siteOrigin != nil,stake == nil,SiteTransferCheck.applies(request) {
+                if siteOrigin != nil,stake == nil,SiteTransferCheck.applies(request),!SiteTransferCheck.toSelf(request,owner:wallet.address) {
                     Label("A website asked for this. It sends your tokens or NFT to another wallet and can't be undone. Check the recipient.",systemImage:"exclamationmark.octagon.fill")
                         .font(Theme.caption.weight(.semibold)).foregroundStyle(.red)
                 }
@@ -365,7 +365,7 @@ struct OperationReview:View {
                 }
                 // Build 85 (review 11 Dec): a website asking to move tokens or an NFT out of the wallet gets one extra step,
                 // whatever the size: the key passphrase if set, otherwise typing the recipient's last 4 characters.
-                if siteOrigin != nil,stake == nil,let tail=SiteTransferCheck.recipientTail(request) {
+                if siteOrigin != nil,stake == nil,!SiteTransferCheck.toSelf(request,owner:wallet.address),let tail=SiteTransferCheck.recipientTail(request) {
                     if KeySeal.enabled {
                         if !KeySeal.asksEveryApproval {
                             let phrase=try await PassphraseChoice.request(reason:"Approve a transfer a website asked for")
@@ -387,11 +387,10 @@ struct OperationReview:View {
                             let phrase=try await PassphraseChoice.request(reason:"Approve locking your tokens")
                             try await KeySeal.confirm(phrase)
                         }
-                    } else {
-                        let tail=String(wallet.address.suffix(4))
-                        try await AmountConfirmation.request(amount:tail,title:"Locking your tokens",
-                            message:L10n.f("A website asked for this lock. The tokens stay at your own address. Type its last 4 characters (%@) to confirm.", tail),text:true)
                     }
+                    // Build 104/301 (owner 15 Dec: "if you don't see a reason to keep it, drop it"): no type-the-last-4 step
+                    // for a stake. The tokens never leave this wallet; the "I understand" switch and Face ID or the app
+                    // code approve it, and the key passphrase is still asked when one is set.
                     guard active(token) else{return}
                     guard reviewFresh else{throw AppFailure("Review expired. Refresh the terms before approving.")}
                 }

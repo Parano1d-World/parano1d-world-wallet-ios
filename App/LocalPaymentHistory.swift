@@ -146,9 +146,8 @@ actor LocalPaymentHistory {
 
 enum HistoryRows {
     /// Build 103/300 (owner 15 Dec: "Native asset operation makes no sense, it's a send or receive"): a token or NFT
-    /// action known only from the payment ledger is named from its own request: a token sent to this same wallet is a
-    /// stake (its locked amount and unlock block are then read from its verified receipt), otherwise a token or NFT
-    /// send or a swap, with the quantity.
+    /// action known only from the payment ledger is named from its own request: a token or NFT send (to this same wallet
+    /// too; its receipt later shows whether it was a stake) or a swap, with the quantity.
     static func namedFromLedger(_ input:[String:Any])->[String:Any] {
         var row=input
         let request=row.removeValue(forKey:"journal_request") as? [String:Any]
@@ -157,10 +156,6 @@ enum HistoryRows {
         let units=(request["units"] as? String) ?? (request["units"] as? NSNumber)?.stringValue
         let asset=request["asset_id"] as? String
         switch action {
-        case "transfer_token" where (request["recipient"] as? String) == (row["owner"] as? String):
-            row["local_kind"]="Stake"
-            if let asset {row["stake_asset"]=asset}
-            if let units,UInt64(units) != nil,row["stake_units"] == nil {row["stake_units"]=units}
         case "transfer_token":
             row["local_kind"]="Token sent"
             if let units,UInt64(units) != nil {row["local_amount"]=units}

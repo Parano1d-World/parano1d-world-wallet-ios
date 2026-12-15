@@ -150,7 +150,9 @@ enum TradeReceived {
     /// staked token with an unlock block (`trade_received` over the wallet's own openings). Exact; nothing is guessed.
     @MainActor private static var stakesChecked: Set<String> = []
     @MainActor static func checkStakes(root: String, owner: String, rows: [[String: Any]], items: [NativeItem], node: DeviceNode) async {
-        for row in rows where row["local_kind"] as? String == "Stake" && row["stake_unlock"] == nil {
+        // A token sent to this same wallet may have been a stake: its receipt says (locked outputs), and only then is it named one.
+        for row in rows where row["stake_unlock"] == nil && (row["local_kind"] as? String == "Stake"
+            || (row["local_kind"] as? String == "Token sent" && row["recipient"] as? String == owner)) {
             guard let id = row["txid"] as? String, !stakesChecked.contains(id),
                   let asset = (row["stake_asset"] as? String) ?? (row["asset_id"] as? String) else { continue }
             let held = items.filter { $0.type == "token" && $0.asset == asset && $0.text("owner") == owner }

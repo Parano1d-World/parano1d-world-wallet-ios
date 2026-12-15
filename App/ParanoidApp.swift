@@ -1129,7 +1129,7 @@ struct WalletHome: View {
                             VStack(alignment:.trailing,spacing:4) {
                                 Text(wallet.amount(Amounts.format(item.text("units")) ?? "—")).monospacedDigit().privacySensitive()
                                 if let locked = Amounts.format(item.text("locked_units")), let until = UInt64(item.text("locked_until")) {
-                                    Label(lockedLine(locked, until: until), systemImage: "lock.fill").font(Theme.caption2).foregroundStyle(Theme.secondary).privacySensitive()
+                                    Label(lockedLine(locked, until: until, stakes: Int(item.text("locked_count")) ?? 1), systemImage: "lock.fill").font(Theme.caption2).foregroundStyle(Theme.secondary).privacySensitive()
                                         .lineLimit(1).minimumScaleFactor(0.8)
                                 }
                                 Text(wallet.amount(tokenUSD(item) ?? (displayedBalance == nil ? "USD after the balance check" : "USD value unavailable"))).font(Theme.caption).foregroundStyle(Theme.secondary).privacySensitive()
@@ -1229,11 +1229,12 @@ struct WalletHome: View {
         }
     }
     /// "12.5 locked until block 652,433 (about 3 Mar)": 30 s a block from the verified tip.
-    private func lockedLine(_ amount: String, until: UInt64) -> String {
+    private func lockedLine(_ amount: String, until: UInt64, stakes: Int = 1) -> String {
         let block = until.formatted(.number)
         guard let tip = node.verifiedHeight, until > tip else { return L10n.f("%@ locked until block %@", wallet.amount(amount), block) }
         // Build 103/300: short enough for one line ("230 locked · unlocks ~Dec 21"); the block is on the token's page.
         let date = Date().addingTimeInterval(Double(min(until - tip, 10_000_000)) * 30).formatted(.dateTime.month(.abbreviated).day())
+        if stakes > 1 { return L10n.f("%@ locked in %@ stakes · next ~%@", wallet.amount(amount), String(stakes), date) }
         return L10n.f("%@ locked · unlocks ~%@", wallet.amount(amount), date)
     }
     private var tokenPositions: [NativeItem] {
@@ -1241,7 +1242,7 @@ struct WalletHome: View {
         let groups = Dictionary(grouping: live.holdings.filter { $0.type == "token" && $0.text("owner") == wallet.address && !HiddenAssets.hides(hidden, $0) }, by: \.asset)
         return groups.keys.sorted().compactMap { asset in
             guard let entries = groups[asset], let first = entries.first else { return nil }
-            var units: UInt64 = 0, locked: UInt64 = 0, until: UInt64 = 0
+            var units: UInt64 = 0, locked: UInt64 = 0, until: UInt64 = 0, unlocks = Set<UInt64>()
             // Build 89/287 (staking): an output whose unlock block is past the verified tip is locked. It counts in the
             // total but can't be sent (the planner already skips it); Home says how much and until which block.
             let tip = node.verifiedHeight
@@ -1251,11 +1252,13 @@ struct WalletHome: View {
                 guard !overflow else { return nil }; units = sum
                 if let tip, let unlock = UInt64(entry.text("unlock_height")), unlock > tip &+ 1 {
                     let (l, o) = locked.addingReportingOverflow(value); if !o { locked = l }
-                    until = max(until, unlock)
+                    // Build 104/301 (owner 15 Dec: "how would this be handled with 7-day and 90-day stakes mixed"): Home
+                    // names the NEXT unlock and how many stakes; each one is on the token's page.
+                    until = until == 0 ? unlock : min(until, unlock); unlocks.insert(unlock)
                 }
             }
             var fields = first.fields; fields["units"] = String(units)
-            if locked > 0 { fields["locked_units"] = String(locked); fields["locked_until"] = String(until) }
+            if locked > 0 { fields["locked_units"] = String(locked); fields["locked_until"] = String(until); fields["locked_count"] = String(unlocks.count) }
             return NativeItem(fields: fields)
         }
     }

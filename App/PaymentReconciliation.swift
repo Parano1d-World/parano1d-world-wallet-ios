@@ -56,9 +56,14 @@ import UIKit
     /// up to three new verified blocks; after that the normal pauses apply (its receipt may be past what nodes keep).
     private static var finalTries:[String:Int]=[:]
     private static var finalTriedAt:[String:UInt64]=[:]
+    // Build 104/301 (owner 15 Dec: "a growing list of tokens hardly verifying themselves under Receipts; I have to go in
+    // and tap unverified"): a final payment no longer gives up after 3 tries. It is checked again on every new verified
+    // block (at most once a minute) until its receipt is verified, instead of waiting out a 30-minute pause.
+    private static var finalLastTry:[String:Date]=[:]
     private static func finalNow(id:String,height:UInt64?) -> Bool {
         guard let height,(PendingLedger.confirmations(id:id,verifiedHeight:height) ?? 0) >= PendingLedger.finalityBlocks,
-              (finalTries[id] ?? 0) < 3,finalTriedAt[id] != height else{return false}
+              finalTriedAt[id] != height,Date().timeIntervalSince(finalLastTry[id] ?? .distantPast) >= 60 else{return false}
+        finalLastTry[id]=Date()
         finalTries[id]=(finalTries[id] ?? 0)+1; finalTriedAt[id]=height
         return true
     }
@@ -96,7 +101,13 @@ import UIKit
                 Date() >= (nextTry[id] ?? .distantPast) || (height != nil && height! > (triedAtHeight[id] ?? 0) && (paymentAge(root:root,id:id).map { $0 < 6*3600 } ?? true))
                     || finalNow(id:id,height:height)
             } ?? false }
-            for pending in due {
+            // Final ones first: their receipts are the ones the person is waiting on.
+            let ordered=due.sorted { a,b in
+                let fa=(PendingLedger.confirmations(id:a["txid"] as? String,verifiedHeight:height) ?? 0) >= PendingLedger.finalityBlocks
+                let fb=(PendingLedger.confirmations(id:b["txid"] as? String,verifiedHeight:height) ?? 0) >= PendingLedger.finalityBlocks
+                return fa && !fb
+            }
+            for pending in ordered {
                 guard let id=pending["txid"] as? String else{continue}
                 if node.userTransactionFirst {break}
                 await reconcile(pending:pending,id:id,root:root,directory:directory,node:node,height:height)

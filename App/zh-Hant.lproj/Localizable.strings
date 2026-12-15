@@ -3739,3 +3739,5 @@
 "block %@" = "區塊 %@";
 "%@ days" = "%@ 天";
 "Unlocks at block %@" = "在區塊 %@ 解鎖";
+"(about)" = "（約）";
+"%@ locked in %@ stakes · next ~%@" = "%@ 已鎖定（%@ 筆質押）· 下次約 %@";
