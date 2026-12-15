@@ -3727,3 +3727,15 @@
 "Buying %@ %@ (quoted)" = "正在买入 %@ %@（报价）";
 "%@ (quoted)" = "%@（报价）";
 "quoted, verifying" = "报价，验证中";
+"at %@ per NOID" = "按每 NOID %@";
+"No USD price right now: switch to NOID" = "当前没有美元价格：请切换到 NOID";
+"the NOID amount is what is sent" = "发送的是 NOID 数量";
+"Amount to send in US dollars" = "以美元计的发送金额";
+"%@ locked · unlocks ~%@" = "%@ 已锁定 · 约 %@ 解锁";
+"Staked" = "已质押";
+"Staked tokens stay in your wallet and can't be sent until their unlock block." = "质押的代币留在你的钱包中，在解锁区块之前不能发送。";
+"Lock period" = "锁定期";
+"Unlocks" = "解锁";
+"block %@" = "区块 %@";
+"%@ days" = "%@ 天";
+"Unlocks at block %@" = "在区块 %@ 解锁";

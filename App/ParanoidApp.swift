@@ -1120,14 +1120,17 @@ struct WalletHome: View {
                         HStack(spacing:12) {
                             AssetRowIcon(item:item,size:48,enabled:externalMedia && !wallet.locked,allowNetwork:!wallet.offlineMode)
                             VStack(alignment:.leading,spacing:4) {
-                                Text(tokenNames[item.asset] ?? (String(item.asset.prefix(12)) + "…")).font(Theme.subheadline)
+                                Text(tokenNames[item.asset] ?? (String(item.asset.prefix(12)) + "…")).font(Theme.subheadline).lineLimit(1)
+                                // Build 103/300 (owner 15 Dec): the price line stays on its side instead of running into the amounts.
                                 Text(tokenPrice(item) ?? "Native token").font(Theme.caption).foregroundStyle(Theme.secondary).monospacedDigit()
-                            }
-                            Spacer()
+                                    .lineLimit(1).minimumScaleFactor(0.75).truncationMode(.tail)
+                            }.frame(maxWidth:.infinity,alignment:.leading)
+                            Spacer(minLength:8)
                             VStack(alignment:.trailing,spacing:4) {
                                 Text(wallet.amount(Amounts.format(item.text("units")) ?? "—")).monospacedDigit().privacySensitive()
                                 if let locked = Amounts.format(item.text("locked_units")), let until = UInt64(item.text("locked_until")) {
                                     Label(lockedLine(locked, until: until), systemImage: "lock.fill").font(Theme.caption2).foregroundStyle(Theme.secondary).privacySensitive()
+                                        .lineLimit(1).minimumScaleFactor(0.8)
                                 }
                                 Text(wallet.amount(tokenUSD(item) ?? (displayedBalance == nil ? "USD after the balance check" : "USD value unavailable"))).font(Theme.caption).foregroundStyle(Theme.secondary).privacySensitive()
                             }
@@ -1229,8 +1232,9 @@ struct WalletHome: View {
     private func lockedLine(_ amount: String, until: UInt64) -> String {
         let block = until.formatted(.number)
         guard let tip = node.verifiedHeight, until > tip else { return L10n.f("%@ locked until block %@", wallet.amount(amount), block) }
-        let date = Date().addingTimeInterval(Double(min(until - tip, 10_000_000)) * 30).formatted(date: .abbreviated, time: .omitted)
-        return L10n.f("%@ locked until block %@ (about %@)", wallet.amount(amount), block, date)
+        // Build 103/300: short enough for one line ("230 locked · unlocks ~Dec 21"); the block is on the token's page.
+        let date = Date().addingTimeInterval(Double(min(until - tip, 10_000_000)) * 30).formatted(.dateTime.month(.abbreviated).day())
+        return L10n.f("%@ locked · unlocks ~%@", wallet.amount(amount), date)
     }
     private var tokenPositions: [NativeItem] {
         let hidden = HiddenAssets.decode(rawHidden)
@@ -1258,7 +1262,7 @@ struct WalletHome: View {
     /// Price of one token in NOID (and USD when prices are on), from the verified on-chain pool.
     private func tokenPrice(_ item: NativeItem) -> String? {
         guard let market = live.market(for: item.asset), let price = market.price else { return nil }
-        let noid = price.formatted(.number.precision(.significantDigits(1...6)))
+        let noid = price.formatted(.number.precision(.significantDigits(1...4)))
         if livePrices, !wallet.offlineMode, let usd = quotes.currentPrice,
            let each = PriceFeed.currency(Decimal(price) * usd) { return "\(noid) NOID · \(each)" }
         return "\(noid) NOID each"

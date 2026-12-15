@@ -139,6 +139,31 @@ final class WalletLinkConvenienceTests: XCTestCase {
         XCTAssertFalse(NativeCatchUp.behind(AppFailure("A stake is a token transfer to this wallet's own address")))
         XCTAssertTrue(NativeCatchUp.message(AppFailure("Token data is catching up: block 8 of 10 (x)")).hasPrefix("Token data is catching up"))
     }
+    /// Build 103/300: dollars become an exact NOID amount (6 decimals) at the shown price; NOID is what is signed.
+    func testSendInDollars() {
+        XCTAssertEqual(SendUSD.noid(dollars: "15", price: Decimal(string: "0.205")!), "73.170732")
+        XCTAssertEqual(SendUSD.noid(dollars: "15.5", price: 2), "7.75")
+        XCTAssertNil(SendUSD.noid(dollars: "1.234", price: 2))
+        XCTAssertNil(SendUSD.noid(dollars: "0", price: 2))
+        XCTAssertNil(SendUSD.noid(dollars: "5", price: 0))
+        XCTAssertEqual(SendUSD.dollars(noid: "7.75", price: 2), "15.5")
+    }
+    /// Build 103/300: a token action known only from the payment ledger is named from its own request.
+    func testLedgerRowsAreNamed() {
+        let me = "o1me", asset = String(repeating: "d", count: 64)
+        let stake = HistoryRows.namedFromLedger(["owner": me, "local_kind": "Native asset operation",
+            "journal_request": ["action": "transfer_token", "asset_id": asset, "units": "230000000", "recipient": me]])
+        XCTAssertEqual(stake["local_kind"] as? String, "Stake")
+        XCTAssertEqual(stake["stake_units"] as? String, "230000000")
+        XCTAssertNil(stake["journal_request"])
+        let sent = HistoryRows.namedFromLedger(["owner": me, "local_kind": "Native asset operation",
+            "journal_request": ["action": "transfer_token", "asset_id": asset, "units": "5000000", "recipient": "o1other"]])
+        XCTAssertEqual(sent["local_kind"] as? String, "Token sent")
+        XCTAssertEqual(sent["local_amount"] as? String, "5000000")
+        let kept = HistoryRows.namedFromLedger(["owner": me, "local_kind": "Stake", "journal_request": ["action": "transfer_token"]])
+        XCTAssertEqual(kept["local_kind"] as? String, "Stake")
+        XCTAssertTrue(TradeReceived.keys.contains("stake_unlock"))
+    }
     func testOwnWalletIcons() {
         XCTAssertEqual(CounterpartyBadge.ownIcon("Game wallet"), "gamecontroller.fill")
         XCTAssertEqual(CounterpartyBadge.ownIcon("Mining"), "cpu.fill")

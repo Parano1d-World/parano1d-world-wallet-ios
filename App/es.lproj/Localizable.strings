@@ -3727,3 +3727,15 @@
 "Buying %@ %@ (quoted)" = "Comprando %@ %@ (cotizado)";
 "%@ (quoted)" = "%@ (cotizado)";
 "quoted, verifying" = "cotizado, verificando";
+"at %@ per NOID" = "a %@ por NOID";
+"No USD price right now: switch to NOID" = "No hay precio en USD ahora: cambia a NOID";
+"the NOID amount is what is sent" = "se envía la cantidad en NOID";
+"Amount to send in US dollars" = "Cantidad a enviar en dólares";
+"%@ locked · unlocks ~%@" = "%@ bloqueados · se desbloquean ~%@";
+"Staked" = "En staking";
+"Staked tokens stay in your wallet and can't be sent until their unlock block." = "Los tokens en staking siguen en tu billetera y no se pueden enviar hasta su bloque de desbloqueo.";
+"Lock period" = "Periodo de bloqueo";
+"Unlocks" = "Se desbloquea";
+"block %@" = "bloque %@";
+"%@ days" = "%@ días";
+"Unlocks at block %@" = "Se desbloquea en el bloque %@";

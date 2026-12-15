@@ -707,6 +707,11 @@ struct StakeHistoryCard: View {
                 if let shown = Amounts.format(row["stake_units"] as? String ?? "") {
                     LabeledContent("Amount staked", value: wallet.amount(shown + " " + (TokenNames.name(asset) ?? L10n.t("tokens")))).fontWeight(.semibold)
                 }
+                // Build 103/300 (owner 15 Dec: "how many, how long, est. or block number").
+                if let unlock, let start, unlock > start {
+                    LabeledContent("Lock period", value: L10n.f("%@ days", String(max(1, Int((Double(unlock - start) * 30 / 86_400).rounded())))))
+                }
+                if let unlock { LabeledContent("Unlocks", value: L10n.f("block %@", unlock.formatted()) + " · " + StakeHistoryCard.remaining(unlock: unlock, tip: tip)) }
                 LabeledContent("Stays at", value: L10n.t("Your wallet"))
                 LabeledContent("Early unlock", value: L10n.t("Not possible"))
                 if let site = (row["site_origin"] as? String).flatMap({ URL(string: $0)?.host }) { LabeledContent("Asked by", value: site) }

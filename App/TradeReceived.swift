@@ -17,7 +17,10 @@ enum TradeReceived {
     /// Fields kept with a swap's history row (see LocalPaymentHistory.swapKeys).
     static let keys = ["swap_funding", "swap_prior_roots", "swap_token_name",
                        "swap_received_units", "swap_received_txid", "swap_received_height", "swap_received_method",
-                       "swap_received_noid"]
+                       "swap_received_noid",
+                       // Build 103/300: a stake's own fields were dropped when its row was saved (owner 15 Dec: "doesn't show
+                       // how many, how long"). They are kept now, and filled in from the verified receipt for older rows.
+                       "stake_asset", "stake_units", "stake_unlock"]
 
     // MARK: At signing
 
@@ -61,14 +64,20 @@ enum TradeReceived {
         guard let rows = try? await LocalPaymentHistory.shared.load(root: root, owner: owner) else { return }
         let now = Date().timeIntervalSince1970
         await checkSells(root: root, owner: owner, rows: rows, now: now, node: node)
+        await checkStakes(root: root, owner: owner, rows: rows, items: items, node: node)
         let open = rows.filter {
             $0["local_kind"] as? String == "Swap" && $0["swap_side"] as? String == "buy" && $0["swap_received_units"] == nil
-                && $0["swap_funding"] is String && (($0["timestamp"] as? Double).map { now - $0 < 3 * 86400 } ?? false)
+                && (($0["timestamp"] as? Double).map { now - $0 < 30 * 86400 } ?? false)
                 && !($0["local_status"] as? String ?? "").hasPrefix("Didn't go through")
         }
         for row in open {
-            guard let id = row["txid"] as? String, let asset = row["swap_asset"] as? String,
-                  let funding = parseFunding(row["swap_funding"] as? String) else { continue }
+            guard let id = row["txid"] as? String, let asset = row["swap_asset"] as? String else { continue }
+            // Build 103/300 (website handoff 15 Dec: "(quoted)" stayed on a final trade signed before funding was kept).
+            // Without the order's funding inputs, the execution must instead come within 120 blocks after the order's
+            // own verified block, and pay this wallet new outputs of this token; its receipt is still checked here.
+            var window = parseFunding(row["swap_funding"] as? String)
+            if window == nil { window = await orderWindow(id: id, node: node) }
+            guard let funding = window else { continue }
             if let name = names[asset], row["swap_token_name"] == nil {
                 try? await LocalPaymentHistory.shared.updateSwap(root: root, owner: owner, id: id, fields: ["swap_token_name": name])
             }
@@ -136,6 +145,42 @@ enum TradeReceived {
         }
     }
 
+    /// Build 103/300 (owner 15 Dec: stakes showed no amount or unlock block). A stake whose row lacks them gets them from
+    /// its own receipt, verified against this phone's chain: the outputs of that transaction that pay this wallet the
+    /// staked token with an unlock block (`trade_received` over the wallet's own openings). Exact; nothing is guessed.
+    @MainActor private static var stakesChecked: Set<String> = []
+    @MainActor static func checkStakes(root: String, owner: String, rows: [[String: Any]], items: [NativeItem], node: DeviceNode) async {
+        for row in rows where row["local_kind"] as? String == "Stake" && row["stake_unlock"] == nil {
+            guard let id = row["txid"] as? String, !stakesChecked.contains(id),
+                  let asset = (row["stake_asset"] as? String) ?? (row["asset_id"] as? String) else { continue }
+            let held = items.filter { $0.type == "token" && $0.asset == asset && $0.text("owner") == owner }
+            guard !held.isEmpty, let openings = await openings(held),
+                  let settled = try? await node.fetchSettlement(transactionID: id), settled.1 != nil, let hex = settled.2,
+                  let outputs = try? await NativeCore.shared.call(["op": "receipt_outputs", "receipt_hex": hex]),
+                  outputs["txid"] as? String == id, let roots = outputs["tx_output_roots"] as? [String] else { continue }
+            stakesChecked.insert(id)
+            guard let result = try? await NativeCore.shared.call(["op": "trade_received", "owner": owner, "asset_id": asset,
+                                                                    "tx_output_roots": roots, "openings": Array(openings.values)]),
+                  let list = result["outputs"] as? [[String: Any]] else { continue }
+            var units: UInt64 = 0, unlock: UInt64 = 0
+            for output in list {
+                guard let height = (output["unlock_height"] as? NSNumber)?.uint64Value ?? UInt64(output["unlock_height"] as? String ?? ""),
+                      height > 0, let value = UInt64(output["units"] as? String ?? "") else { continue }
+                units &+= value; unlock = max(unlock, height)
+            }
+            guard units > 0, unlock > 0 else { continue }
+            try? await LocalPaymentHistory.shared.record(root: root, owner: owner, id: id, kind: "Stake", assetID: asset,
+                status: row["local_status"] as? String ?? "Final on chain",
+                extra: ["stake_asset": asset, "stake_units": String(units), "stake_unlock": String(unlock)])
+        }
+    }
+
+    @MainActor static func orderWindow(id: String, node: DeviceNode) async -> Funding? {
+        guard let settled = try? await node.fetchSettlement(transactionID: id), settled.1 != nil, let hex = settled.2,
+              let outputs = try? await NativeCore.shared.call(["op": "receipt_outputs", "receipt_hex": hex]),
+              outputs["txid"] as? String == id, let height = (outputs["height"] as? NSNumber)?.uint64Value else { return nil }
+        return Funding(inputs: [], validFrom: height, validUntil: height + 120)
+    }
     struct Funding { let inputs: Set<String>; let validFrom: UInt64; let validUntil: UInt64 }
     static func parseFunding(_ text: String?) -> Funding? {
         guard let text, let data = text.data(using: .utf8),

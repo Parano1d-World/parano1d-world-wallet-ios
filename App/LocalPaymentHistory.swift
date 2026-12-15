@@ -106,7 +106,10 @@ actor LocalPaymentHistory {
             guard let raw=try? JSONSerialization.jsonObject(with:bytes) as? [String:Any],raw["owner"] as? String==owner,raw["chain_id"] as? String==chain,
                   let id=raw["txid"] as? String,id.count==64,Data(hex:id)?.count==32 else{continue}
             var row=rows[id] ?? ["txid":id,"owner":owner]
-            for key in ["local_kind","local_amount","recipient","owner","asset_id","collection_id","serial"] { if let value=raw[key] { row[key]=value } }
+            // Build 103/300 (owner 15 Dec: a stake showed as "Native asset operation"): the payment ledger's own files only
+            // fill what the display record hasn't set, whichever file is read first.
+            for key in ["local_kind","local_amount","recipient","owner","asset_id","collection_id","serial"] where row[key] == nil { if let value=raw[key] { row[key]=value } }
+            if let request=raw["local_native_request"] as? [String:Any] {row["journal_request"]=request}
             if file.lastPathComponent.hasPrefix("display-") {
                 for key in ["local_kind","local_amount","recipient","owner","asset_id","collection_id","serial","timestamp","verified_balance_micronoid","verified_balance_height"]+Self.swapKeys {if let value=raw[key] {row[key]=value}}
                 if let displayStatus=raw["local_status"] as? String,
@@ -137,11 +140,41 @@ actor LocalPaymentHistory {
             }
             rows[id]=row
         }
-        return rows.values.sorted{($0["timestamp"] as? Double ?? 0)>($1["timestamp"] as? Double ?? 0)}
+        return rows.values.map {HistoryRows.namedFromLedger($0)}.sorted{($0["timestamp"] as? Double ?? 0)>($1["timestamp"] as? Double ?? 0)}
     }
 }
 
 enum HistoryRows {
+    /// Build 103/300 (owner 15 Dec: "Native asset operation makes no sense, it's a send or receive"): a token or NFT
+    /// action known only from the payment ledger is named from its own request: a token sent to this same wallet is a
+    /// stake (its locked amount and unlock block are then read from its verified receipt), otherwise a token or NFT
+    /// send or a swap, with the quantity.
+    static func namedFromLedger(_ input:[String:Any])->[String:Any] {
+        var row=input
+        let request=row.removeValue(forKey:"journal_request") as? [String:Any]
+        guard let request,row["local_kind"] as? String == "Native asset operation" || row["local_kind"] == nil else {return row}
+        let action=request["action"] as? String ?? ""
+        let units=(request["units"] as? String) ?? (request["units"] as? NSNumber)?.stringValue
+        let asset=request["asset_id"] as? String
+        switch action {
+        case "transfer_token" where (request["recipient"] as? String) == (row["owner"] as? String):
+            row["local_kind"]="Stake"
+            if let asset {row["stake_asset"]=asset}
+            if let units,UInt64(units) != nil,row["stake_units"] == nil {row["stake_units"]=units}
+        case "transfer_token":
+            row["local_kind"]="Token sent"
+            if let units,UInt64(units) != nil {row["local_amount"]=units}
+        case "transfer_nft": row["local_kind"]="NFT sent"
+        case "trade":
+            row["local_kind"]="Swap"
+            if row["swap_side"] == nil {row["swap_side"]=(request["buy"] as? Bool) == true ? "buy" : "sell"}
+            if row["swap_asset"] == nil,let asset {row["swap_asset"]=asset}
+        default: break
+        }
+        if row["recipient"] == nil,let to=request["recipient"] as? String {row["recipient"]=to}
+        if row["asset_id"] == nil,let asset {row["asset_id"]=asset}
+        return row
+    }
     /// Build 99/296 (owner 14 Dec, approved mockup): one-line rows. NOID in or out shows its amount on the right; a swap
     /// reads "50 NOID → 558.89 ONE" (the received side only once verified on this phone, "about" while pending).
     static func compact(_ row:[String:Any],hideAmounts:Bool=false)->(title:String,amount:String?,incoming:Bool) {

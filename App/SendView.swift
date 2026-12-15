@@ -71,6 +71,10 @@ struct SendView:View {
     @State private var assetSelection="NOID"
     @State private var standardKind:SendAssetKind = .noid
     @State private var sendMax=false
+    // Build 103/300 (owner 15 Dec: "trying to send $15 worth i had no idea how many noid"): type in dollars if wanted;
+    // NOID stays what is reviewed and signed.
+    @State private var usdMode=false
+    @State private var usdText=""
     @State private var showPendingDetails=false
     @State private var tokenNames:[String:String]=[:]
     @State private var nativeReview=false
@@ -279,6 +283,20 @@ struct SendView:View {
               let denominator=Decimal(string:market.text("price_denominator")),denominator>0 else{return nil}
         return units / 1_000_000 * numerator / denominator * usd
     }
+    /// Build 103/300: the line under the amount. In dollars it says exactly how much NOID that is, and that the NOID
+    /// amount is what is sent; with no fresh price it says so instead of guessing.
+    @ViewBuilder private var usdLine:some View {
+        let price=quotes.currentPrice
+        let each=price.flatMap {PriceFeed.currency($0)}.map {L10n.f("at %@ per NOID",$0)} ?? ""
+        if usdMode {
+            if price == nil {Text("No USD price right now: switch to NOID").font(Theme.caption).foregroundStyle(.orange)}
+            else if let noid=Amounts.parse(amount).flatMap(Amounts.format) {
+                Text("= "+wallet.amount(noid+" NOID")+" "+each+" · "+L10n.t("the NOID amount is what is sent")).font(Theme.caption).foregroundStyle(Theme.secondary)
+            }
+        } else if let raw=Amounts.parse(amount),let usd=usdForAmount(raw) {
+            Text("≈ "+wallet.amount(usd)+" "+each).font(Theme.caption).foregroundStyle(Theme.secondary)
+        }
+    }
     private func usdForAmount(_ raw:String)->String? {
         guard let display=Amounts.format(raw) else{return nil}
         return quotes.usd(display)
@@ -340,6 +358,10 @@ struct SendView:View {
         }
         .onChange(of:nativeReview){_,presented in if !presented && visible && tabActive {node.transactionFlowActive=true}}
         .onChange(of:sendMax){_,_ in plan=nil;review=nil}
+        .onChange(of:usdText){_,typed in if usdMode {amount=quotes.currentPrice.flatMap {SendUSD.noid(dollars:typed,price:$0)} ?? ""}}
+        .onChange(of:usdMode){_,on in
+            if on {sendMax=false;usdText=quotes.currentPrice.flatMap {SendUSD.dollars(noid:amount,price:$0)} ?? ""}
+        }
         .onChange(of:assetSelection){_,selection in
             if selection != "NOID",let item=selectedNative,item.id == initialAsset,Amounts.parse(initialAmount) != nil {
                 amount=initialAmount
@@ -697,15 +719,22 @@ struct SendView:View {
                         HStack(alignment:.firstTextBaseline,spacing:6) {
                             if fixedAmount {Text(amount).font(Theme.editorial(34)).accessibilityLabel("Amount to send")}
                             else {
-                                TextField("0",text:$amount).font(Theme.editorial(34)).keyboardType(.decimalPad)
-                                    .focused($inputFocused).accessibilityLabel("Amount to send")
+                                if usdMode && standardKind == .noid {
+                                    Text("$").font(Theme.editorial(34)).foregroundStyle(Theme.secondary)
+                                    TextField("0",text:$usdText).font(Theme.editorial(34)).keyboardType(.decimalPad)
+                                        .focused($inputFocused).accessibilityLabel("Amount to send in US dollars")
+                                } else {
+                                    TextField("0",text:$amount).font(Theme.editorial(34)).keyboardType(.decimalPad)
+                                        .focused($inputFocused).accessibilityLabel("Amount to send")
+                                }
                             }
-                            if standardKind == .noid {Text("NOID").font(Theme.headline).foregroundStyle(Theme.secondary)}
+                            if standardKind == .noid {
+                                if fixedAmount {Text("NOID").font(Theme.headline).foregroundStyle(Theme.secondary)}
+                                else {Spacer(minLength:4);SendUnitSwitch(usd:$usdMode)}
+                            }
                         }
                         if fixedAmount {Text("The gift card's amount. To change it, make a new card.").font(Theme.caption).foregroundStyle(Theme.secondary)}
-                        if standardKind == .noid,let raw=Amounts.parse(amount),let usd=usdForAmount(raw) {
-                            Text("≈ "+wallet.amount(usd)).font(Theme.caption).foregroundStyle(Theme.secondary)
-                        }
+                        if standardKind == .noid {usdLine}
                     }
                 }
                 if !fixedAmount {
@@ -749,6 +778,7 @@ struct SendView:View {
         }
     }
     private func setMaximum() {
+        usdMode=false
         if standardKind == .noid {sendMax=true;amount=""}
         else if let item=selectedNative {sendMax=false;amount=transferableTokenUnits(item).flatMap {Amounts.format(String($0))} ?? ""}
     }
@@ -935,9 +965,15 @@ struct SendView:View {
                             if sendMax {Text("Max").font(Theme.editorial(30))}
                             else if fixedAmount {Text(amount + " NOID").font(Theme.editorial(30)).accessibilityLabel("Amount to send")}
                             else {
-                                TextField("0",text:$amount).font(Theme.editorial(32)).keyboardType(.decimalPad)
-                                    .focused($inputFocused).multilineTextAlignment(.trailing).frame(maxWidth:135)
-                                    .accessibilityLabel("Amount to send")
+                                if usdMode && standardKind == .noid {
+                                    TextField("$0",text:$usdText).font(Theme.editorial(32)).keyboardType(.decimalPad)
+                                        .focused($inputFocused).multilineTextAlignment(.trailing).frame(maxWidth:135)
+                                        .accessibilityLabel("Amount to send in US dollars")
+                                } else {
+                                    TextField("0",text:$amount).font(Theme.editorial(32)).keyboardType(.decimalPad)
+                                        .focused($inputFocused).multilineTextAlignment(.trailing).frame(maxWidth:135)
+                                        .accessibilityLabel("Amount to send")
+                                }
                             }
                             if !fixedAmount {
                             Button("Max") {setMaximum()}
@@ -950,6 +986,7 @@ struct SendView:View {
                 }
             }
             if fixedAmount {Text("The gift card's amount. To change it, make a new card.").font(Theme.caption).foregroundStyle(Theme.secondary)}
+            if standardKind == .noid && !fixedAmount && !sendMax {HStack {usdLine;Spacer();SendUnitSwitch(usd:$usdMode)}}
             if standardKind != .nft && !fixedAmount {
                 HStack(spacing:8) {
                     ForEach([25,50,75],id:\.self) {percent in
@@ -1208,6 +1245,7 @@ struct SendView:View {
         }
     }
     private func setPercentage(_ percent:Int) {
+        usdMode=false
         guard let available=noidAvailable.flatMap(Amounts.parse).flatMap({UInt64($0)}) else{return}
         // 100% is Max: everything spendable minus the fee (the fee can't come from nowhere).
         if percent >= 100 { sendMax=true;amount="";return }
@@ -1526,3 +1564,42 @@ struct SendView:View {
         }
     }
 }
+
+/// Build 103/300: dollars to NOID and back for Send. NOID = round(USD / price × 1e6) / 1e6; dollars take up to 2 decimals.
+enum SendUSD {
+    static func noid(dollars text: String, price: Decimal) -> String? {
+        let typed = text.replacingOccurrences(of: ",", with: "").trimmingCharacters(in: .whitespaces)
+        guard price > 0, typed.range(of: "^[0-9]+(\\.[0-9]{0,2})?$", options: .regularExpression) != nil,
+              let usd = Decimal(string: typed, locale: Locale(identifier: "en_US_POSIX")), usd > 0 else { return nil }
+        var micro = usd / price * 1_000_000, rounded = Decimal()
+        NSDecimalRound(&rounded, &micro, 0, .plain)
+        guard rounded > 0, rounded < Decimal(UInt64.max) else { return nil }
+        return Amounts.format(NSDecimalNumber(decimal: rounded).stringValue)
+    }
+    static func dollars(noid text: String, price: Decimal) -> String? {
+        guard let raw = Amounts.parse(text), let micro = Decimal(string: raw), micro > 0 else { return nil }
+        var usd = micro / 1_000_000 * price, rounded = Decimal()
+        NSDecimalRound(&rounded, &usd, 2, .plain)
+        return NSDecimalNumber(decimal: rounded).stringValue
+    }
+}
+
+/// Build 103/300: the small NOID | USD switch beside Send's amount.
+struct SendUnitSwitch: View {
+    @Binding var usd: Bool
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach([false, true], id: \.self) { isUSD in
+                Button { usd = isUSD } label: {
+                    Text(isUSD ? "USD" : "NOID").font(Theme.caption.weight(.semibold))
+                        .padding(.horizontal, 9).padding(.vertical, 4)
+                        .background(Capsule().fill(usd == isUSD ? Theme.mint.opacity(0.22) : Color.clear))
+                        .foregroundStyle(usd == isUSD ? Theme.mint : Theme.secondary)
+                }.buttonStyle(.plain)
+            }
+        }.padding(2).background(Capsule().stroke(Theme.secondary.opacity(0.35)))
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel(usd ? "Amount in US dollars. Tap NOID to type NOID." : "Amount in NOID. Tap USD to type dollars.")
+    }
+}
+
