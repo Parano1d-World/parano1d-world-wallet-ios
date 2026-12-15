@@ -295,3 +295,65 @@ struct ContactCategoryEditor:View {
             .scrollContentBackground(.hidden).background(AmbientBackground())
     }
 }
+
+/// Build 101/298 (owner 14 Dec: "show which address it was sent to; if it's one of ours, the icon and name, e.g. the game
+/// wallet with the controller icon, or a contact with their name and avatar"). Looked up only on this phone: your own
+/// wallets, connected contacts, then saved addresses. An address it doesn't know shows shortened, with "save".
+struct CounterpartyBadge: View {
+    let prefix: String
+    let address: String
+    @EnvironmentObject private var wallet: WalletState
+    enum Known: Equatable { case own(String), contact(id: String, name: String), saved(name: String, icon: String) }
+    @State private var known: Known?
+    var body: some View {
+        Group {
+            if let known {
+                HStack(spacing: 10) {
+                        switch known {
+                        case .own(let name):
+                            Image(systemName: Self.ownIcon(name)).font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.background)
+                                .frame(width: 32, height: 32).background(Circle().fill(Theme.mint))
+                        case .contact(let id, let name): PeerAvatar(identity: id, name: name, size: 32)
+                        case .saved(let name, let icon): ContactIconView(name: name, icon: icon, size: 32)
+                        }
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(L10n.t(prefix.trimmingCharacters(in: .whitespaces)) + " " + Self.name(known)).font(Theme.caption.weight(.semibold)).foregroundStyle(Color.primary)
+                            Text(SaveableAddress.shortened(address)).font(Theme.caption2.monospaced()).foregroundStyle(Theme.secondary)
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .accessibilityElement(children: .combine)
+                    .accessibilityLabel(prefix + Self.name(known) + ", " + address)
+            } else {
+                SaveableAddress(address: address, prefix: prefix)
+            }
+        }
+        .task(id: address) { known = await lookup() }
+    }
+    static func name(_ known: Known) -> String {
+        switch known { case .own(let n): return n; case .contact(_, let n): return n; case .saved(let n, _): return n }
+    }
+    /// One of your own wallets: a controller for a game wallet, a pickaxe for a mining one, otherwise a wallet.
+    static func ownIcon(_ name: String) -> String {
+        let n = name.lowercased()
+        if n.contains("game") || n.contains("play") { return "gamecontroller.fill" }
+        if n.contains("min") || n.contains("rig") { return "cpu.fill" }
+        if n.contains("cold") || n.contains("vault") || n.contains("sav") { return "lock.shield.fill" }
+        return "wallet.pass.fill"
+    }
+    private func lookup() async -> Known? {
+        guard !wallet.locked, AddressValidator.valid(address) else { return nil }
+        if let own = wallet.accounts.first(where: { $0.address == address }) {
+            return .own(own.name.isEmpty ? L10n.t("Your wallet") : own.name)
+        }
+        if let contacts = try? await ContactBook.shared.load(), let contact = contacts.first(where: { $0.address == address }) {
+            return .contact(id: contact.id, name: contact.name)
+        }
+        let root = wallet.accounts.first(where: { $0.index == 0 })?.address ?? wallet.address
+        if let saved = try? await WalletAddressBook.shared.load(root: root).first(where: { $0.address == address }) {
+            return .saved(name: saved.name, icon: saved.icon)
+        }
+        return nil
+    }
+}
+

@@ -70,6 +70,11 @@ fn path_ok(leaf: [u8; 32], path: &[[u8; 32]; 8], index: usize, count: usize, roo
 /// transaction tree, and every live output. Its summary must match exactly. Whether that block is on the chain is the
 /// verifier's own check against its node (receipt_checked_against_chain: false).
 fn receipt_outputs(receipt_hex: &str) -> R<(String, u64, Vec<String>, Value)> {
+    let (txid, height, outs, _, spent) = receipt_parts(receipt_hex)?;
+    Ok((txid, height, outs.iter().map(|o| hex::encode(o.2 .0)).collect(), spent))
+}
+type Parts = (String, u64, Vec<(u32, u64, Address)>, Vec<(u32, Address)>, Value);
+fn receipt_parts(receipt_hex: &str) -> R<Parts> {
     let bytes = hex::decode(receipt_hex).map_err(|_| "Invalid receipt")?;
     let r: RReceipt = bincode::deserialize(&bytes).map_err(|_| "Invalid receipt")?;
     if bincode::serialize(&r).map_err(|_| "Invalid receipt")? != bytes || r.construction_marker != 2 { return Err("Invalid receipt".into()); }
@@ -94,7 +99,32 @@ fn receipt_outputs(receipt_hex: &str) -> R<(String, u64, Vec<String>, Value)> {
     if outs != r.summary.outputs { return Err("The receipt's outputs differ from its transaction".into()); }
     // The inputs it spends (slot and creation id): a trade execution spends the exact funding inputs of each order it fills.
     let spent: Vec<Value> = pages.iter().flat_map(|p| p.body.live_inputs().map(|(_, i)| json!({ "slot_index": i.slot_index, "creation_id": i.creation_id.to_string() }))).collect();
-    Ok((hex::encode(txid), r.claimed_height, outs.iter().map(|o| hex::encode(o.2 .0)).collect(), json!(spent)))
+    Ok((hex::encode(txid), r.claimed_height, outs, ins, json!(spent)))
+}
+/// iOS only, build 101/298 (owner 14 Dec: "same with receive"): who paid, read from the receipt's own bytes. Each
+/// spent input names its owner's address; the distinct ones are returned, in order. Whether the receipt is on the chain
+/// is the caller's check against its own node.
+fn receipt_senders(v: &Value) -> R<Value> {
+    let (txid, height, _, ins, _) = receipt_parts(s(v, "receipt_hex")?)?;
+    let mut senders: Vec<String> = Vec::new();
+    for (_, owner) in ins { let text = owner.to_string(); if !senders.contains(&text) { senders.push(text); } }
+    Ok(json!({ "txid": txid, "height": height, "senders": senders, "receipt_checked_against_chain": false }))
+}
+/// iOS only, build 101/298 (owner 14 Dec: "I don't want about, I want exact"): the NOID a transaction paid `owner`,
+/// re-derived from the receipt's own bytes. NOID outputs carry their amount and owner in the clear (a native output's
+/// owner is only its opening's root, so it can never match an address). Refused when the same transaction also spends
+/// a NOID coin of `owner`, because its outputs could then hold change as well as a payment, and the answer would not be exact.
+fn receipt_paid_to(v: &Value) -> R<Value> {
+    let owner = canonical_owner(s(v, "owner")?)?;
+    let (txid, height, outs, ins, spent) = receipt_parts(s(v, "receipt_hex")?)?;
+    if ins.iter().any(|i| i.1 == owner) { return Err("This transaction also spends this wallet's coins".into()); }
+    let mut total: u128 = 0; let mut paid = Vec::new();
+    for o in outs.iter().filter(|o| o.2 == owner) {
+        total = total.checked_add(o.1 as u128).ok_or("Overflow")?;
+        paid.push(json!({ "slot_index": o.0, "micronoid": o.1.to_string() }));
+    }
+    if total > u64::MAX as u128 { return Err("Overflow".into()); }
+    Ok(json!({ "txid": txid, "height": height, "micronoid": total.to_string(), "outputs": paid, "tx_inputs": spent, "receipt_checked_against_chain": false }))
 }
 fn trade_received_check(v: &Value) -> R<Value> {
     let p = &v["proof"]; if p["v"].as_u64() != Some(1) { return Err("Unknown proof version".into()); }
@@ -117,6 +147,8 @@ pub(crate) fn run(v: &Value) -> Option<R<Value>> {
         "receipt_outputs" => receipt_outputs(match s(v, "receipt_hex") { Ok(h) => h, Err(e) => return Some(Err(e)) })
             .map(|(txid, height, roots, inputs)| json!({ "txid": txid, "height": height, "tx_output_roots": roots, "tx_inputs": inputs, "receipt_checked_against_chain": false })),
         "trade_funding" => trade_funding(v),
+        "receipt_paid_to" => receipt_paid_to(v),
+        "receipt_senders" => receipt_senders(v),
         "token_openings" => token_openings(v),
         _ => return None,
     })
@@ -178,6 +210,11 @@ mod tests {
         let got = super::run(&serde_json::json!({"op":"token_openings","items":[{"asset_id":hex::encode(b.asset.0),"owner":b.owner.to_string(),"units":b.units.to_string(),"unlock_height":b.unlock_height.to_string()}]})).unwrap().unwrap();
         assert_eq!(got["openings"][0]["root"], expected_root);
         assert_eq!(got["openings"][0]["opening_hex"], opening_hex);
+    }
+    #[test] fn receipt_paid_to_refuses_bad_input() {
+        assert!(super::run(&serde_json::json!({"op":"receipt_paid_to","receipt_hex":"00","owner":"x"})).unwrap().is_err());
+        assert!(super::run(&serde_json::json!({"op":"receipt_paid_to","owner":"x"})).unwrap().is_err());
+        assert!(super::run(&serde_json::json!({"op":"receipt_senders","receipt_hex":"00"})).unwrap().is_err());
     }
     #[test] fn trade_funding_refuses_what_is_not_a_trade_intent() {
         assert!(super::run(&serde_json::json!({"op":"trade_funding","intent_hex":"00ff"})).unwrap().is_err());

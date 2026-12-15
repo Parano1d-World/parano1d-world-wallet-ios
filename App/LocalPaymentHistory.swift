@@ -163,11 +163,13 @@ enum HistoryRows {
         if side=="buy" {
             let paid=noid.map {$0+" NOID"} ?? "NOID"
             if let got=Amounts.format(row["swap_received_units"] as? String ?? "") {return paid+" → "+got+" "+name}
-            if phase(row)=="Pending",let quoted=Amounts.format(row["swap_token_units"] as? String ?? "") {return paid+" → "+L10n.f("about %@",quoted)+" "+name}
+            // Build 101/298 (owner: "Quoted can be there but once we know the actual replace it instantly").
+            if let quoted=Amounts.format(row["swap_token_units"] as? String ?? "") {return paid+" → "+L10n.f("%@ (quoted)",quoted+" "+name)}
             return paid+" → "+name
         }
         let sold=Amounts.format(row["swap_gross_input"] as? String ?? "").map {$0+" "+name} ?? name
-        return sold+" → "+(noid.map {L10n.f("about %@",$0)+" NOID"} ?? "NOID")
+        if let got=Amounts.format(row["swap_received_noid"] as? String ?? "") {return sold+" → "+got+" NOID"}
+        return sold+" → "+(noid.map {L10n.f("%@ (quoted)",$0+" NOID")} ?? "NOID")
     }
     /// "Today", "Yesterday" or the date, for the history's day groups.
     static func dayLabel(_ row:[String:Any],now:Date=Date())->String {
@@ -253,12 +255,18 @@ enum HistoryRows {
         if row["local_kind"] as? String == "NFT sent" {
             return "Sent NFT" + ((row["serial"] as? String).map {" #"+$0} ?? "")
         }
-        if row["local_kind"] as? String == "Token sent" {return "Sent native token"}
-        // Build 98/295 (owner 14 Dec): a stake reads as what it is.
+        if row["local_kind"] as? String == "Token sent" {
+            // Build 101/298: with the quantity and name when this phone recorded them.
+            if !hideAmounts,let shown=Amounts.format(row["local_amount"] as? String ?? "") {
+                return L10n.f("Sent %@ %@",shown,TokenNames.name(row["asset_id"] as? String) ?? L10n.t("tokens"))
+            }
+            return "Sent native token"
+        }
+        // Build 98/295 (owner 14 Dec): a stake reads as what it is; "Staked" since 101/298 (owner: "call it staked").
         if row["local_kind"] as? String == "Stake" {
             let name=TokenNames.name((row["stake_asset"] as? String) ?? (row["asset_id"] as? String)) ?? L10n.t("tokens")
-            if !hideAmounts,let shown=Amounts.format(row["stake_units"] as? String ?? "") {return L10n.f("Locked %@ %@",shown,name)}
-            return L10n.f("Locked %@",name)
+            if !hideAmounts,let shown=Amounts.format(row["stake_units"] as? String ?? "") {return L10n.f("Staked %@ %@",shown,name)}
+            return L10n.f("Staked %@",name)
         }
         if row["local_kind"] as? String == "Swap",let side=row["swap_side"] as? String {
             // Build 94/292 (owner 13 Dec): the amount shown is the one verified on this phone, never the quote. The quote
@@ -266,7 +274,9 @@ enum HistoryRows {
             let name=row["swap_token_name"] as? String ?? TokenNames.name((row["swap_asset"] as? String) ?? (row["asset_id"] as? String)) ?? L10n.t("token")
             if side=="buy" {
                 if !hideAmounts,let units=row["swap_received_units"] as? String,let shown=Amounts.format(units) {return L10n.f("Bought %@ %@",shown,name)}
-                if phase(row)=="Pending",!hideAmounts,let quoted=Amounts.format(row["swap_token_units"] as? String ?? "") {return L10n.f("Buying about %@ %@",quoted,name)}
+                // Build 101/298 (owner: "Quoted can be there but once we know the actual replace it instantly").
+                if !hideAmounts,let quoted=Amounts.format(row["swap_token_units"] as? String ?? "") {return L10n.f("Buying %@ %@ (quoted)",quoted,name)}
+                if phase(row)=="Pending" {return L10n.f("Buying %@",name)}
                 return L10n.f("Bought %@",name)
             }
             if !hideAmounts,let sold=Amounts.format(row["swap_gross_input"] as? String ?? "") {return L10n.f("Sold %@ %@",sold,name)}

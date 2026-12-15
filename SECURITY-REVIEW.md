@@ -1,4 +1,4 @@
-# Security review: Parano1d World Wallet 1.0.0 (build 100)
+# Security review: Parano1d World Wallet 1.0.0 (build 101)
 
 **Date:** 14 December 2026 · **Scope:** the source in this repository (App Store edition) and the Parano1d World alert service it can optionally use.
 
@@ -8,8 +8,8 @@
 
 | Area | How it was checked | Result |
 | --- | --- | --- |
-| App behaviour | The full XCTest suite (`Scripts/test-public.sh`) | 314 tests, 0 failures |
-| Wallet core and on-device node | `cargo test --locked` for `Node/` and `Native/` | Node: 61 tests, 0 failures, run on the same planner files in the publisher's test edition for this build (the stake planning change below). Wallet core: 68 tests, 0 failures, including the stake lock checks and the trade receipt checks (shared test vectors). A dependency advisory gate (`Scripts/audit-deps.sh`) runs first and passed. The wallet core's tests run as part of every build |
+| App behaviour | The full XCTest suite (`Scripts/test-public.sh`) | 318 tests, 0 failures |
+| Wallet core and on-device node | `cargo test --locked` for `Node/` and `Native/` | Node: 62 tests, 0 failures, run on the same planner files in the publisher's test edition for this build (the stake planning change below). Wallet core: 69 tests, 0 failures, including the stake lock checks and the trade receipt checks (shared test vectors). A dependency advisory gate (`Scripts/audit-deps.sh`) runs first and passed. The wallet core's tests run as part of every build |
 | Verifier additions | Verifier tests for the sealed verification record and the asset State guard | passed |
 | Live chain | A fresh sync from an empty folder, a second sync on saved data, and a peer-only balance check, all against mainnet | passed (see "What went wrong during this review") |
 | Edition rules | `Scripts/check-public-edition.py`: no exchange, token market, NFT sale, in-app website browser or key export to websites | passed |
@@ -46,7 +46,7 @@ Without instant wallet alerts, nothing about your wallets is sent to the alert s
 
 ## What went wrong during this review, and what was done
 
-Problems found while preparing builds 36 to 100. Each was fixed before the build that carries it was released.
+Problems found while preparing builds 36 to 101. Each was fixed before the build that carries it was released.
 
 | Finding | Fix |
 | --- | --- |
@@ -152,6 +152,11 @@ Problems found while preparing builds 36 to 100. Each was fixed before the build
 | Changing or turning off the key passphrase was refused while a payment was pending | Allowed now: a pending payment's signed bytes are already saved and are re-sent and settled without the key. The key record is still written, read back and restored on any mismatch. Removing a wallet, deleting data, moving to another device and the forgotten-passphrase erase still wait for pending payments, because they remove the key |
 | A stake final on chain stayed "Confirming · 18 of 18" on the phone (owner's test) | Our node's block for a transaction with a token lock is missing native-asset openings, so the phone could not decode it (MissingOpening). The phone now makes the same lookup once from mainnet peers, which send the whole block body, and the receipt is still checked against its own verified chain before anything settles. Past 18 confirmations the history says "Final on chain · this phone's own receipt check is still pending" until then |
 | (Feature) Save an NFT as a profile picture | A square 400 × 400 centre crop made on the phone; nothing is uploaded |
+| A stake approval stopped at "Native State is behind the verified parent": the chain had moved on, the phone's token data had not caught up, and a failed catch-up paused further tries for 5 minutes (owner's test) | An approval the person is making asks the node for a fresh catch-up straight away, and the pause is now 45 s. The review waits for the token data to reach the verified block (up to 2 minutes, with a status line), then plans on that same block. Nothing is planned on older data; a real refusal still stops at once |
+| Token approvals re-checked the chain with peers before planning, so the review took much longer than a send | Like a send, a token action plans from the block this phone verified with peers in the last 45 s, when its token data is at that block; Parano1d mode always checks live. The planner still checks its data is at that block, signing still needs the exact approved terms, and the network refuses anything already spent |
+| A sell's NOID payout was shown only as the quote | The payout is read from the execution's receipt, checked against this phone's chain, which must spend every funding input of the order inside its window (new wallet-core op `receipt_paid_to`, which refuses if the same transaction also spends this wallet's coins). The quote is labelled "(quoted)" until then. The receipt is kept for Export proof |
+| (Feature) History names who a payment was with | Matched on the phone only: your own wallets, connected contacts, then saved addresses. A received payment's sender is read from its receipt once it is verified here (`receipt_senders`); with several senders, nothing is shown |
+| (Feature) Send, receive and stake details show the exact quantity; a stake reads "Staked" | Display only |
 | A site could leave its approval waiting on the phone after the person cancelled it on the site | The phone now closes a waiting review when the site cancels, but only before anything is authorized: once Face ID or the app code has been given, a cancel no longer changes it. The site gets the standard "user rejected" answer (4001) and the phone shows a short notice. Replies to the site are retried in order a few times so a slow connection doesn't leave the site waiting |
 | The cold wallet's offline check could count a VPN tunnel as a network, and could not tell "Bluetooth not allowed for this app" from "Bluetooth off" (tester report) | Only Wi-Fi, cellular and wired paths count as a network, so a VPN profile alone no longer blocks signing while every real radio is off. When the app has no Bluetooth permission, it says so: the app cannot use Bluetooth, which the check accepts as quiet. Signing still needs no network path and no Bluetooth use, after the same payment review |
 | On an iPad, opening an approval while the keyboard was open could crash the app (crash report, build 90) | The keyboard is closed before any approval sheet, Face ID prompt or passphrase screen opens, and the app waits for the screen to be active again |

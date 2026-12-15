@@ -183,6 +183,8 @@ enum NodeWork {
     @Published private(set) var consecutiveFailures=0
     private var lastProgressPoll=Date.distantPast
     @Published var verifiedAt:Date?
+    /// Build 101/298: when a full chain check with peers last finished (not a local receipt read). Token actions plan from it if recent.
+    var chainSyncedAt:Date?
     private var session=UUID()
     private var activeSyncSession:UUID?
     private func scheduleRetry(_ failure:Error) {
@@ -680,6 +682,7 @@ enum NodeWork {
                     guard let verified=result["verified"] as? [String:Any],let height=verified["height"] as? NSNumber,let hash=verified["block_hash"] as? String else{scheduleRetry(AppFailure("The chain check didn't finish. Retrying."));return}
                     clearRetry()
                     verifiedHeight=height.uint64Value;verifiedHash=hash;verifiedAt=Date();phase="Verified boundary";error=nil
+                    chainSyncedAt=Date()
                     nativeStateIssue=result["native_state_error"] as? String
                     if nativeStateIssue == nil, let installed=result["native_state"] as? [String:Any] { nativeStateIssue=installed["sync_issue"] as? String }
                     if let installed=result["native_state"] as? [String:Any],

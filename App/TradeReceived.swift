@@ -16,7 +16,8 @@ import Foundation
 enum TradeReceived {
     /// Fields kept with a swap's history row (see LocalPaymentHistory.swapKeys).
     static let keys = ["swap_funding", "swap_prior_roots", "swap_token_name",
-                       "swap_received_units", "swap_received_txid", "swap_received_height", "swap_received_method"]
+                       "swap_received_units", "swap_received_txid", "swap_received_height", "swap_received_method",
+                       "swap_received_noid"]
 
     // MARK: At signing
 
@@ -39,10 +40,11 @@ enum TradeReceived {
     }
     /// The extra history fields for a trade being signed now.
     static func signingFields(request: [String: Any], plan: [String: Any], owner: String, items: [NativeItem]) async -> [String: String] {
-        guard request["action"] as? String == "trade", request["buy"] as? Bool == true, let asset = request["asset_id"] as? String else { return [:] }
+        guard request["action"] as? String == "trade", let asset = request["asset_id"] as? String else { return [:] }
         var out: [String: String] = [:]
+        // Build 101/298: a sell keeps its funding too, so its exact NOID payout can be found and proven later.
         if let f = await funding(plan: plan) { out["swap_funding"] = f }
-        if let p = priorRoots(asset: asset, owner: owner, items: items) { out["swap_prior_roots"] = p }
+        if request["buy"] as? Bool == true, let p = priorRoots(asset: asset, owner: owner, items: items) { out["swap_prior_roots"] = p }
         return out
     }
 
@@ -58,6 +60,7 @@ enum TradeReceived {
         running = true; defer { running = false }
         guard let rows = try? await LocalPaymentHistory.shared.load(root: root, owner: owner) else { return }
         let now = Date().timeIntervalSince1970
+        await checkSells(root: root, owner: owner, rows: rows, now: now, node: node)
         let open = rows.filter {
             $0["local_kind"] as? String == "Swap" && $0["swap_side"] as? String == "buy" && $0["swap_received_units"] == nil
                 && $0["swap_funding"] is String && (($0["timestamp"] as? Double).map { now - $0 < 3 * 86400 } ?? false)
@@ -80,6 +83,55 @@ enum TradeReceived {
             if let units = await method2(row: row, rows: rows, asset: asset, owner: owner, openings: openings) {
                 await save(root: root, owner: owner, id: id, units: units, txid: nil, height: nil,
                            method: "balance", status: "Completed · from your verified balance")
+            }
+        }
+    }
+
+    /// Build 101/298 (owner 14 Dec: "I don't want about, I want exact"). A sell's NOID payout, proven from a receipt:
+    /// the explorer lists this address's recent incoming transactions (an untrusted pointer only); each candidate's
+    /// receipt is checked against this phone's verified chain, must spend every funding input of the order inside its
+    /// window, and `receipt_paid_to` adds up exactly what it paid this address. Nothing found: the row says
+    /// "Not yet verified", never an estimate.
+    @MainActor private static var paidChecked: Set<String> = []
+    @MainActor static func checkSells(root: String, owner: String, rows: [[String: Any]], now: Double, node: DeviceNode) async {
+        let sells = rows.filter {
+            $0["local_kind"] as? String == "Swap" && $0["swap_side"] as? String == "sell" && $0["swap_received_noid"] == nil
+                && $0["swap_funding"] is String && (($0["timestamp"] as? Double).map { now - $0 < 3 * 86400 } ?? false)
+                && !($0["local_status"] as? String ?? "").hasPrefix("Didn't go through")
+        }
+        guard !sells.isEmpty, let answer = try? await ExplorerClient.shared.address(owner, maxAge: 0),
+              let activity = answer["activity"] as? [String: Any], let list = activity["transactions"] as? [[String: Any]] else { return }
+        let orders = Set(rows.compactMap { $0["txid"] as? String })
+        let incoming: [(String, UInt64)] = list.prefix(50).compactMap { tx in
+            guard let txid = tx["txid"] as? String, txid.count == 64, txid.allSatisfy(\.isHexDigit), !orders.contains(txid),
+                  (UInt64(tx["address_received_micronoid"] as? String ?? "") ?? 0) > 0,
+                  let height = (tx["height"] as? NSNumber)?.uint64Value else { return nil }
+            return (txid, height)
+        }
+        var checked: [String: (paid: String, height: UInt64, inputs: [[String: Any]], hex: String)] = [:]
+        for row in sells {
+            guard let id = row["txid"] as? String, let funding = parseFunding(row["swap_funding"] as? String) else { continue }
+            for (txid, height) in incoming.prefix(12) where height >= funding.validFrom && height <= funding.validUntil {
+                if checked[txid] == nil {
+                    guard !paidChecked.contains(txid) else { continue }
+                    // Not settled on this phone yet: try again next time. A receipt that answers but doesn't fit: never again this run.
+                    guard let settled = try? await node.fetchSettlement(transactionID: txid), settled.1 != nil, let hex = settled.2 else { continue }
+                    guard let result = try? await NativeCore.shared.call(["op": "receipt_paid_to", "receipt_hex": hex, "owner": owner]),
+                          result["txid"] as? String == txid, let paid = result["micronoid"] as? String,
+                          let inputs = result["tx_inputs"] as? [[String: Any]], let at = (result["height"] as? NSNumber)?.uint64Value
+                    else { paidChecked.insert(txid); continue }
+                    checked[txid] = (paid, at, inputs, hex)
+                }
+                guard let found = checked[txid], (UInt64(found.paid) ?? 0) > 0,
+                      isExecution(of: funding, inputs: found.inputs, height: found.height) else { continue }
+                try? await LocalPaymentHistory.shared.updateSwap(root: root, owner: owner, id: id, fields: [
+                    "swap_received_noid": found.paid, "swap_received_txid": txid,
+                    "swap_received_height": String(found.height), "swap_received_method": "receipt"])
+                try? await LocalPaymentHistory.shared.verifiedStatus(root: root, id: id,
+                    status: "Completed · paid in block \(found.height) · verified on this phone")
+                try? saveProof(root: root, id: id, receiptHex: found.hex,
+                               proof: ["v": 1, "kind": "noid_payout", "owner": owner, "micronoid": found.paid])
+                break
             }
         }
     }

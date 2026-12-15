@@ -1368,7 +1368,8 @@ async fn ensure_native_state(
     if let Ok(bytes) = artifacts::read_bounded(&marker, 4096) {
         if let Ok(saved) = serde_json::from_slice::<serde_json::Value>(&bytes) {
             let same_target = saved["target"].as_u64() == Some(state.height());
-            let recent = saved["at"].as_u64().is_some_and(|at| now.saturating_sub(at) < 300);
+            // Build 101/298 (owner: "fast and smooth"): retry a failed token-data catch-up after 45 s, not 5 minutes.
+            let recent = saved["at"].as_u64().is_some_and(|at| now.saturating_sub(at) < 45);
             if same_target && recent {
                 let issue = saved["error"].as_str().unwrap_or("catch-up failed").to_owned();
                 installed["sync_issue"] = serde_json::json!(issue);

@@ -18,6 +18,19 @@ fn checked_parent(result:&Value,expected:Option<&str>)->Result<String,String> {
     if expected.is_some_and(|hash|hash!=parent){return Err("Reviewed parent is not the device's verified tip. Refresh markets and review again".into());}
     Ok(parent.to_owned())
 }
+/// Build 101/298: the installed token data must be at the verified block before a token action is planned.
+fn native_caught_up(result:&Value)->Result<(),String> {
+    let short=|text:&str|text.chars().take(160).collect::<String>();
+    let verified=result["verified"]["height"].as_u64();
+    match (verified,result["native_state"]["height"].as_u64()) {
+        (Some(chain),Some(at)) if at<chain => {
+            let issue=result["native_state"]["sync_issue"].as_str().or(result["native_state_error"].as_str()).unwrap_or("still downloading");
+            Err(format!("Token data is catching up: block {at} of {chain} ({})",short(issue)))
+        }
+        (_,None) => Err(format!("Token data is catching up: {}",short(result["native_state_error"].as_str().unwrap_or("not installed yet")))),
+        _ => Ok(()),
+    }
+}
 fn receipt_request(mut request:Value)->Result<Value,String> {
     let id=request["expected_txid"].as_str().ok_or("Expected transaction ID is required")?;
     if id.len()!=64 || !id.bytes().all(|b|b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) {return Err("Invalid transaction ID".into());}
@@ -98,9 +111,18 @@ fn execute(bytes:&[u8])->Value {
                 Some(value)=>Some(value.as_str().ok_or("Invalid expected parent")?.to_owned())
             };
             paramo1d::ensure_verification_hardware().map_err(|e|e.to_string())?;
+            // Build 101/298 (owner's recording 14 Dec: a stake stopped at "Native State is behind the verified parent").
+            // A token action the person is approving now may retry the token-data catch-up at once, instead of waiting
+            // out the 5-minute pause a background failure leaves; and it learns plainly if that data is still behind.
+            let native=request["native"]==true;
+            if let Some(map)=request.as_object_mut() {map.remove("native");}
+            if native {
+                if let Some(directory)=request["data_dir"].as_str() {let _=std::fs::remove_file(std::path::Path::new(directory).join("native-catchup-failure.json"));}
+            }
             request["op"]=json!("sync_once");
             let result=paramo1d::courier_api::execute(&serde_json::to_vec(&request).map_err(|_|"Invalid state request")?);
             let parent=checked_parent(&result,expected.as_deref())?;
+            if native {native_caught_up(&result["result"])?;}
             return Ok(json!({"ok":true,"result":{"verified_parent_hash":parent,"chain_id":chain}}));
         }
         if request["op"]=="settle_payment" {
@@ -458,6 +480,12 @@ mod tests { use super::*;
         assert_eq!(result["ok"],true);
         assert_eq!(result["result"]["chain_id"],hex::encode(noid_chain::state::native_assets::native_chain_id()));
         assert_eq!(result["result"]["genesis_header_hex"],hex::encode(noid_chain::consensus::genesis::genesis_header().to_bytes()));
+    }
+    #[test] fn token_data_must_be_at_the_verified_block(){
+        assert!(super::native_caught_up(&json!({"verified":{"height":10},"native_state":{"height":10}})).is_ok());
+        let behind=super::native_caught_up(&json!({"verified":{"height":10},"native_state":{"height":8,"sync_issue":"peers busy"}})).unwrap_err();
+        assert!(behind.contains("block 8 of 10") && behind.contains("peers busy"));
+        assert!(super::native_caught_up(&json!({"verified":{"height":10},"native_state_error":"x"})).is_err());
     }
     #[test] fn rejects_other_chain_before_market_state_network_access(){let result=execute(&serde_json::to_vec(&json!({"op":"verify_parent","expected_chain":"0".repeat(64),"expected_parent_hash":"1".repeat(64)})).unwrap());assert_eq!(result["ok"],false);assert!(result["error"].as_str().unwrap().contains("pinned chain"));}
     #[test] fn mobile_derivation_matches_wallet_core() {

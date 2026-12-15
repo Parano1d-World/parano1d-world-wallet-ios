@@ -282,8 +282,7 @@ struct OperationReview:View {
                 guard protocolInfo["submission_enabled"] as? Bool == true else{throw AppFailure("This gateway has transaction submission disabled.")}
             }
             guard active(token) else{return}
-            let verified=try await node.paymentOperation(["op":"verify_parent","expected_chain":chain])
-            guard verified["chain_id"] as? String==chain,let parent=verified["verified_parent_hash"] as? String else{throw AppFailure("Couldn't check the latest block. Try again in a moment.")}
+            var parent=try await NativeCatchUp.verifiedParent(node:node,chain:chain,native:config==nil,status:{status=$0})
             guard active(token) else{return}
             let plan:[String:Any]
             if let config {
@@ -291,7 +290,8 @@ struct OperationReview:View {
                 plan=try await GatewayClient(config).query(["kind":"plan","owner":owner,"parent":parent,"request":request])
             } else {
                 guard let root=wallet.accounts.first(where:{$0.index==0})?.address else{throw AppFailure("Signing wallet unavailable.")}
-                plan=try await node.paymentOperation(["op":"native_prepare","owner":owner,"account_index":wallet.selectedIndex,"expected_parent_hash":parent,"request":plannerRequest,"journal_directory":PaymentStorage.directory(root:root).path].merging(stake.map {[SiteStake.marker:$0.unlockHeight] as [String:Any]} ?? [:]) {$1})
+                let prepared=try await NativeCatchUp.prepare(node:node,chain:chain,parent:parent,status:{status=$0}) {p in try await node.paymentOperation(["op":"native_prepare","owner":owner,"account_index":wallet.selectedIndex,"expected_parent_hash":p,"request":plannerRequest,"journal_directory":PaymentStorage.directory(root:root).path].merging(stake.map {[SiteStake.marker:$0.unlockHeight] as [String:Any]} ?? [:]) {$1})}
+                parent=prepared.0;plan=prepared.1
             }
             guard plan["owner"] as? String==owner else{throw AppFailure("Plan belongs to another wallet.")}
             let input:[String:Any]=["native_plan":plan,"expected_request":plannerRequest,"expected_chain":chain,"expected_parent_hash":parent,"maximum_fee_micronoid":"100000"]
@@ -307,10 +307,9 @@ struct OperationReview:View {
     }
     /// Build 97/294: the same planning as prepare(), on the phone's current verified tip, for the final check in submit().
     private func replan(chain:String,owner:String) async throws -> (input:[String:Any],review:[String:Any],hash:String) {
-        let verified=try await node.paymentOperation(["op":"verify_parent","expected_chain":chain])
-        guard verified["chain_id"] as? String==chain,let parent=verified["verified_parent_hash"] as? String else{throw AppFailure("Couldn't check the latest block. Try again in a moment.")}
+        let first=try await NativeCatchUp.verifiedParent(node:node,chain:chain,native:true,status:{_ in})
         guard let root=wallet.accounts.first(where:{$0.index==0})?.address else{throw AppFailure("Signing wallet unavailable.")}
-        let plan=try await node.paymentOperation(["op":"native_prepare","owner":owner,"account_index":wallet.selectedIndex,"expected_parent_hash":parent,"request":plannerRequest,"journal_directory":PaymentStorage.directory(root:root).path].merging(stake.map {[SiteStake.marker:$0.unlockHeight] as [String:Any]} ?? [:]) {$1})
+        let (parent,plan)=try await NativeCatchUp.prepare(node:node,chain:chain,parent:first,status:{_ in}) {p in try await node.paymentOperation(["op":"native_prepare","owner":owner,"account_index":wallet.selectedIndex,"expected_parent_hash":p,"request":plannerRequest,"journal_directory":PaymentStorage.directory(root:root).path].merging(stake.map {[SiteStake.marker:$0.unlockHeight] as [String:Any]} ?? [:]) {$1})}
         guard plan["owner"] as? String==owner else{throw AppFailure("Plan belongs to another wallet.")}
         let input:[String:Any]=["native_plan":plan,"expected_request":plannerRequest,"expected_chain":chain,"expected_parent_hash":parent,"maximum_fee_micronoid":"100000"]
         let response=try await NativeCore.shared.call(["op":"review","operation":input].merging(lockTerms) {$1})
@@ -403,8 +402,12 @@ struct OperationReview:View {
                 // unchanged and the fee is no higher. Otherwise the new review is shown and nothing is signed.
                 var signOperation=operation,signHash=hash,signPlan=plan,signID=id
                 do {
-                    _=try await node.paymentOperation(["op":"verify_parent","expected_chain":chain,"expected_parent_hash":parent])
-                } catch where config == nil && ReviewRefresh.tipMoved(error) {
+                    // Build 101/298 (speed): no extra network check when this phone verified this same block moments ago.
+                    if NativeCatchUp.recentParent(node:node,native:false) != parent {
+                        _=try await node.paymentOperation(["op":"verify_parent","expected_chain":chain,"expected_parent_hash":parent])
+                    }
+                } catch where config == nil && (ReviewRefresh.tipMoved(error) || NativeCatchUp.behind(error)) {
+                    // Build 101/298: any passing state at the last check re-plans on the newest verified block, same rule.
                     guard active(token) else{return}
                     let fresh=try await replan(chain:chain,owner:wallet.address)
                     guard active(token) else{return}
@@ -435,7 +438,9 @@ struct OperationReview:View {
                 if let root=wallet.accounts.first(where:{$0.index==0})?.address {
                     let action=request["action"] as? String ?? ""
                     let kind=stake != nil ? "Stake" : action == "transfer_nft" ? "NFT sent" : action == "transfer_token" ? "Token sent" : action == "trade" ? "Swap" : "Native asset transaction"
-                    try? await LocalPaymentHistory.shared.record(root:root,owner:wallet.address,id:signID,kind:kind,
+                    // Build 101/298 (owner 14 Dec: "with qty"): a token send keeps how many went.
+                    let tokenUnits=action == "transfer_token" ? ((request["units"] as? String) ?? (request["units"] as? NSNumber)?.stringValue).flatMap {UInt64($0) != nil ? $0 : nil} : nil
+                    try? await LocalPaymentHistory.shared.record(root:root,owner:wallet.address,id:signID,kind:kind,amount:tokenUnits,
                         recipient:request["recipient"] as? String,assetID:request["asset_id"] as? String,
                         collectionID:request["collection_id"] as? String,serial:request["serial"] as? String,
                         status:"Submitted · settlement not verified",extra:TokenSwap.receipt(request:request,review:checked,site:siteOrigin)
@@ -449,7 +454,7 @@ struct OperationReview:View {
                 WalletActivityNotifications.sent(txid:signID,fee:checked?["fee_micronoid"] as? String,recipient:request["recipient"] as? String,item:item,
                     title:stake != nil ? "Stake sent" : action == "transfer_nft" ? "NFT sent" : action == "transfer_token" ? "Tokens sent" : action == "trade" ? "Swap sent" : "Transaction sent")
                 // Build 98/295 (owner 14 Dec): a stake says what it did ("Locked 230 ONE"), not "Sent 230 Token".
-                if let stake {SendOutcome.finish(L10n.f("Locked %@ · confirming",stake.amountLabel(name:TokenNames.name(stake.asset))));dismiss()}
+                if let stake {SendOutcome.finish(L10n.f("Staked %@ · confirming",stake.amountLabel(name:TokenNames.name(stake.asset))));dismiss()}
                 else if ["transfer_nft","transfer_token"].contains(action ?? "") {SendOutcome.finish("Sent "+(item ?? "item")+" · confirming");dismiss()}
                 onSubmitted?(signID)
             }catch{if active(token){self.error=error.localizedDescription+(self.operation==nil ? " Any saved authorization remains available in Send." : " No authorization was started.")}}

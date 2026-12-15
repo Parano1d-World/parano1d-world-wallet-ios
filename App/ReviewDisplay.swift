@@ -57,3 +57,79 @@ enum ReviewDisplay {
         return String(describing:value)
     }
 }
+
+/// Build 101/298 (owner's recording 14 Dec: a stake stopped at "Native State is behind the verified parent" with only a
+/// Retry button). The chain had moved on and this phone's token data was still catching up. The review now waits for
+/// it, a few seconds at a time, asking the node to catch up again each time, and only then plans the exact terms on
+/// that same verified block. Nothing is planned or signed on older data.
+enum NativeCatchUp {
+    /// Build 101/298 (owner 14 Dec: "I don't want to have to keep clicking try again on stake or trade… fast and smooth").
+    /// Passing states that clear by themselves: token data catching up, a new block arriving mid-check, a busy peer, or
+    /// the node finishing its routine check. The review keeps working through them for up to 2 minutes; a real refusal
+    /// (wrong terms, low balance, a rule) still stops at once.
+    static let passing = ["Native State is behind", "Token data is catching up", "not the device's verified tip",
+                          "Peers cannot supply", "proof-source", "still checking the chain", "Funding State changed",
+                          "Installed State is not at the accepted", "timed out", "network connection was lost", "Couldn't check the latest block"]
+    static func behind(_ error: Error) -> Bool {
+        let text = error.localizedDescription + " " + String(describing: error)
+        return passing.contains { text.contains($0) }
+    }
+    static func message(_ error: Error) -> String {
+        let text = error.localizedDescription
+        if let range = text.range(of: "Token data is catching up: ") { return L10n.t("Token data is catching up") + " · " + String(text[range.upperBound...].prefix(40)) }
+        return L10n.t("Waiting for the latest block…")
+    }
+    @MainActor static func prepare(node: DeviceNode, chain: String, parent: String, status: (String?) -> Void,
+                                   plan: (String) async throws -> [String: Any]) async throws -> (String, [String: Any]) {
+        var parent = parent
+        let deadline = Date().addingTimeInterval(120)
+        var attempt = 0
+        while true {
+            do {
+                let result = try await plan(parent)
+                if attempt > 0 { status(nil) }
+                return (parent, result)
+            } catch where behind(error) && Date() < deadline && !Task.isCancelled {
+                attempt += 1
+                status(message(error))
+                try await Task.sleep(nanoseconds: UInt64(min(2 + attempt, 6)) * 1_000_000_000)
+                // A fresh verified block (and a fresh token-data catch-up) each time; a passing failure here just loops.
+                if let verified = try? await node.paymentOperation(["op": "verify_parent", "expected_chain": chain, "native": true]),
+                   verified["chain_id"] as? String == chain, let fresh = verified["verified_parent_hash"] as? String {
+                    parent = fresh
+                }
+            }
+        }
+    }
+    /// Build 101/298 (owner 14 Dec: "It needs to be much faster like a send… instant, and so does dex"). Like a send, a
+    /// token action plans straight from the block this phone verified in the last 45 s (the node re-checks about every
+    /// 30 s while the app is open), when its token data is at that same block. No extra network round first. The
+    /// planner still checks its data is at that block, and the network still refuses anything already spent.
+    static let recentWindow: TimeInterval = 45
+    @MainActor static func recentParent(node: DeviceNode, native: Bool) -> String? {
+        guard let hash = node.verifiedHash, let at = node.chainSyncedAt, Date().timeIntervalSince(at) < recentWindow,
+              !PrivacyLevel.peerWallet else { return nil }
+        if native { guard node.nativeStateHash == hash else { return nil } }
+        return hash
+    }
+    /// The first block check too: a passing failure is retried instead of shown.
+    @MainActor static func verifiedParent(node: DeviceNode, chain: String, native: Bool, status: (String?) -> Void) async throws -> String {
+        if let recent = recentParent(node: node, native: native) { return recent }
+        let deadline = Date().addingTimeInterval(120)
+        var attempt = 0
+        while true {
+            do {
+                let verified = try await node.paymentOperation(["op": "verify_parent", "expected_chain": chain, "native": native])
+                guard verified["chain_id"] as? String == chain, let parent = verified["verified_parent_hash"] as? String else {
+                    throw AppFailure("Couldn't check the latest block. Try again in a moment.")
+                }
+                if attempt > 0 { status(nil) }
+                return parent
+            } catch where behind(error) && Date() < deadline && !Task.isCancelled {
+                attempt += 1
+                status(message(error))
+                try await Task.sleep(nanoseconds: UInt64(min(2 + attempt, 6)) * 1_000_000_000)
+            }
+        }
+    }
+}

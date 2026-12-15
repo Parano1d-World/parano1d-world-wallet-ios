@@ -1086,7 +1086,8 @@ struct WalletHome: View {
             }
         }
         // Build 94/292: once the verified holdings change, look for what recent buys actually delivered (TradeReceived).
-        .task(id:"trade-received-\(live.holdingsHash ?? "")-\(wallet.locked)") {
+        // Build 101/298: also on every new verified block, so an exact amount replaces the quote as soon as it is known.
+        .task(id:"trade-received-\(live.holdingsHash ?? "")-\(wallet.locked)-\(node.verifiedHeight ?? 0)") {
             guard !wallet.locked,!wallet.offlineMode,live.holdingsVerifiedLocally,
                   let root=wallet.accounts.first(where:{$0.index==0})?.address else{return}
             await TradeReceived.check(root:root,owner:wallet.address,items:live.holdings,names:tokenNames,node:node)

@@ -30,7 +30,7 @@
   "src/lib.rs": "b9bbed5aab06ccabc95f3d67aab5bb42e46a4fd5cc1e6d8e8fe2603ad1effd03",
   "src/main.rs": "8c544f020cbce75acd05330d83c14923317e38794518fa9a5bb2557688c68802",
   "src/matrix_store.rs": "0c3439a4350d32c46a8e42ad9b7741cc68c9f0bc80e956e50c4900b4f9213ee8",
-  "src/mobile.rs": "a5b5355c3fa2021bc22e8de755e1082aa2fd08db703df17ac695d68a0dc99ad5",
+  "src/mobile.rs": "b894427601fbf96a08a290604084d953ff94b2658af5db59c00901a73bc7b27c",
   "src/mobile_control.rs": "dce85a0fcb18371636c7400df3145f42e54b9b3f9df82c7caa8b9b05d6b71a08",
   "src/mobile_state.rs": "74ef3f92ad36597d2b111531e0d4abba03df096e67d7dc4dafe41a6c492d6f1e",
   "src/mobile_wallet.rs": "53d81727c72e1313e6078392614c722b32aae40a25d9058635302ef6d8a517e6",

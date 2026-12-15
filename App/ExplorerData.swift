@@ -516,11 +516,25 @@ private struct ActivityTransactionDetails:View {
             if let asset=transaction["asset_id"] as? String {LabeledContent("Token ID",value:asset).font(Theme.caption)}
             if transaction["local_kind"] as? String == "Swap",let side=transaction["swap_side"] as? String {
                 VStack(spacing:6) {
-                    if let noid=Amounts.format(transaction["swap_noid_micronoid"] as? String ?? "") {
-                        LabeledContent(side=="buy" ? "NOID paid" : "NOID received (quoted)",value:wallet.amount(noid+" NOID"))
+                    // Build 101/298 (owner: "I want exact"): only the amounts that are exact; no quotes.
+                    if side=="buy",let noid=Amounts.format(transaction["swap_noid_micronoid"] as? String ?? "") {
+                        LabeledContent("NOID paid",value:wallet.amount(noid+" NOID"))
                     }
-                    if let units=Amounts.format(transaction["swap_token_units"] as? String ?? "") {
-                        LabeledContent(side=="buy" ? "Quoted" : "Tokens paid",value:wallet.amount(units))
+                    if side != "buy",let units=Amounts.format(transaction["swap_gross_input"] as? String ?? "") {
+                        LabeledContent("Tokens paid",value:wallet.amount(units))
+                    }
+                    if side != "buy" {
+                        if let paid=Amounts.format(transaction["swap_received_noid"] as? String ?? "") {
+                            LabeledContent("Received",value:wallet.amount(paid+" NOID")).fontWeight(.semibold)
+                            if let block=transaction["swap_received_height"] as? String {
+                                Text(L10n.f("Verified on this phone from the trade's receipt, block %@. Proof available.",block)).foregroundStyle(Theme.secondary)
+                                if let root=wallet.accounts.first(where:{$0.index==0})?.address,let file=TradeReceived.exportCopy(root:root,id:transaction["txid"] as? String ?? id) {
+                                    ShareLink(item:file) {Label("Export proof",systemImage:"square.and.arrow.up")}
+                                }
+                            }
+                        } else {
+                            LabeledContent("Received",value:L10n.t("Not yet verified"))
+                        }
                     }
                     // Build 94/292: what actually arrived, verified on this phone, and how.
                     if side=="buy" {
@@ -603,7 +617,11 @@ private struct ActivityTransactionDetails:View {
                 DisclosureGroup("Details") {technical.padding(.top,6)}.font(Theme.caption).tint(Theme.mint)
             } else {
                 // Build 99/296: who it was with and the two checks stay in view; the rest is one tap away.
-                if let (prefix,address)=HistoryRows.counterparty(transaction) {SaveableAddress(address:address,prefix:prefix)}
+                // Build 101/298 (owner 14 Dec: "that cleanup for send and receive"): a NOID payment opens as a card.
+                if TransferHistoryCard.applies(transaction) {TransferHistoryCard(row:transaction,id:id)}
+                if let (prefix,address)=HistoryRows.counterparty(transaction) {CounterpartyBadge(prefix:prefix,address:address)}
+                // Build 101/298 (owner: "same with receive"): who sent it, read from its receipt once it is verified here.
+                else if HistoryRows.compact(transaction).incoming,transaction["coinbase"] as? Bool != true {SenderBadge(id:id)}
                 DisclosureGroup("Details") {technical.padding(.top,6)}.font(Theme.caption).tint(Theme.mint)
             }
         }.frame(maxWidth:.infinity,alignment:.leading)
@@ -644,6 +662,7 @@ struct HistoryAssetIcon: View {
 struct StakeHistoryCard: View {
     let row: [String: Any]
     let tip: UInt64?
+    @EnvironmentObject private var wallet: WalletState
     static func progress(start: UInt64?, unlock: UInt64, tip: UInt64?) -> Double {
         guard let start, let tip, unlock > start else { return 0 }
         if tip >= unlock { return 1 }
@@ -684,6 +703,10 @@ struct StakeHistoryCard: View {
                 Text(Self.remaining(unlock: unlock, tip: tip)).font(Theme.caption2).foregroundStyle(Theme.secondary)
             }
             VStack(spacing: 6) {
+                // Build 101/298 (owner 14 Dec): the details say how much was staked.
+                if let shown = Amounts.format(row["stake_units"] as? String ?? "") {
+                    LabeledContent("Amount staked", value: wallet.amount(shown + " " + (TokenNames.name(asset) ?? L10n.t("tokens")))).fontWeight(.semibold)
+                }
                 LabeledContent("Stays at", value: L10n.t("Your wallet"))
                 LabeledContent("Early unlock", value: L10n.t("Not possible"))
                 if let site = (row["site_origin"] as? String).flatMap({ URL(string: $0)?.host }) { LabeledContent("Asked by", value: site) }
@@ -711,9 +734,12 @@ struct SwapHistoryCard: View {
         let asset = (row["swap_asset"] as? String) ?? (row["asset_id"] as? String)
         let name = (row["swap_token_name"] as? String) ?? TokenNames.name(asset) ?? L10n.t("token")
         let noid = Amounts.format(row["swap_noid_micronoid"] as? String ?? "")
-        let quoted = Amounts.format(row["swap_token_units"] as? String ?? "")
         let received = Amounts.format(row["swap_received_units"] as? String ?? "")
         let sold = Amounts.format(row["swap_gross_input"] as? String ?? "")
+        // Build 101/298 (owner 14 Dec: "I don't want about, I want exact"): only verified amounts, never a quote.
+        let paidOut = Amounts.format(row["swap_received_noid"] as? String ?? "")
+        // Owner, 19:27: "Quoted can be there but once we know the actual replace it instantly." Labelled as a quote.
+        let quoted = buy ? Amounts.format(row["swap_token_units"] as? String ?? "").map { $0 + " " + name } : noid.map { $0 + " NOID" }
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
                 if buy {
@@ -724,14 +750,20 @@ struct SwapHistoryCard: View {
                 Image(systemName: "arrow.right").font(Theme.caption).foregroundStyle(Theme.secondary)
                 if buy {
                     if let received { tile(L10n.t("You got"), wallet.amount(received + " " + name), asset: asset, strong: true) }
-                    else { tile(L10n.t("About"), wallet.amount((quoted ?? "—") + " " + name), asset: asset, strong: false) }
+                    else { tile(L10n.t("Quoted"), quoted.map { wallet.amount($0) } ?? L10n.t("Verifying…"), asset: asset, strong: false) }
                 } else {
-                    tile(L10n.t("About"), wallet.amount((noid ?? "—") + " NOID"), asset: nil, strong: false)
+                    if let paidOut { tile(L10n.t("You got"), wallet.amount(paidOut + " NOID"), asset: nil, strong: true) }
+                    else { tile(L10n.t("Quoted"), quoted.map { wallet.amount($0) } ?? L10n.t("Verifying…"), asset: nil, strong: false) }
                 }
             }
             VStack(spacing: 6) {
-                if buy, received == nil { LabeledContent("Received", value: L10n.t("Not yet verified")) }
-                if buy, received != nil, let quoted { LabeledContent("Quoted before", value: wallet.amount(quoted + " " + name)) }
+                // Build 101/298 (owner 14 Dec): what went out and what came back, in words as well as tiles.
+                LabeledContent("Sent in trade", value: buy ? wallet.amount((noid ?? "—") + " NOID") : wallet.amount((sold ?? "—") + " " + name)).fontWeight(.semibold)
+                if buy, let received { LabeledContent("Received", value: wallet.amount(received + " " + name)).fontWeight(.semibold) }
+                if !buy, let paidOut { LabeledContent("Received", value: wallet.amount(paidOut + " NOID")).fontWeight(.semibold) }
+                if (buy ? received : paidOut) == nil {
+                    LabeledContent("Received", value: quoted.map { wallet.amount($0) + " · " + L10n.t("quoted, verifying") } ?? L10n.t("Not yet verified"))
+                }
                 if let site = (row["site_origin"] as? String).flatMap({ URL(string: $0)?.host }) { LabeledContent("Asked by", value: site) }
             }.font(Theme.caption).padding(10).background(Theme.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
         }
@@ -787,5 +819,86 @@ struct SwapPairIcon: View {
                 .overlay(RoundedRectangle(cornerRadius: 8).stroke(Theme.background, lineWidth: 2))
                 .offset(x: 4, y: 4)
         }.frame(width: size + 4, height: size + 4)
+    }
+}
+
+/// Build 101/298 (owner 14 Dec): a NOID payment in the history, with the same tile look as swaps and stakes: the coin
+/// icon and quantity up top, then amount, fee and total in words. Status and every technical line stay under Details.
+struct TransferHistoryCard: View {
+    let row: [String: Any]
+    let id: String
+    @EnvironmentObject private var wallet: WalletState
+    static func tokenQuantity(_ row: [String: Any]) -> (asset: String?, text: String)? {
+        guard row["local_kind"] as? String == "Token sent", let shown = Amounts.format(row["local_amount"] as? String ?? "") else { return nil }
+        let asset = row["asset_id"] as? String
+        return (asset, shown + " " + (TokenNames.name(asset) ?? L10n.t("tokens")))
+    }
+    static func applies(_ row: [String: Any]) -> Bool { HistoryRows.compact(row).amount != nil || tokenQuantity(row) != nil }
+    var body: some View {
+        let compact = HistoryRows.compact(row)
+        let token = Self.tokenQuantity(row)
+        let parts = token == nil ? HistoryRows.sendParts(row) : nil
+        let quantity = token?.text ?? (compact.amount ?? "").trimmingCharacters(in: CharacterSet(charactersIn: "+−"))
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 12) {
+                HistoryAssetIcon(asset: token?.asset, size: 40)
+                    .overlay(alignment: .bottomTrailing) {
+                        Image(systemName: compact.incoming ? "arrow.down" : "arrow.up").font(.system(size: 9, weight: .bold)).foregroundStyle(Theme.background)
+                            .padding(3).background(Circle().fill(compact.incoming ? Theme.mint : Theme.secondary)).offset(x: 4, y: 4)
+                    }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(compact.incoming ? "You received" : "You sent").font(Theme.caption2).foregroundStyle(Theme.secondary)
+                    Text(wallet.amount(quantity)).font(Theme.headline).foregroundStyle(compact.incoming ? Theme.mint : Color.primary)
+                        .lineLimit(1).minimumScaleFactor(0.7)
+                }
+                Spacer(minLength: 0)
+            }.padding(10).frame(maxWidth: .infinity, alignment: .leading)
+                .background((compact.incoming ? Theme.mint.opacity(0.10) : Theme.secondary.opacity(0.08)), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            VStack(spacing: 6) {
+                if compact.incoming {
+                    LabeledContent("Amount received", value: wallet.amount(quantity)).fontWeight(.semibold)
+                } else if let parts, let amount = Amounts.format(String(parts.amount)), let fee = Amounts.format(String(parts.fee)), let total = Amounts.format(String(parts.total)) {
+                    LabeledContent("Amount sent", value: wallet.amount(amount + " NOID")).fontWeight(.semibold)
+                    LabeledContent("Network fee", value: wallet.amount(fee + " NOID"))
+                    LabeledContent("Total", value: wallet.amount(total + " NOID"))
+                } else {
+                    LabeledContent("Amount sent", value: wallet.amount(quantity)).fontWeight(.semibold)
+                    if HistoryRows.paidByThisWallet(row), let fee = HistoryRows.fee(row), let shown = Amounts.format(String(fee)) {
+                        LabeledContent("Network fee", value: wallet.amount(shown + " NOID"))
+                    }
+                }
+            }.font(Theme.caption).padding(10).background(Theme.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        }
+    }
+}
+
+/// Build 101/298 (owner 14 Dec: "same with receive"). The sender of a received payment, taken only from the payment's
+/// receipt after this phone has checked it against its own verified chain: the address that owned the coins it spent.
+/// Shown with the same name and icon as a send when it is one of your wallets, a contact or a saved address. Several
+/// senders, or none yet: nothing is guessed.
+struct SenderBadge: View {
+    let id: String
+    @EnvironmentObject private var wallet: WalletState
+    @EnvironmentObject private var node: DeviceNode
+    @MainActor static var found: [String: String] = [:]
+    @State private var sender: String?
+    @State private var checking = true
+    var body: some View {
+        Group {
+            if let sender { CounterpartyBadge(prefix: "From ", address: sender) }
+            else if checking { Label("Checking who sent it…", systemImage: "hourglass").font(Theme.caption2).foregroundStyle(Theme.secondary) }
+        }
+        .task(id: id) {
+            if let known = Self.found[id] { sender = known; checking = false; return }
+            defer { checking = false }
+            guard !wallet.locked, !wallet.offlineMode,
+                  let settled = try? await node.fetchSettlement(transactionID: id), settled.1 != nil, let hex = settled.2,
+                  let result = try? await NativeCore.shared.call(["op": "receipt_senders", "receipt_hex": hex]),
+                  result["txid"] as? String == id, let list = result["senders"] as? [String] else { return }
+            let others = list.filter { $0 != wallet.address && AddressValidator.valid($0) }
+            guard others.count == 1, let one = others.first else { return }
+            Self.found[id] = one
+            sender = one
+        }
     }
 }

@@ -111,12 +111,38 @@ final class WalletLinkConvenienceTests: XCTestCase {
     func testSwapHistoryShowsOnlyAVerifiedAmount() {
         var row: [String: Any] = ["local_kind": "Swap", "swap_side": "buy", "swap_token_units": "558893998", "swap_noid_micronoid": "50000000",
                                   "swap_token_name": "No One", "local_status": "Submitted · settlement not verified"]
-        XCTAssertTrue(HistoryRows.summary(row).contains("about"))
+        // Build 101/298 (owner: "Quoted can be there but once we know the actual replace it instantly").
+        XCTAssertFalse(HistoryRows.summary(row).contains("about"))
+        XCTAssertTrue(HistoryRows.summary(row).contains("558.893998 No One (quoted)"))
         row["local_status"] = "Completed · from your verified balance"
-        XCTAssertFalse(HistoryRows.summary(row).contains("558"))
+        XCTAssertTrue(HistoryRows.summary(row).contains("(quoted)"))
         row["swap_received_units"] = "558890000"
         XCTAssertTrue(HistoryRows.summary(row).contains("558.89"))
         XCTAssertFalse(HistoryRows.summary(row).contains("about"))
+        XCTAssertFalse(HistoryRows.summary(row).contains("quoted"))
+    }
+    /// Build 101/298: a sell shows its NOID payout only once it is proven, never the quote.
+    func testSellShowsOnlyTheProvenPayout() {
+        var row: [String: Any] = ["local_kind": "Swap", "swap_side": "sell", "swap_gross_input": "230000000", "swap_noid_micronoid": "12000000",
+                                  "swap_token_name": "No One", "local_status": "Submitted · settlement not verified"]
+        XCTAssertEqual(HistoryRows.swapLine(row), "230 No One → 12 NOID (quoted)")
+        row["swap_received_noid"] = "11987654"
+        XCTAssertEqual(HistoryRows.swapLine(row), "230 No One → 11.987654 NOID")
+        XCTAssertTrue(TradeReceived.keys.contains("swap_received_noid"))
+    }
+    /// Build 101/298 (owner: "no clicking try again"): passing states are waited out; real refusals still stop.
+    func testPassingStatesAreRetried() {
+        XCTAssertTrue(NativeCatchUp.behind(AppFailure("Native State is behind the verified parent")))
+        XCTAssertTrue(NativeCatchUp.behind(AppFailure("Token data is catching up: block 8 of 10 (peers busy)")))
+        XCTAssertTrue(NativeCatchUp.behind(AppFailure("Reviewed parent is not the device's verified tip. Refresh markets and review again")))
+        XCTAssertFalse(NativeCatchUp.behind(AppFailure("Insufficient balance")))
+        XCTAssertFalse(NativeCatchUp.behind(AppFailure("A stake is a token transfer to this wallet's own address")))
+        XCTAssertTrue(NativeCatchUp.message(AppFailure("Token data is catching up: block 8 of 10 (x)")).hasPrefix("Token data is catching up"))
+    }
+    func testOwnWalletIcons() {
+        XCTAssertEqual(CounterpartyBadge.ownIcon("Game wallet"), "gamecontroller.fill")
+        XCTAssertEqual(CounterpartyBadge.ownIcon("Mining"), "cpu.fill")
+        XCTAssertEqual(CounterpartyBadge.ownIcon("Main"), "wallet.pass.fill")
     }
     func testAnExecutionMustSpendEveryFundingInputInsideTheWindow() {
         let funding = TradeReceived.Funding(inputs: ["3:77", "4:78"], validFrom: 100, validUntil: 103)
@@ -171,8 +197,8 @@ final class WalletLinkConvenienceTests: XCTestCase {
     /// Build 98/295 (owner 14 Dec): a stake reads "Locked 230 ONE" with a bar to the unlock block.
     func testStakeHistoryReadsAsALock() {
         let row: [String: Any] = ["local_kind": "Stake", "stake_asset": SiteStake.oneAsset, "stake_units": "230000000", "stake_unlock": "416943"]
-        XCTAssertEqual(HistoryRows.summary(row), "Locked 230 ONE")
-        XCTAssertEqual(HistoryRows.summary(row, hideAmounts: true), "Locked ONE")
+        XCTAssertEqual(HistoryRows.summary(row), "Staked 230 ONE")
+        XCTAssertEqual(HistoryRows.summary(row, hideAmounts: true), "Staked ONE")
         XCTAssertEqual(StakeHistoryCard.progress(start: 396753, unlock: 416943, tip: 396753), 0)
         XCTAssertEqual(StakeHistoryCard.progress(start: 396753, unlock: 416943, tip: 406848), 0.5, accuracy: 0.001)
         XCTAssertEqual(StakeHistoryCard.progress(start: 396753, unlock: 416943, tip: 500000), 1)
@@ -197,6 +223,14 @@ final class WalletLinkConvenienceTests: XCTestCase {
     }
 
     /// Build 99/296 (owner 14 Dec, approved mockup): one-line history rows, swaps as "x → y", day groups, filters.
+    func testTokenSendShowsQuantity() {
+        let asset = String(repeating: "c", count: 64)
+        let row: [String: Any] = ["local_kind": "Token sent", "local_amount": "5000000", "asset_id": asset]
+        XCTAssertTrue(TransferHistoryCard.applies(row))
+        XCTAssertTrue(HistoryRows.summary(row).hasPrefix("Sent 5"))
+        XCTAssertEqual(HistoryRows.summary(row, hideAmounts: true), "Sent native token")
+        XCTAssertFalse(TransferHistoryCard.applies(["local_kind": "Token sent"]))
+    }
     func testCompactHistoryRows() {
         let one = SiteStake.oneAsset
         let swap: [String: Any] = ["local_kind": "Swap", "swap_side": "buy", "swap_asset": one, "swap_noid_micronoid": "50000000", "swap_received_units": "558893998"]
