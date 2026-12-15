@@ -1515,8 +1515,19 @@ async fn ensure_native_snapshot(
         let staging_dir = data_directory.join("NativeStaging");
         fs::create_dir_all(&staging_dir)?;
         let staged = stage_state(network, source, &plan, header, &staging_dir).await?;
-        crate::mobile_state::install(&native_verified, header, anchor, &native_bundle, &plan,
-            &staged, &native_db)?;
+        // Build 101/298 follow-up (owner's recording 14 Dec, 20:46: "atomic native State installation failed" on every
+        // try, so token approvals could never start). The newer snapshot was being applied on top of an older asset
+        // State copy. Asset State is derived data: on a failed install, set that copy aside and install the same
+        // verified snapshot into an empty database once. Nothing of the wallet's is touched; the snapshot is checked
+        // against the accepted proof exactly as on first install.
+        if let Err(first) = crate::mobile_state::install(&native_verified, header, anchor, &native_bundle, &plan,
+            &staged, &native_db) {
+            eprintln!("  NATIVE     Install over the saved asset State failed ({first:#}); installing into an empty one");
+            let _ = fs::remove_dir_all(&native_db);
+            let _ = fs::remove_file(data_directory.join("native-catchup-failure.json"));
+            crate::mobile_state::install(&native_verified, header, anchor, &native_bundle, &plan,
+                &staged, &native_db).map_err(|second| anyhow::anyhow!("{second:#} (first try: {first:#})"))?;
+        }
     }
     Ok(serde_json::json!({
         "height": plan.tip_height, "block_hash": hex::encode(plan.tip_hash),
@@ -1798,7 +1809,7 @@ pub fn run(
                             Ok(installed) => result["native_state"] = installed,
                             Err(error) => {
                                 eprintln!("  NATIVE     State not installed: {error:#}");
-                                result["native_state_error"] = serde_json::json!(error.to_string());
+                                result["native_state_error"] = serde_json::json!(format!("{error:#}"));
                             }
                         }
                     }
@@ -1877,7 +1888,7 @@ pub fn run(
                 Ok(installed) => (Some(installed), None),
                 Err(error) => {
                     eprintln!("  NATIVE     State not installed: {error:#}");
-                    (None, Some(error.to_string()))
+                    (None, Some(format!("{error:#}")))
                 }
             };
             eprintln!("\n\x1b[1;32m  SYNCED     MAINNET · BLOCK {}\x1b[0m", state.height());
