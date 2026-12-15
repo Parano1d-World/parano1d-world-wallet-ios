@@ -367,6 +367,7 @@ struct WalletLinkOffer: Identifiable {
         guard let wallet, !wallet.locked else { return }
         WalletLinkCenter.openedAt = ContinuousClock().now
         if !restored { restored = true; restore() }
+        endIfLockedTooLong()
         for sid in outbox.keys { Task { await flush(sid) } }
         for s in sessions where channels[s.id] != nil && !busy.contains(s.id) {
             tasks[s.id]?.cancel()
@@ -421,12 +422,34 @@ struct WalletLinkOffer: Identifiable {
         if offer?.link.sid == sid { offer = nil }
         persist()
     }
+    /// Build 98/295: one sealed message to the site outside a request (paused / resumed). Sent in order with replies.
+    private func tell(_ sid: String, _ message: [String: Any]) {
+        guard var out = channels[sid], let sealed = try? out.seal(message) else { return }
+        channels[sid] = out
+        Task { await deliver(sid, sealed) }
+    }
+    /// Build 98/295: after unlock, links whose wallet stayed locked longer than the person's setting end, with "bye",
+    /// exactly as the site was told when the wallet locked.
+    private func endIfLockedTooLong() {
+        if LinkLockGrace.expired(), !sessions.isEmpty {
+            let host = URL(string: sessions[0].origin)?.host ?? sessions[0].origin
+            for s in sessions { disconnect(s.id) }
+            notice = L10n.f("The link with %@ ended because the wallet stayed locked longer than your setting. Connect again on the site.", host)
+        }
+        LinkLockGrace.clearLocked()
+    }
     /// Delete data, or anything that must end every link now.
     func endAll() { for s in sessions { disconnect(s.id) }; WalletLinkStore.clear() }
     /// Locking the wallet pauses every link: nothing is read or answered while locked, and any waiting request is
     /// closed. Links are remembered in the Keychain (this device only, readable only while the phone is unlocked,
     /// never backed up), so they also carry on after the app is quit, for at most 24 hours idle (owner 8 Dec).
     func pauseAll() {
+        // Build 98/295 (owner 14 Dec): the site is told the link is paused and when it ends, so both sides always show
+        // the same state. "Right away" ends every link now, with "bye" to each site.
+        LinkLockGrace.markLocked()
+        let grace = LinkLockGrace.seconds
+        if grace == 0 { for s in sessions { disconnect(s.id) } }
+        else { for s in sessions where channels[s.id] != nil { tell(s.id, grace > 0 ? ["type": "paused", "ends_after": grace] : ["type": "paused"]) } }
         persist()
         for (sid, task) in tasks { task.cancel(); tasks[sid] = nil }
         if let pending { pending.finish(nil); self.pending = nil }
@@ -436,6 +459,8 @@ struct WalletLinkOffer: Identifiable {
     /// After unlock: each link carries on where it left off, without a new code.
     func resumeAll() {
         if !restored { restored = true; restore() }
+        endIfLockedTooLong()
+        for s in sessions where channels[s.id] != nil { tell(s.id, ["type": "resumed"]) }
         for s in sessions where tasks[s.id] == nil && channels[s.id] != nil {
             let sid = s.id, origin = s.origin
             tasks[sid] = Task { await listen(sid: sid, origin: origin) }
@@ -652,7 +677,7 @@ struct WalletLinkOfferView: View {
                             }
                         }
                     } header: { Text("Linking lets this site") } footer: {
-                        Text("Keep this app open while you use the site. Locking the wallet ends the link.")
+                        Text(L10n.f("Keep this app open while you use the site. Locking the wallet pauses the link; it ends %@ (Connected sites).", LinkLockGrace.phrase(LinkLockGrace.seconds)))
                     }.themedRow()
                     Section {
                         Button { center.accept(offer, allowTrades: allowTrades) } label: { Text("Link").frame(maxWidth: .infinity) }.buttonStyle(MintButtonStyle())
@@ -708,6 +733,7 @@ struct WalletLinkOfferView: View {
 /// Settings › Website sessions › Wallet Link: link with a scanned code or pasted link, and see or end links.
 struct WalletLinkSettingsSection: View {
     @ObservedObject private var center = WalletLinkCenter.shared
+    @AppStorage(LinkLockGrace.key) private var lockGrace = LinkLockGrace.defaultSeconds
     @State private var scanning = false
     @State private var pasted = ""
     @State private var pasteError: String?
@@ -722,7 +748,7 @@ struct WalletLinkSettingsSection: View {
     }
     var body: some View {
         Section {
-            Button { scanning = true } label: { Label("Scan a site's code", systemImage: "qrcode.viewfinder") }
+            Button { scanning = true } label: { Label("Scan a site's code", systemImage: "qrcode.viewfinder").font(Theme.subheadline.weight(.semibold)).foregroundStyle(Theme.mint) }
             // Build 89/287 (A2): the old row's Link button took taps anywhere on the row (a List row with a plain
             // button), so tapping the field to paste cleared it. The button is now its own control.
             HStack {
@@ -738,15 +764,34 @@ struct WalletLinkSettingsSection: View {
                 .buttonStyle(.borderless).disabled(empty)
             }
             if let pasteError { Label(L10n.t(pasteError), systemImage: "exclamationmark.circle").font(Theme.caption).foregroundStyle(.red) }
+            // Build 98/295 (owner 14 Dec): how long a link survives while the wallet is locked.
+            Picker("Disconnect sites when locked", selection: $lockGrace) {
+                ForEach(LinkLockGrace.choices, id: \.self) { Text(L10n.t(LinkLockGrace.label($0))).tag($0) }
+            }
+            // Build 98/295 (owner 14 Dec: "make the disconnect green … a nice refresh of that section"): one aligned
+            // row per site with its status, and a green Disconnect.
             ForEach(center.sessions) { session in
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(URL(string: session.origin)?.host ?? session.origin).font(Theme.headline)
-                        Text(L10n.f("Code %@ · linked %@", session.code, session.linkedAt.formatted(date: .omitted, time: .shortened))).font(Theme.caption).foregroundStyle(Theme.secondary)
+                HStack(spacing: 12) {
+                    Image(systemName: "globe").font(.system(size: 17, weight: .semibold)).foregroundStyle(Theme.mint)
+                        .frame(width: 36, height: 36).background(Circle().fill(Theme.soft))
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(URL(string: session.origin)?.host ?? session.origin).font(Theme.subheadline.weight(.semibold)).lineLimit(1)
+                        HStack(spacing: 6) {
+                            Circle().fill(Theme.mint).frame(width: 6, height: 6)
+                            Text(L10n.f("Linked %@ · code %@", session.linkedAt.formatted(date: .omitted, time: .shortened), session.code))
+                                .font(Theme.caption2).foregroundStyle(Theme.secondary).lineLimit(1)
+                        }
                     }
-                    Spacer()
-                    Button("Disconnect", role: .destructive) { center.disconnect(session.id) }.font(Theme.caption)
-                }
+                    Spacer(minLength: 8)
+                    Button { center.disconnect(session.id) } label: {
+                        Text("Disconnect").font(Theme.caption.weight(.semibold)).foregroundStyle(Theme.mint)
+                            .padding(.horizontal, 12).padding(.vertical, 6)
+                            .overlay(Capsule().stroke(Theme.mint, lineWidth: 1))
+                    }.buttonStyle(.plain).accessibilityLabel(L10n.f("Disconnect %@", URL(string: session.origin)?.host ?? session.origin))
+                }.padding(.vertical, 4)
+            }
+            if center.sessions.isEmpty {
+                Label("No sites linked", systemImage: "link").font(Theme.caption).foregroundStyle(Theme.secondary)
             }
         } header: { Text("Wallet Link") } footer: {
             Text("Connect this wallet to a website such as the Parano1d World DEX: pick iPhone app in the site's Connect wallet, then scan its code here. Every trade opens this app's review; your key never leaves the phone.")
@@ -834,4 +879,45 @@ enum WalletLinkStore {
         }
     }
     static func clear() { SecItemDelete(query as CFDictionary) }
+}
+
+/// Build 98/295 (owner 14 Dec: "if it is going to forget it needs to disconnect on both ends"): how long a website
+/// link lasts while the wallet is locked. Requests are never answered while locked; every one still needs Face ID or the
+/// app code and its own review. When a link ends, the site is told ("bye"); when it pauses, the site is told how long.
+enum LinkLockGrace {
+    static let key = "walletLink.lockGrace.v1"
+    static let lockedAtKey = "walletLink.lockedAt.v1"
+    static let defaultSeconds = 900
+    /// 0 = right away, -1 = never (a link still ends after 24 hours unused).
+    static let choices = [0, 120, 900, 3600, -1]
+    static var seconds: Int {
+        let value = UserDefaults.standard.object(forKey: key) as? Int ?? defaultSeconds
+        return choices.contains(value) ? value : defaultSeconds
+    }
+    static func label(_ value: Int) -> String {
+        switch value {
+        case 0: return "Right away"
+        case 120: return "After 2 minutes"
+        case 900: return "After 15 minutes"
+        case 3600: return "After 1 hour"
+        default: return "Never (ends after 24 hours unused)"
+        }
+    }
+    static func phrase(_ value: Int) -> String {
+        switch value {
+        case 0: return L10n.t("as soon as it locks")
+        case 120: return L10n.t("after 2 minutes locked")
+        case 900: return L10n.t("after 15 minutes locked")
+        case 3600: return L10n.t("after 1 hour locked")
+        default: return L10n.t("only after 24 hours unused")
+        }
+    }
+    static func markLocked(now: Date = Date()) {
+        if UserDefaults.standard.object(forKey: lockedAtKey) == nil { UserDefaults.standard.set(now.timeIntervalSince1970, forKey: lockedAtKey) }
+    }
+    static func clearLocked() { UserDefaults.standard.removeObject(forKey: lockedAtKey) }
+    static func expired(seconds: Int = seconds, lockedAt: Double? = UserDefaults.standard.object(forKey: lockedAtKey) as? Double, now: Date = Date()) -> Bool {
+        guard seconds > 0, let lockedAt else { return false }
+        return now.timeIntervalSince1970 - lockedAt > Double(seconds)
+    }
 }

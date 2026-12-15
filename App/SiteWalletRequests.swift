@@ -192,6 +192,16 @@ struct SiteStake: Equatable {
         let candidate = tip &+ 1
         return candidate > tip && h > candidate && h <= candidate &+ maxBlocks
     }
+    /// Build 98/295: what the history keeps for a stake, so its card can show the lock and the bar to the unlock block.
+    func historyFields(site: String?) -> [String: String] {
+        var out = ["stake_asset": asset, "stake_units": units, "stake_unlock": String(unlockHeight)]
+        if let site { out["site_origin"] = site }
+        return out
+    }
+    func amountLabel(name: String?) -> String {
+        guard let name else { return amountLabel }
+        return (Amounts.format(units) ?? units) + " " + name
+    }
     var amountLabel: String {
         let shown = Amounts.format(units) ?? units
         return asset == Self.oneAsset ? shown + " ONE" : L10n.f("%@ of token %@", shown, String(asset.prefix(6)) + "…")

@@ -32,13 +32,15 @@ import UIKit
     /// Sent and received alerts name the NFT or token, not just "an NFT".
     func testAlertsNameTheNFTAndToken() {
         let defaults = UserDefaults.standard
-        let savedCollections = defaults.data(forKey: "nft.collectionNames.v1"), savedTokens = defaults.data(forKey: "asset.tokenNames.v1")
-        defer { defaults.set(savedCollections, forKey: "nft.collectionNames.v1"); defaults.set(savedTokens, forKey: "asset.tokenNames.v1") }
+        let savedCollections = defaults.data(forKey: "nft.collectionNames.v1"), savedTokens = defaults.data(forKey: TokenNames.key)
+        defer { defaults.set(savedCollections, forKey: "nft.collectionNames.v1"); defaults.set(savedTokens, forKey: TokenNames.key) }
         defaults.set(try? JSONEncoder().encode(["c1": "Paranoid Cat"]), forKey: "nft.collectionNames.v1")
-        defaults.set(try? JSONEncoder().encode(["t1": "NOONE"]), forKey: "asset.tokenNames.v1")
+        let t1 = String(repeating: "7a", count: 32)
+        // Build 98/295: token names are kept by token ID (TokenNames), not by metadata hash.
+        defaults.set(try? JSONEncoder().encode([t1: "NOONE"]), forKey: TokenNames.key)
         XCTAssertEqual(WalletActivityNotifications.itemLabel(["collection_id": "c1", "serial": "7"]), "Paranoid Cat #7")
         XCTAssertEqual(WalletActivityNotifications.itemLabel(["collection_id": "zz", "serial": NSNumber(value: 3)]), "NFT #3")
-        XCTAssertTrue(WalletActivityNotifications.itemLabel(["asset_id": "t1"])?.hasSuffix("NOONE") == true)
+        XCTAssertTrue(WalletActivityNotifications.itemLabel(["asset_id": t1])?.hasSuffix("NOONE") == true)
         XCTAssertNil(WalletActivityNotifications.itemLabel([:]))
     }
     /// An approved send returns to Home through one shared signal.

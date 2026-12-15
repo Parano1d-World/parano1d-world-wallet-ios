@@ -167,25 +167,38 @@ struct OperationReview:View {
         let price=data.markets.first{$0.type=="token" && $0.asset==asset && $0.price != nil}?.price ?? data.market(for:asset)?.price
         return TokenSwap.impactPercent(request:request,review:checked,price:price)
     }
+    private func requestRow(_ approvedRequest:[String:Any],_ key:String)->some View {
+        let action=approvedRequest["action"] as? String ?? ""
+        let label=key=="units" && action=="transfer_token" ? "Token amount" : key.replacingOccurrences(of:"_",with:" ")
+        return LabeledContent(label,value:ReviewDisplay.requestValue(approvedRequest[key] as Any,key:key,action:action,buy:approvedRequest["buy"] as? Bool))
+            .textSelection(.enabled)
+    }
+    private func reviewRow(_ checked:[String:Any],_ key:String)->some View {
+        VStack(alignment:.leading) {
+            Text(ReviewDisplay.title(key)).font(Theme.caption).foregroundStyle(Theme.secondary)
+            Text(ReviewDisplay.value(checked[key] as Any,key:key,buy:(checked["request"] as? [String:Any])?["buy"] as? Bool)).font(.body.monospaced()).textSelection(.enabled)
+        }
+    }
     var body:some View {
         NavigationStack { ScrollView { VStack(alignment:.leading,spacing:20) {
             Text("Review exact terms").font(.title2.bold())
             if let stake { StakeReviewRows(stake:stake,tip:node.verifiedHeight,understood:$stakeUnderstood) }
             if working { ProgressView { VStack(alignment: .leading, spacing: 3) { Text(node.paymentStage ?? "Verifying…"); Text("Keep the app open.").font(Theme.caption).foregroundStyle(Theme.secondary) } } }
             if let checked {
-                if let approvedRequest=checked["request"] as? [String:Any] {
-                    ForEach(approvedRequest.keys.sorted(),id:\.self) { key in
-                        if let value=approvedRequest[key], !(value is NSNull) {
-                            let action=approvedRequest["action"] as? String ?? ""
-                            let label=key=="units" && action=="transfer_token" ? "Token amount" : key.replacingOccurrences(of:"_",with:" ")
-                            LabeledContent(label,value:ReviewDisplay.requestValue(value,key:key,action:action,buy:approvedRequest["buy"] as? Bool))
-                                .textSelection(.enabled)
-                        }
-                    }
-                }
-                ForEach(["seller","ask_micronoid","listing_expiry_height","asset_id","collection_id","serial","last_serial","noid_debit_micronoid","noid_credit_micronoid","fee_micronoid","fee_limit_micronoid","reserve_deposit_micronoid","initial_buy_cost_micronoid","redemption_micronoid","quoted_output","minimum_output","valid_until"],id:\.self) { key in
-                    if let value=checked[key], !(value is NSNull) { VStack(alignment:.leading) { Text(ReviewDisplay.title(key)).font(Theme.caption).foregroundStyle(Theme.secondary);Text(ReviewDisplay.value(value,key:key,buy:(checked["request"] as? [String:Any])?["buy"] as? Bool)).font(.body.monospaced()).textSelection(.enabled) } }
-                }
+                // Build 98/295 (owner 14 Dec: "approval screens are very long"): the lines a person decides on stay in
+                // view; every other checked field is one tap away under Technical details. Nothing is left out.
+                let approvedRequest=checked["request"] as? [String:Any] ?? [:]
+                let requestKeys=approvedRequest.keys.sorted().filter { approvedRequest[$0] != nil && !(approvedRequest[$0] is NSNull) }
+                let reviewKeys=ReviewDisplay.reviewKeys.filter { checked[$0] != nil && !(checked[$0] is NSNull) }
+                let shown=ReviewDisplay.keyLines(action:approvedRequest["action"] as? String ?? "",stake:stake != nil)
+                ForEach(requestKeys.filter { shown.contains($0) },id:\.self) { key in requestRow(approvedRequest,key) }
+                ForEach(reviewKeys.filter { shown.contains($0) },id:\.self) { key in reviewRow(checked,key) }
+                DisclosureGroup("Technical details") {
+                    VStack(alignment:.leading,spacing:12) {
+                        ForEach(requestKeys.filter { !shown.contains($0) },id:\.self) { key in requestRow(approvedRequest,key) }
+                        ForEach(reviewKeys.filter { !shown.contains($0) },id:\.self) { key in reviewRow(checked,key) }
+                    }.font(Theme.caption).padding(.top,8)
+                }.font(Theme.subheadline).tint(Theme.mint)
                 Text("Every trade is checked on this phone before you approve it.").font(Theme.caption)
                 if isTrade,TokenSwap.lookAlikeWarning(name:tokenName) {
                     Label(L10n.f("This token is named like %@ but isn't it. NOID is the chain's own coin, never a token.", tokenName ?? ""),systemImage:"exclamationmark.octagon.fill")
@@ -234,7 +247,7 @@ struct OperationReview:View {
             }
             if let status {Text(L10n.t(status))}
             if let submittedID { TransactionExplorerLink(transactionID:submittedID) }
-            Text("Submission is not confirmation. Pending authorization is retained across restarts. Open Send to retry identical bytes or verify final settlement.").font(Theme.footnote)
+            Text("Submission is not confirmation. Pending authorization is retained across restarts. Open Send to retry identical bytes or verify final settlement.").font(Theme.caption2).foregroundStyle(Theme.secondary)
         }.padding(24) }.background(Theme.background).navigationTitle("Transaction review").navigationBarTitleDisplayMode(.inline).toolbar { Button("Done") { dismiss() } } }
         .task {node.transactionFlowActive=true;await prepare()}
         .task(id:tradeAsset) {
@@ -331,7 +344,7 @@ struct OperationReview:View {
         Task { @MainActor in
             defer{if token==generation{working=false}}
             do {
-                let context=try await wallet.requireAuthentication("Authorize the reviewed market transaction",fresh:true)
+                let context=try await wallet.requireAuthentication(stake.map {L10n.f("Approve locking %@",$0.amountLabel)} ?? "Authorize the reviewed market transaction",fresh:true)
                 guard active(token) else{return}
                 guard GatewayConfiguration.saved==config else{throw AppFailure("Gateway settings changed. Close this review and prepare it again.")}
                 guard reviewFresh else{throw AppFailure("Review expired. Refresh the terms before approving.")}
@@ -426,6 +439,7 @@ struct OperationReview:View {
                         recipient:request["recipient"] as? String,assetID:request["asset_id"] as? String,
                         collectionID:request["collection_id"] as? String,serial:request["serial"] as? String,
                         status:"Submitted · settlement not verified",extra:TokenSwap.receipt(request:request,review:checked,site:siteOrigin)
+                            .merging(stake.map {$0.historyFields(site:siteOrigin)} ?? [:]) {$1}
                             .merging(await TradeReceived.signingFields(request:request,plan:signPlan,owner:wallet.address,items:data.holdings)) {$1})
                 }
                 submittedID=signID
@@ -434,7 +448,9 @@ struct OperationReview:View {
                 let action=request["action"] as? String
                 WalletActivityNotifications.sent(txid:signID,fee:checked?["fee_micronoid"] as? String,recipient:request["recipient"] as? String,item:item,
                     title:stake != nil ? "Stake sent" : action == "transfer_nft" ? "NFT sent" : action == "transfer_token" ? "Tokens sent" : action == "trade" ? "Swap sent" : "Transaction sent")
-                if ["transfer_nft","transfer_token"].contains(action ?? "") {SendOutcome.finish("Sent "+(item ?? "item")+" · confirming");dismiss()}
+                // Build 98/295 (owner 14 Dec): a stake says what it did ("Locked 230 ONE"), not "Sent 230 Token".
+                if let stake {SendOutcome.finish(L10n.f("Locked %@ · confirming",stake.amountLabel(name:TokenNames.name(stake.asset))));dismiss()}
+                else if ["transfer_nft","transfer_token"].contains(action ?? "") {SendOutcome.finish("Sent "+(item ?? "item")+" · confirming");dismiss()}
                 onSubmitted?(signID)
             }catch{if active(token){self.error=error.localizedDescription+(self.operation==nil ? " Any saved authorization remains available in Send." : " No authorization was started.")}}
         }

@@ -1,6 +1,19 @@
 import Foundation
 
 enum ReviewDisplay {
+    /// Every field of a checked review that can be shown, in the order shown.
+    static let reviewKeys=["seller","ask_micronoid","listing_expiry_height","asset_id","collection_id","serial","last_serial","noid_debit_micronoid","noid_credit_micronoid","fee_micronoid","fee_limit_micronoid","reserve_deposit_micronoid","initial_buy_cost_micronoid","redemption_micronoid","quoted_output","minimum_output","valid_until"]
+    /// Build 98/295: the lines kept in view on a review. Everything else sits under Technical details.
+    static func keyLines(action:String,stake:Bool)->Set<String> {
+        if stake {return ["fee_micronoid"]}
+        switch action {
+        case "trade": return ["gross_input","quoted_output","minimum_output","fee_micronoid"]
+        case "transfer_token": return ["recipient","units","fee_micronoid"]
+        case "transfer_nft": return ["recipient","serial","fee_micronoid"]
+        case "buy_nft","list_nft": return ["serial","seller","ask_micronoid","noid_debit_micronoid","fee_micronoid"]
+        default: return ["noid_debit_micronoid","fee_micronoid"]
+        }
+    }
     static func requestValue(_ value:Any,key:String,action:String)->String {
         if key=="units",action=="transfer_token",let raw=value as? String,
            let quantity=Amounts.format(raw) {

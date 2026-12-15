@@ -256,7 +256,16 @@ enum NodeWork {
                     return ["stage":"included","receipt":checked,"receipt_hex":cached.hex]
                 }
                 if evidence==nil {
-                    let location=try DeviceNodeBridge.call(["op":"transaction_status","txid":transactionID])
+                    // Build 100/297 (owner's stake stuck on "18 of 18", 14 Dec): our node's RPC serves a bare block without
+                    // native-asset openings, so a block holding a token lock can't be decoded from it (MissingOpening). Then
+                    // the same lookup is made once from mainnet peers, which send the whole block body. Either answer is still
+                    // checked by the receipt check below against this phone's own verified chain.
+                    let location:[String:Any]
+                    do { location=try DeviceNodeBridge.call(["op":"transaction_status","txid":transactionID]) }
+                    catch where error.localizedDescription.contains("MissingOpening") {
+                        location=try DeviceNodeBridge.call(["op":"transaction_status","txid":transactionID,"paranoid_mode":true,
+                                                            "artifacts":artifacts.path,"data_dir":directory.path])
+                    }
                     guard location["txid"] as? String==transactionID,let stage=location["stage"] as? String else{throw AppFailure("Transaction lookup identity mismatch.")}
                     if stage != "included" {
                         guard ["unknown","in_mempool","body_pruned"].contains(stage) else{throw AppFailure("Unknown transaction status.")}

@@ -1,4 +1,5 @@
 import XCTest
+import UIKit
 @testable import Paranoid
 
 /// Owner, 8 Dec (17:04): one-tap connect, as convenient as possible without loosening anything. "Back to site" only for
@@ -166,4 +167,62 @@ final class WalletLinkConvenienceTests: XCTestCase {
         XCTAssertTrue(ReviewRefresh.tipMoved(E(errorDescription: "Reviewed parent is not the device's verified tip. Refresh markets and review again")))
         XCTAssertFalse(ReviewRefresh.tipMoved(E(errorDescription: "Device node synchronization did not verify a parent")))
     }
+
+    /// Build 98/295 (owner 14 Dec): a stake reads "Locked 230 ONE" with a bar to the unlock block.
+    func testStakeHistoryReadsAsALock() {
+        let row: [String: Any] = ["local_kind": "Stake", "stake_asset": SiteStake.oneAsset, "stake_units": "230000000", "stake_unlock": "416943"]
+        XCTAssertEqual(HistoryRows.summary(row), "Locked 230 ONE")
+        XCTAssertEqual(HistoryRows.summary(row, hideAmounts: true), "Locked ONE")
+        XCTAssertEqual(StakeHistoryCard.progress(start: 396753, unlock: 416943, tip: 396753), 0)
+        XCTAssertEqual(StakeHistoryCard.progress(start: 396753, unlock: 416943, tip: 406848), 0.5, accuracy: 0.001)
+        XCTAssertEqual(StakeHistoryCard.progress(start: 396753, unlock: 416943, tip: 500000), 1)
+        XCTAssertEqual(StakeHistoryCard.progress(start: nil, unlock: 416943, tip: 400000), 0)
+        XCTAssertEqual(StakeHistoryCard.remaining(unlock: 416943, tip: 416943), "Unlocked · spendable again")
+        XCTAssertTrue(StakeHistoryCard.remaining(unlock: 416943, tip: 396753).hasPrefix("About 7 days left"))
+        XCTAssertNil(TokenNames.name(String(repeating: "ab", count: 32)))
+        let stake = SiteStake(asset: SiteStake.oneAsset, units: "230000000", unlockHeight: 416943)
+        XCTAssertEqual(stake.historyFields(site: "https://parano1dworld.com")["stake_unlock"], "416943")
+        XCTAssertEqual(stake.amountLabel(name: "ONE"), "230 ONE")
+    }
+
+    /// Build 98/295 (owner 14 Dec): a link survives a short lock; past the person's setting it ends on both sides.
+    func testLinkLockGrace() {
+        XCTAssertEqual(LinkLockGrace.defaultSeconds, 900)
+        let locked = Date(timeIntervalSince1970: 1_000_000)
+        XCTAssertFalse(LinkLockGrace.expired(seconds: 900, lockedAt: locked.timeIntervalSince1970, now: locked.addingTimeInterval(899)))
+        XCTAssertTrue(LinkLockGrace.expired(seconds: 900, lockedAt: locked.timeIntervalSince1970, now: locked.addingTimeInterval(901)))
+        XCTAssertFalse(LinkLockGrace.expired(seconds: -1, lockedAt: locked.timeIntervalSince1970, now: locked.addingTimeInterval(86_000)))
+        XCTAssertFalse(LinkLockGrace.expired(seconds: 900, lockedAt: nil, now: locked))
+        XCTAssertEqual(LinkLockGrace.choices, [0, 120, 900, 3600, -1])
+    }
+
+    /// Build 99/296 (owner 14 Dec, approved mockup): one-line history rows, swaps as "x → y", day groups, filters.
+    func testCompactHistoryRows() {
+        let one = SiteStake.oneAsset
+        let swap: [String: Any] = ["local_kind": "Swap", "swap_side": "buy", "swap_asset": one, "swap_noid_micronoid": "50000000", "swap_received_units": "558893998"]
+        XCTAssertEqual(HistoryRows.compact(swap).title, "50 NOID → 558.893998 ONE")
+        XCTAssertNil(HistoryRows.compact(swap).amount)
+        var unverified = swap; unverified["swap_received_units"] = nil
+        XCTAssertEqual(HistoryRows.swapLine(unverified), "50 NOID → ONE")
+        XCTAssertEqual(HistoryRows.swapLine(swap, hideAmounts: true), "NOID → ONE")
+        XCTAssertTrue(HistoryFilter.swaps.matches(swap))
+        XCTAssertFalse(HistoryFilter.sent.matches(swap))
+        let stake: [String: Any] = ["local_kind": "Stake", "stake_asset": one, "stake_units": "230000000"]
+        XCTAssertTrue(HistoryFilter.stakes.matches(stake))
+        let now = Date()
+        XCTAssertEqual(HistoryRows.dayLabel(["timestamp": NSNumber(value: now.timeIntervalSince1970)], now: now), "Today")
+        XCTAssertEqual(HistoryRows.dayLabel(["timestamp": NSNumber(value: now.timeIntervalSince1970 - 86_400)], now: now), "Yesterday")
+        XCTAssertEqual(HistoryRows.dayLabel([:], now: now), "Earlier")
+    }
+
+    /// Build 99/296 (owner 14 Dec): an NFT saved as a profile picture is a 400 × 400 centre crop.
+    func testProfilePictureIsSquareFor400() {
+        XCTAssertEqual(NFTProfilePicture.crop(for: CGSize(width: 1000, height: 600)), CGRect(x: 200, y: 0, width: 600, height: 600))
+        XCTAssertEqual(NFTProfilePicture.crop(for: CGSize(width: 500, height: 800)), CGRect(x: 0, y: 150, width: 500, height: 500))
+        let art = UIGraphicsImageRenderer(size: CGSize(width: 300, height: 120)).image { c in UIColor.green.setFill(); c.fill(CGRect(x: 0, y: 0, width: 300, height: 120)) }
+        let picture = NFTProfilePicture.render(art)
+        XCTAssertEqual(picture.size, CGSize(width: 400, height: 400))
+        XCTAssertEqual(picture.scale, 1)
+    }
 }
+

@@ -142,6 +142,41 @@ actor LocalPaymentHistory {
 }
 
 enum HistoryRows {
+    /// Build 99/296 (owner 14 Dec, approved mockup): one-line rows. NOID in or out shows its amount on the right; a swap
+    /// reads "50 NOID → 558.89 ONE" (the received side only once verified on this phone, "about" while pending).
+    static func compact(_ row:[String:Any],hideAmounts:Bool=false)->(title:String,amount:String?,incoming:Bool) {
+        if row["local_kind"] as? String == "Swap",let line=swapLine(row,hideAmounts:hideAmounts) {return (line,nil,false)}
+        let text=summary(row,hideAmounts:hideAmounts)
+        for (word,incoming) in [("Received ",true),("Sent ",false)] where text.hasPrefix(word) {
+            let rest=String(text.dropFirst(word.count))
+            if rest.hasSuffix(" NOID"),rest.first?.isNumber == true {
+                return (L10n.t(String(word.dropLast())),(incoming ? "+" : "−")+rest,incoming)
+            }
+        }
+        return (L10n.t(text),nil,false)
+    }
+    static func swapLine(_ row:[String:Any],hideAmounts:Bool=false)->String? {
+        guard let side=row["swap_side"] as? String else {return nil}
+        let name=row["swap_token_name"] as? String ?? TokenNames.name((row["swap_asset"] as? String) ?? (row["asset_id"] as? String)) ?? L10n.t("token")
+        if hideAmounts {return side=="buy" ? "NOID → "+name : name+" → NOID"}
+        let noid=Amounts.format(row["swap_noid_micronoid"] as? String ?? "")
+        if side=="buy" {
+            let paid=noid.map {$0+" NOID"} ?? "NOID"
+            if let got=Amounts.format(row["swap_received_units"] as? String ?? "") {return paid+" → "+got+" "+name}
+            if phase(row)=="Pending",let quoted=Amounts.format(row["swap_token_units"] as? String ?? "") {return paid+" → "+L10n.f("about %@",quoted)+" "+name}
+            return paid+" → "+name
+        }
+        let sold=Amounts.format(row["swap_gross_input"] as? String ?? "").map {$0+" "+name} ?? name
+        return sold+" → "+(noid.map {L10n.f("about %@",$0)+" NOID"} ?? "NOID")
+    }
+    /// "Today", "Yesterday" or the date, for the history's day groups.
+    static func dayLabel(_ row:[String:Any],now:Date=Date())->String {
+        guard let stamp=(row["timestamp"] as? NSNumber)?.doubleValue else {return "Earlier"}
+        let date=Date(timeIntervalSince1970:stamp),calendar=Calendar.current
+        if calendar.isDate(date,inSameDayAs:now) {return "Today"}
+        if let y=calendar.date(byAdding:.day,value:-1,to:now),calendar.isDate(date,inSameDayAs:y) {return "Yesterday"}
+        return date.formatted(date:.abbreviated,time:.omitted)
+    }
     static func merge(_ previous:[[String:Any]],_ current:[[String:Any]]) -> [[String:Any]] {
         var rows:[String:[String:Any]]=[:]
         for row in previous+current {
@@ -197,6 +232,11 @@ enum HistoryRows {
     static func displayStatus(_ status:String,confirmations:String?) -> String {
         if status.hasPrefix("Authorized locally") { return confirmations.map { "Confirming · "+$0 } ?? "Sent · waiting for its first block" }
         if status.hasPrefix("Included · awaiting") { return "Confirming · "+(confirmations ?? "in a block")+" · verified on this phone" }
+        // Build 100/297 (owner 14 Dec, the stake stuck on "18 of 18"): past finality the transaction is final on chain;
+        // the line says so, and that this phone's own receipt check (which settles the record) is still to come.
+        if status.hasPrefix("In block "),let c=confirmations,c.hasPrefix("\(PendingLedger.finalityBlocks) of \(PendingLedger.finalityBlocks)") {
+            return "Final on chain · this phone's own receipt check is still pending"
+        }
         if status.hasPrefix("In block ") { return confirmations.map { "Confirming · "+$0+" · inside your verified balance" } ?? status }
         if status.hasPrefix("Finalized · verified") { return "Confirmed · verified on this phone" }
         if status.hasPrefix("Authorization expired") { return "Not confirmed in time · checking whether it went through" }
@@ -214,10 +254,16 @@ enum HistoryRows {
             return "Sent NFT" + ((row["serial"] as? String).map {" #"+$0} ?? "")
         }
         if row["local_kind"] as? String == "Token sent" {return "Sent native token"}
+        // Build 98/295 (owner 14 Dec): a stake reads as what it is.
+        if row["local_kind"] as? String == "Stake" {
+            let name=TokenNames.name((row["stake_asset"] as? String) ?? (row["asset_id"] as? String)) ?? L10n.t("tokens")
+            if !hideAmounts,let shown=Amounts.format(row["stake_units"] as? String ?? "") {return L10n.f("Locked %@ %@",shown,name)}
+            return L10n.f("Locked %@",name)
+        }
         if row["local_kind"] as? String == "Swap",let side=row["swap_side"] as? String {
             // Build 94/292 (owner 13 Dec): the amount shown is the one verified on this phone, never the quote. The quote
             // shows only with "about", only while the swap is pending.
-            let name=row["swap_token_name"] as? String ?? L10n.t("token")
+            let name=row["swap_token_name"] as? String ?? TokenNames.name((row["swap_asset"] as? String) ?? (row["asset_id"] as? String)) ?? L10n.t("token")
             if side=="buy" {
                 if !hideAmounts,let units=row["swap_received_units"] as? String,let shown=Amounts.format(units) {return L10n.f("Bought %@ %@",shown,name)}
                 if phase(row)=="Pending",!hideAmounts,let quoted=Amounts.format(row["swap_token_units"] as? String ?? "") {return L10n.f("Buying about %@ %@",quoted,name)}
@@ -290,5 +336,28 @@ enum HistoryRows {
             if spent>received {return "NOID sent"}
         }
         return "Transaction"
+    }
+}
+
+/// Build 98/295: token names by token ID. Home learns them from each token's verified metadata (the older list is keyed
+/// by metadata hash, which the history and notifications don't have). Display only; never used to decide anything.
+enum TokenNames {
+    static let key = "asset.tokenNamesByAsset.v1"
+    static func load() -> [String: String] {
+        guard let data = UserDefaults.standard.data(forKey: key), let names = try? JSONDecoder().decode([String: String].self, from: data) else { return [:] }
+        return names
+    }
+    static func name(_ asset: String?) -> String? {
+        guard let asset, asset.count == 64 else { return nil }
+        if let name = load()[asset], !name.isEmpty { return String(name.prefix(24)) }
+        return asset == SiteStake.oneAsset ? "ONE" : nil
+    }
+    static func remember(asset: String, name: String) {
+        let clean = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard asset.count == 64, !clean.isEmpty else { return }
+        var names = load()
+        guard names[asset] != clean else { return }
+        names[asset] = String(clean.prefix(24))
+        if names.count <= 512, let data = try? JSONEncoder().encode(names) { UserDefaults.standard.set(data, forKey: key) }
     }
 }

@@ -1072,11 +1072,13 @@ struct WalletHome: View {
             tokenNames=Dictionary(uniqueKeysWithValues:tokenPositions.compactMap { item in
                 saved[item.text("metadata_hash")].map {(item.asset,$0)}
             })
+            for (asset,name) in tokenNames {TokenNames.remember(asset:asset,name:name)}
             guard externalMedia && !wallet.offlineMode && !wallet.locked else{return}
             for item in tokenPositions {
                 guard !Task.isCancelled else {return}
                 if let display=try? await AssetMedia.shared.load(hash:item.text("metadata_hash")), !Task.isCancelled {
                     tokenNames[item.asset]=display.name
+                    TokenNames.remember(asset:item.asset,name:display.name)
                     var names=(try? JSONDecoder().decode([String:String].self,from:rawTokenNames)) ?? [:]
                     names[item.text("metadata_hash")]=display.name
                     if names.count<=512,let bytes=try? JSONEncoder().encode(names) {rawTokenNames=bytes}

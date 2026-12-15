@@ -284,6 +284,9 @@ struct ActivityView: View {
     @State private var localRows:[[String:Any]]=[]
     private let historyClock=Timer.publish(every:30,on:.main,in:.common).autoconnect()
     private var displayedRows:[[String:Any]] {HistoryRows.merge(transactions,localRows)}
+    /// Build 99/296 (owner 14 Dec, approved mockup): filter chips and day groups.
+    @State private var filter:HistoryFilter = .all
+    private var filteredRows:[[String:Any]] {displayedRows.filter {filter.matches($0)}}
     @AppStorage(DisplayStyle.storageKey) private var appDisplayStyle="system"
     @EnvironmentObject private var wallet: WalletState
     @EnvironmentObject private var node: DeviceNode
@@ -353,7 +356,12 @@ struct ActivityView: View {
                     if displayedRows.isEmpty { Text(L10n.t(error)).font(Theme.footnote).foregroundStyle(.orange) }
                     else { Label("Couldn’t update just now · showing saved history", systemImage: "clock.arrow.circlepath").font(Theme.caption).foregroundStyle(Theme.secondary) }
                 }
-                ForEach(Array(displayedRows.prefix(embedded ? 5 : visibleCount).enumerated()), id: \.element.stableRowID) { _, transaction in
+                HistoryFilterChips(filter:$filter)
+                let shownRows=Array(filteredRows.prefix(embedded ? 5 : visibleCount))
+                ForEach(Array(shownRows.enumerated()), id: \.element.stableRowID) { index, transaction in
+                    if index==0 || HistoryRows.dayLabel(transaction) != HistoryRows.dayLabel(shownRows[index-1]) {
+                        Text(L10n.t(HistoryRows.dayLabel(transaction))).font(Theme.caption.weight(.semibold)).foregroundStyle(Theme.secondary).padding(.top,4)
+                    }
                     if let id = transaction["txid"] as? String, id.count == 64, Data(hex: id)?.count == 32 {
                         ActivityTransactionRow(transaction:transaction,id:id,hideAmounts:wallet.hideBalances,isExpanded:Binding(
                             get:{expandedIDs.contains(id)},
@@ -364,8 +372,8 @@ struct ActivityView: View {
                         .transaction { $0.animation = nil }
                     }
                 }
-                if displayedRows.count > (embedded ? 5 : visibleCount) {
-                    let remaining = displayedRows.count - (embedded ? 5 : visibleCount)
+                if filteredRows.count > (embedded ? 5 : visibleCount) {
+                    let remaining = filteredRows.count - (embedded ? 5 : visibleCount)
                     Group {
                         if embedded {
                             NavigationLink {ActivityView()} label: {showMoreLabel(remaining)}
@@ -446,10 +454,19 @@ private struct ActivityTransactionRow:View {
         if title.contains("sent") || title.contains("transfer") {return "arrow.up.right"}
         return "clock.arrow.circlepath"
     }
+    /// Build 98/295: a stake or a swap leads with its token's icon.
+    private var headerAsset:String? {
+        switch transaction["local_kind"] as? String {
+        case "Stake": return (transaction["stake_asset"] as? String) ?? (transaction["asset_id"] as? String)
+        case "Swap": return (transaction["swap_asset"] as? String) ?? (transaction["asset_id"] as? String)
+        default: return nil
+        }
+    }
+    private var compact:(title:String,amount:String?,incoming:Bool) {HistoryRows.compact(transaction,hideAmounts:hideAmounts)}
     private var subtitle:String {
         let date: String
         if let stamp=transaction["timestamp"] as? NSNumber {
-            date=Date(timeIntervalSince1970:stamp.doubleValue).formatted(date:.abbreviated,time:.shortened)
+            date=Date(timeIntervalSince1970:stamp.doubleValue).formatted(date:.omitted,time:.shortened)
         } else if let height=transaction["height"] as? NSNumber {date="Block "+height.intValue.formatted()}
         else {date="Date unavailable"}
         if let (_,address)=HistoryRows.counterparty(transaction) {return date+" · "+SaveableAddress.shortened(address)}
@@ -460,21 +477,27 @@ private struct ActivityTransactionRow:View {
             ActivityTransactionDetails(transaction:transaction,id:id)
                 .padding(.top,10)
         } label: {
+            // Build 99/296 (owner 14 Dec, approved mockup): one line: icon, what happened, time; the amount on the right,
+            // or a status pill only when something is pending or failed. Swaps read "50 NOID → 558.89 ONE" with both logos.
             HStack(spacing:12) {
-                Image(systemName:directionIcon).font(.system(size:16,weight:.medium))
-                    .foregroundStyle(Theme.mint).frame(width:26)
-                VStack(alignment:.leading,spacing:3) {
-                    Text(HistoryRows.summary(transaction,hideAmounts:hideAmounts)).font(Theme.subheadline.weight(.semibold)).lineLimit(1)
+                if transaction["local_kind"] as? String == "Swap" {SwapPairIcon(row:transaction,size:30)}
+                else if let asset=headerAsset {HistoryAssetIcon(asset:asset,size:32).frame(width:32)}
+                else {Image(systemName:directionIcon).font(.system(size:15,weight:.semibold))
+                    .foregroundStyle(Theme.mint).frame(width:32,height:32).background(Circle().fill(Theme.soft))}
+                VStack(alignment:.leading,spacing:2) {
+                    Text(compact.title).font(Theme.subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
                     Text(L10n.t(subtitle)).font(Theme.caption2).foregroundStyle(Theme.secondary).lineLimit(1)
                 }
                 Spacer(minLength:4)
                 if let phase=HistoryRows.phase(transaction) {
-                    Text(phase).font(Theme.caption.weight(.semibold)).foregroundStyle(phase == "Failed" ? Color.red : Color.orange)
-                        .padding(.horizontal,8).padding(.vertical,3).background(Capsule().stroke(phase == "Failed" ? Color.red : Color.orange,lineWidth:0.8))
+                    Text(L10n.t(phase)).font(Theme.caption2.weight(.semibold)).foregroundStyle(phase == "Failed" ? Color.red : Color.orange)
+                        .padding(.horizontal,8).padding(.vertical,3).background(Capsule().fill((phase == "Failed" ? Color.red : Color.orange).opacity(0.14)))
+                } else if let amount=compact.amount {
+                    Text(amount).font(Theme.subheadline.weight(.semibold)).foregroundStyle(compact.incoming ? Theme.mint : Color.primary).lineLimit(1)
                 }
             }.contentShape(Rectangle())
         }
-        .padding(.horizontal,14).padding(.vertical,10)
+        .padding(.horizontal,12).padding(.vertical,8)
         .themedCard(14)
         .accessibilityHint(isExpanded ? "Collapse transaction details" : "Expand transaction details")
     }
@@ -485,11 +508,9 @@ private struct ActivityTransactionDetails:View {
     let id:String
     @EnvironmentObject private var wallet:WalletState
     @EnvironmentObject private var node:DeviceNode
-    var body:some View {
+    private var kind:String {transaction["local_kind"] as? String ?? ""}
+    @ViewBuilder private var technical:some View {
         VStack(alignment:.leading,spacing:10) {
-            if let status=transaction["local_status"] as? String {Text(HistoryRows.displayStatus(status,confirmations:PendingLedger.confirmationText(id:transaction["txid"] as? String ?? id,verifiedHeight:node.verifiedHeight))).font(Theme.caption).foregroundStyle(Theme.secondary)}
-            else {Text("Explorer-reported activity · verify a receipt before relying on settlement").font(Theme.caption).foregroundStyle(Theme.secondary)}
-            if let (prefix,address)=HistoryRows.counterparty(transaction) {SaveableAddress(address:address,prefix:prefix)}
             if let collection=transaction["collection_id"] as? String {LabeledContent("Collection",value:collection).font(Theme.caption)}
             if let serial=transaction["serial"] as? String {LabeledContent("NFT number",value:serial).font(Theme.caption)}
             if let asset=transaction["asset_id"] as? String {LabeledContent("Token ID",value:asset).font(Theme.caption)}
@@ -571,6 +592,22 @@ private struct ActivityTransactionDetails:View {
             NavigationLink("Verify payment receipt") {ReceiptVerificationView(transactionID:id)}
         }.frame(maxWidth:.infinity,alignment:.leading)
     }
+    var body:some View {
+        VStack(alignment:.leading,spacing:10) {
+            if let status=transaction["local_status"] as? String {Text(HistoryRows.displayStatus(status,confirmations:PendingLedger.confirmationText(id:transaction["txid"] as? String ?? id,verifiedHeight:node.verifiedHeight))).font(Theme.caption).foregroundStyle(Theme.secondary)}
+            else {Text("Explorer-reported activity · verify a receipt before relying on settlement").font(Theme.caption).foregroundStyle(Theme.secondary)}
+            // Build 98/295 (owner 14 Dec, approved mockup): a stake or a swap opens as a plain card with the asset's icon;
+            // the technical lines stay one tap away.
+            if kind=="Stake" || (kind=="Swap" && transaction["swap_side"] != nil) {
+                if kind=="Stake" {StakeHistoryCard(row:transaction,tip:node.verifiedHeight)} else {SwapHistoryCard(row:transaction)}
+                DisclosureGroup("Details") {technical.padding(.top,6)}.font(Theme.caption).tint(Theme.mint)
+            } else {
+                // Build 99/296: who it was with and the two checks stay in view; the rest is one tap away.
+                if let (prefix,address)=HistoryRows.counterparty(transaction) {SaveableAddress(address:address,prefix:prefix)}
+                DisclosureGroup("Details") {technical.padding(.top,6)}.font(Theme.caption).tint(Theme.mint)
+            }
+        }.frame(maxWidth:.infinity,alignment:.leading)
+    }
 }
 
 /// This phone's own payment rows, kept while the app runs, so leaving and reopening Activity shows pending
@@ -580,4 +617,175 @@ private struct ActivityTransactionDetails:View {
 /// rows keep their identity across refreshes (txid), so the list doesn't redraw every row when one moves.
 extension Dictionary where Key == String, Value == Any {
     var stableRowID: String { (self["txid"] as? String) ?? (self["timestamp"].map { "\($0)" } ?? UUID().uuidString) }
+}
+
+/// Build 98/295: the asset's own icon (validated on-chain metadata image), NOID's coin, or a neutral mark.
+struct HistoryAssetIcon: View {
+    let asset: String?
+    var size: CGFloat = 36
+    @EnvironmentObject private var live: LiveData
+    @EnvironmentObject private var wallet: WalletState
+    @AppStorage("externalMedia") private var artwork = true
+    var body: some View {
+        if let asset, let item = live.holdings.first(where: { $0.type == "token" && $0.asset == asset })
+            ?? live.markets.first(where: { $0.type == "token" && $0.asset == asset }) {
+            AssetRowIcon(item: item, size: size, enabled: artwork && !wallet.locked, allowNetwork: !wallet.offlineMode)
+        } else if asset == nil {
+            Image("NOIDCoin").resizable().scaledToFit().frame(width: size, height: size)
+        } else {
+            Image(systemName: "circle.hexagongrid").font(.system(size: size * 0.42)).foregroundStyle(Theme.mint)
+                .frame(width: size, height: size).background(Theme.soft).clipShape(RoundedRectangle(cornerRadius: 10))
+        }
+    }
+}
+
+/// Build 98/295: a stake in the history. The lock, a bar from the block it went into to the unlock block, and the
+/// three facts that matter. Heights are this phone's verified ones; nothing here comes from the website.
+struct StakeHistoryCard: View {
+    let row: [String: Any]
+    let tip: UInt64?
+    static func progress(start: UInt64?, unlock: UInt64, tip: UInt64?) -> Double {
+        guard let start, let tip, unlock > start else { return 0 }
+        if tip >= unlock { return 1 }
+        return tip <= start ? 0 : Double(tip - start) / Double(unlock - start)
+    }
+    static func remaining(unlock: UInt64, tip: UInt64?, now: Date = Date()) -> String {
+        guard let tip else { return L10n.f("Unlocks at block %@", unlock.formatted()) }
+        if tip >= unlock { return L10n.t("Unlocked · spendable again") }
+        let blocks = unlock - tip
+        let date = now.addingTimeInterval(Double(blocks) * 30)
+        let days = Double(blocks) * 30 / 86_400
+        let left = days >= 1 ? L10n.f("About %@ days left", String(Int(days.rounded()))) : L10n.f("About %@ hours left", String(max(1, Int((days * 24).rounded()))))
+        return left + " · " + L10n.f("unlocks about %@", date.formatted(.dateTime.month(.abbreviated).day()))
+    }
+    var body: some View {
+        let asset = (row["stake_asset"] as? String) ?? (row["asset_id"] as? String)
+        let unlock = UInt64(row["stake_unlock"] as? String ?? "")
+        let start = (row["height"] as? NSNumber)?.uint64Value
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 10) {
+                HistoryAssetIcon(asset: asset, size: 34)
+                    .overlay(alignment: .bottomTrailing) {
+                        Image(systemName: "lock.fill").font(.system(size: 9, weight: .bold)).foregroundStyle(Theme.background)
+                            .padding(3).background(Circle().fill(Theme.mint)).offset(x: 4, y: 4)
+                    }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(HistoryRows.summary(row)).font(Theme.subheadline.weight(.semibold))
+                    Text("Stays in your wallet").font(Theme.caption2).foregroundStyle(Theme.secondary)
+                }
+            }
+            if let unlock {
+                HStack {
+                    Text(start.map { L10n.f("Locked at #%@", $0.formatted()) } ?? L10n.t("Waiting for its block"))
+                    Spacer()
+                    Text(L10n.f("Unlocks #%@", unlock.formatted()))
+                }.font(Theme.caption2).foregroundStyle(Theme.secondary)
+                ProgressView(value: Self.progress(start: start, unlock: unlock, tip: tip)).tint(Theme.mint)
+                Text(Self.remaining(unlock: unlock, tip: tip)).font(Theme.caption2).foregroundStyle(Theme.secondary)
+            }
+            VStack(spacing: 6) {
+                LabeledContent("Stays at", value: L10n.t("Your wallet"))
+                LabeledContent("Early unlock", value: L10n.t("Not possible"))
+                if let site = (row["site_origin"] as? String).flatMap({ URL(string: $0)?.host }) { LabeledContent("Asked by", value: site) }
+            }.font(Theme.caption).padding(10).background(Theme.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        }
+    }
+}
+
+/// Build 98/295: a swap in the history: what was paid and what arrived, each with its icon. "Got" is the amount this
+/// phone verified; until then it shows the quote with "about" and says it isn't verified yet.
+struct SwapHistoryCard: View {
+    let row: [String: Any]
+    @EnvironmentObject private var wallet: WalletState
+    private func tile(_ title: String, _ value: String, asset: String?, strong: Bool) -> some View {
+        VStack(spacing: 4) {
+            HistoryAssetIcon(asset: asset, size: 28)
+            Text(title).font(Theme.caption2).foregroundStyle(Theme.secondary)
+            Text(value).font(Theme.caption.weight(.semibold)).foregroundStyle(strong ? Theme.mint : Color.primary)
+                .lineLimit(1).minimumScaleFactor(0.7)
+        }.frame(maxWidth: .infinity).padding(10)
+            .background((strong ? Theme.mint.opacity(0.10) : Theme.secondary.opacity(0.08)), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+    }
+    var body: some View {
+        let buy = row["swap_side"] as? String == "buy"
+        let asset = (row["swap_asset"] as? String) ?? (row["asset_id"] as? String)
+        let name = (row["swap_token_name"] as? String) ?? TokenNames.name(asset) ?? L10n.t("token")
+        let noid = Amounts.format(row["swap_noid_micronoid"] as? String ?? "")
+        let quoted = Amounts.format(row["swap_token_units"] as? String ?? "")
+        let received = Amounts.format(row["swap_received_units"] as? String ?? "")
+        let sold = Amounts.format(row["swap_gross_input"] as? String ?? "")
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                if buy {
+                    tile(L10n.t("You paid"), wallet.amount((noid ?? "—") + " NOID"), asset: nil, strong: false)
+                } else {
+                    tile(L10n.t("You paid"), wallet.amount((sold ?? "—") + " " + name), asset: asset, strong: false)
+                }
+                Image(systemName: "arrow.right").font(Theme.caption).foregroundStyle(Theme.secondary)
+                if buy {
+                    if let received { tile(L10n.t("You got"), wallet.amount(received + " " + name), asset: asset, strong: true) }
+                    else { tile(L10n.t("About"), wallet.amount((quoted ?? "—") + " " + name), asset: asset, strong: false) }
+                } else {
+                    tile(L10n.t("About"), wallet.amount((noid ?? "—") + " NOID"), asset: nil, strong: false)
+                }
+            }
+            VStack(spacing: 6) {
+                if buy, received == nil { LabeledContent("Received", value: L10n.t("Not yet verified")) }
+                if buy, received != nil, let quoted { LabeledContent("Quoted before", value: wallet.amount(quoted + " " + name)) }
+                if let site = (row["site_origin"] as? String).flatMap({ URL(string: $0)?.host }) { LabeledContent("Asked by", value: site) }
+            }.font(Theme.caption).padding(10).background(Theme.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        }
+    }
+}
+
+/// Build 99/296: the history's filter chips.
+enum HistoryFilter: String, CaseIterable, Identifiable {
+    case all = "All", sent = "Sent", received = "Received", swaps = "Swaps", stakes = "Stakes"
+    var id: String { rawValue }
+    func matches(_ row: [String: Any]) -> Bool {
+        let kind = row["local_kind"] as? String ?? ""
+        let title = HistoryRows.summary(row).lowercased()
+        switch self {
+        case .all: return true
+        case .swaps: return kind == "Swap"
+        case .stakes: return kind == "Stake"
+        case .received: return kind.isEmpty ? title.hasPrefix("received") : false
+        case .sent: return kind != "Swap" && kind != "Stake" && !title.hasPrefix("received")
+        }
+    }
+}
+struct HistoryFilterChips: View {
+    @Binding var filter: HistoryFilter
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                ForEach(HistoryFilter.allCases) { item in
+                    Button { filter = item } label: {
+                        Text(L10n.t(item.rawValue)).font(Theme.caption.weight(.semibold))
+                            .foregroundStyle(filter == item ? Theme.mint : Theme.secondary)
+                            .padding(.horizontal, 12).padding(.vertical, 5)
+                            .background(Capsule().fill(filter == item ? Theme.soft : Color.clear))
+                            .overlay(Capsule().stroke(filter == item ? Theme.mint : Theme.secondary.opacity(0.35), lineWidth: 0.8))
+                    }.buttonStyle(.plain).accessibilityAddTraits(filter == item ? .isSelected : [])
+                }
+            }
+        }
+    }
+}
+/// Build 99/296 (owner 14 Dec: "official token logos … swap x for y with logos"): the paid asset's logo with the
+/// received asset's logo over its corner. Logos are each token's validated on-chain image; NOID is its coin.
+struct SwapPairIcon: View {
+    let row: [String: Any]
+    var size: CGFloat = 30
+    var body: some View {
+        let buy = row["swap_side"] as? String == "buy"
+        let token = (row["swap_asset"] as? String) ?? (row["asset_id"] as? String)
+        ZStack(alignment: .bottomTrailing) {
+            HistoryAssetIcon(asset: buy ? nil : token, size: size * 0.8)
+                .frame(width: size, height: size, alignment: .topLeading)
+            HistoryAssetIcon(asset: buy ? token : nil, size: size * 0.62)
+                .overlay(RoundedRectangle(cornerRadius: 8).stroke(Theme.background, lineWidth: 2))
+                .offset(x: 4, y: 4)
+        }.frame(width: size + 4, height: size + 4)
+    }
 }

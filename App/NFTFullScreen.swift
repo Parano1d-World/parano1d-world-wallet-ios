@@ -45,6 +45,8 @@ struct NFTFullScreenView: View {
                             if !AppSidebar.enabled {
                                 Button("Save as wallpaper", systemImage: "iphone") { save(NFTWallpaper.render(image)) }
                             }
+                            // Build 99/296 (owner 14 Dec): a square 400 × 400 copy, centred for X's round crop.
+                            Button("Save as profile picture", systemImage: "person.crop.circle") { save(NFTProfilePicture.render(image)) }
                             ShareLink(item: Image(uiImage: image), preview: SharePreview(title, image: Image(uiImage: image))) {
                                 Label("Share", systemImage: "square.and.arrow.up")
                             }
@@ -146,5 +148,27 @@ enum NFTWallpaper {
         let blurred = input.clampedToExtent().applyingGaussianBlur(sigma: 10).cropped(to: input.extent)
         guard let cg = CIContext(options: nil).createCGImage(blurred, from: input.extent) else { return nil }
         return UIImage(cgImage: cg)
+    }
+}
+
+/// Build 99/296 (owner 14 Dec: "sizes it for X"): a square profile picture at X's recommended 400 × 400. The artwork
+/// fills the square (centre crop for wide or tall art), so X's round crop keeps its middle. Made on the phone; nothing
+/// is uploaded.
+enum NFTProfilePicture {
+    static let side: CGFloat = 400
+    /// The part of the artwork kept: the largest centred square.
+    static func crop(for size: CGSize) -> CGRect {
+        let edge = min(size.width, size.height)
+        return CGRect(x: (size.width - edge) / 2, y: (size.height - edge) / 2, width: edge, height: edge)
+    }
+    static func render(_ art: UIImage) -> UIImage {
+        let format = UIGraphicsImageRendererFormat(); format.scale = 1; format.opaque = true
+        let crop = crop(for: art.size)
+        let scale = side / max(crop.width, 1)
+        return UIGraphicsImageRenderer(size: CGSize(width: side, height: side), format: format).image { context in
+            UIColor.black.setFill(); context.fill(CGRect(x: 0, y: 0, width: side, height: side))
+            context.cgContext.interpolationQuality = .high
+            art.draw(in: CGRect(x: -crop.minX * scale, y: -crop.minY * scale, width: art.size.width * scale, height: art.size.height * scale))
+        }
     }
 }

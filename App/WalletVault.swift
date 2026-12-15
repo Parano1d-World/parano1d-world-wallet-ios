@@ -251,7 +251,8 @@ actor WalletVault {
         guard var plain = try keychain.read(context: context) else { throw AppFailure("Create or restore a wallet first.") }
         defer { plain.resetBytes(in: 0..<plain.count) }
         _ = try readPortfolio(context)
-        if let root = identity.expectedAddress { try await ensureNoUnresolvedPayment(root: root) }
+        // Build 99/296 (owner 14 Dec): a pending payment no longer blocks this. Its signed bytes are already saved and
+        // are re-sent and settled without the key; the record is still written, read back and restored on any mismatch.
         let header = KeySeal.newHeader()
         let key = try await KeySeal.derive(passphrase, header: header)
         let sealed = try KeySeal.seal(plain, key: key, header: header)
@@ -271,7 +272,8 @@ actor WalletVault {
         guard let keychain = storage as? KeychainWalletStorage, let before = try keychain.readRaw(context: context), KeySeal.isSealed(before),
               var plain = try keychain.read(context: context) else { throw AppFailure("The key passphrase isn't on.") }
         defer { plain.resetBytes(in: 0..<plain.count) }
-        if let root = identity.expectedAddress { try await ensureNoUnresolvedPayment(root: root) }
+        // Build 99/296 (owner 14 Dec): a pending payment no longer blocks this. Its signed bytes are already saved and
+        // are re-sent and settled without the key; the record is still written, read back and restored on any mismatch.
         try keychain.updateRaw(plain, context: context)
         guard let back = try? keychain.readRaw(context: context), back == plain else {
             try? keychain.updateRaw(before, context: context)

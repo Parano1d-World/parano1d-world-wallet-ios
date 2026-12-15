@@ -212,7 +212,7 @@ import UserNotifications
             return (names("nft.collectionNames.v1")[collection] ?? "NFT")+" #"+serial
         }
         if let asset=request["asset_id"] as? String {
-            let name=names("asset.tokenNames.v1")[asset] ?? "Token"
+            let name=TokenNames.name(asset) ?? "Token"
             if !amountsHidden,let units=(request["units"] as? String) ?? (request["amount"] as? String),let shown=Amounts.format(units) {return shown+" "+name}
             return name
         }
