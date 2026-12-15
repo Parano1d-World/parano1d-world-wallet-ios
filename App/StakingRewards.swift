@@ -1,0 +1,141 @@
+import Foundation
+
+/// Build 105/302 (website handoff, 15 Dec; owner: "make
+/// sure it shows those rewards; if estimated rewards are shown make sure we display it"). Display only: staking itself
+/// is on the website, and phones only approve.
+/// - Rewards: the O1 Network Fund pays NOID straight to the wallet; nothing is claimed.
+/// - Estimate: the fund's recent daily average × this wallet's share of all staked weight, shown as an estimate.
+/// - Auto-unlock: a lock ends by itself at its unlock block; the phone says so once.
+/// The figures come from the Parano1d World explorer (a display source, like the price); balances and spending always
+/// come from this phone's own node. Nothing is asked in Parano1d mode.
+struct StakingSummary {
+    struct Payout: Identifiable { let id: String; let height: UInt64; let time: Date?; let micro: UInt64 }
+    var avgDailyMicro: Decimal?
+    var totalWeight: Decimal?
+    var weight: Decimal?
+    var payoutCount: Int = 0
+    var payoutTotalMicro: UInt64 = 0
+    var recent: [Payout] = []
+}
+
+enum StakingRewards {
+    static let fund = "o1r3djxaz54k47kr54x76cwqkhl6xqucescv943m5m8uvc5w6x7euqct3h07"
+    static let fundName = "O1 Network Fund"
+    static let rewardKey = "staking.rewardTxids.v1"
+    static let alertedKey = "staking.rewardAlerted.v1"
+    static let locksKey = "staking.knownLocks.v1"
+
+    /// A received payment this phone knows came from the fund.
+    static func isReward(_ txid: String) -> Bool { (UserDefaults.standard.stringArray(forKey: rewardKey) ?? []).contains(txid) }
+
+    static func decimal(_ value: Any?) -> Decimal? {
+        if let text = value as? String { return Decimal(string: text, locale: Locale(identifier: "en_US_POSIX")) }
+        if let number = value as? NSNumber { return number.decimalValue }
+        return nil
+    }
+
+    /// Estimated NOID a day: average × weight ÷ total (a preview adds the new weight to the total first). Nothing when
+    /// any part is missing or zero: no "0" and no guess.
+    static func estimateMicro(avg: Decimal?, weight: Decimal?, total: Decimal?, preview: Bool = false) -> (daily: Decimal, share: Decimal)? {
+        guard let avg, avg > 0, let weight, weight > 0, let total else { return nil }
+        let all = preview ? total + weight : total
+        guard all > 0 else { return nil }
+        let share = weight / all
+        return (avg * share, share)
+    }
+
+    /// The website's wording: "Estimated ≈ 0.819 NOID a day · 0.36% of all staked weight × the fund's recent average of
+    /// 230.4 NOID a day. An estimate, not a promise: the fund decides each payout."
+    static func estimateLine(daily: Decimal, share: Decimal, avg: Decimal) -> String {
+        func noid(_ micro: Decimal, _ places: Int) -> String {
+            var value = micro / 1_000_000, rounded = Decimal()
+            NSDecimalRound(&rounded, &value, places, .plain)
+            return NSDecimalNumber(decimal: rounded).stringValue
+        }
+        var percent = share * 100, roundedPercent = Decimal()
+        NSDecimalRound(&roundedPercent, &percent, 2, .plain)
+        return L10n.f("Estimated ≈ %@ NOID a day · %@%% of all staked weight × the fund's recent average of %@ NOID a day. An estimate, not a promise: the fund decides each payout.",
+                      noid(daily, 3), NSDecimalNumber(decimal: roundedPercent).stringValue, noid(avg, 1))
+    }
+
+    static func parse(mine: [String: Any], network: [String: Any]?) -> StakingSummary {
+        var summary = StakingSummary()
+        let fund = (network?["fund"] as? [String: Any]) ?? (mine["fund"] as? [String: Any])
+        summary.avgDailyMicro = decimal(fund?["avgDailyMicro"])
+        summary.totalWeight = decimal(network?["totalWeight"]) ?? decimal(mine["totalWeight"])
+        summary.weight = decimal(mine["weight"])
+        if let payouts = mine["payouts"] as? [String: Any] {
+            summary.payoutCount = Int(clamping: uint(payouts["count"]) ?? 0)
+            summary.payoutTotalMicro = uint(payouts["totalMicro"]) ?? 0
+            summary.recent = (payouts["recent"] as? [[String: Any]] ?? []).prefix(20).compactMap { row in
+                guard let txid = row["txid"] as? String, txid.count == 64, txid.allSatisfy(\.isHexDigit),
+                      let micro = uint(row["amountMicro"]) else { return nil }
+                let height: UInt64 = uint(row["height"]) ?? 0
+                let seconds = (row["ts"] as? NSNumber)?.doubleValue
+                let time = seconds.map { Date(timeIntervalSince1970: $0 > 10_000_000_000 ? $0 / 1000 : $0) }
+                return StakingSummary.Payout(id: txid, height: height, time: time, micro: micro)
+            }
+        }
+        return summary
+    }
+
+    private static func uint(_ value: Any?) -> UInt64? {
+        if let text = value as? String { return UInt64(text) }
+        if let number = value as? NSNumber, number.int64Value >= 0 { return number.uint64Value }
+        return nil
+    }
+
+    private static func get(_ query: String?) async throws -> [String: Any] {
+        var parts = URLComponents(string: "https://parano1dworld.com/api/explorer/staking")!
+        if let query { parts.queryItems = [URLQueryItem(name: "id", value: query)] }
+        guard let url = parts.url, !ParanoidNetwork.blocked(url) else { throw AppFailure(ParanoidNetwork.message) }
+        var request = URLRequest(url: url); request.timeoutInterval = 12
+        request.cachePolicy = .reloadIgnoringLocalCacheData; request.setValue("application/json", forHTTPHeaderField: "Accept")
+        let (data, response) = try await URLSession(configuration: .ephemeral).data(for: request)
+        guard (response as? HTTPURLResponse)?.statusCode == 200, data.count < 1_000_000,
+              let body = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw AppFailure("Staking data unavailable.") }
+        return body
+    }
+
+    static func load(owner: String) async -> StakingSummary? {
+        guard AddressValidator.valid(owner), let mine = try? await get(owner) else { return nil }
+        let network = try? await get(nil)
+        let summary = parse(mine: mine, network: network)
+        await remember(summary)
+        return summary
+    }
+
+    /// Keeps the fund's payout ids (so history can name them) and alerts once for each new one.
+    @MainActor static func remember(_ summary: StakingSummary) {
+        let defaults = UserDefaults.standard
+        var known = Set(defaults.stringArray(forKey: rewardKey) ?? [])
+        let first = known.isEmpty
+        var alerted = Set(defaults.stringArray(forKey: alertedKey) ?? [])
+        for payout in summary.recent {
+            known.insert(payout.id)
+            if !first, !alerted.contains(payout.id) { WalletActivityNotifications.stakingReward(id: payout.id, micronoid: payout.micro) }
+            alerted.insert(payout.id)
+        }
+        defaults.set(Array(known.prefix(500)), forKey: rewardKey)
+        defaults.set(Array(alerted.prefix(500)), forKey: alertedKey)
+    }
+
+    /// Auto-unlock: each lock this phone has seen is remembered; once the verified block passes its unlock block, one
+    /// "unlocked" alert. Nothing to claim; the tokens are spendable again.
+    @MainActor static func observeUnlocks(owner: String, items: [NativeItem], tip: UInt64?) {
+        guard let tip, AddressValidator.valid(owner) else { return }
+        let defaults = UserDefaults.standard
+        var known = defaults.dictionary(forKey: locksKey + owner) as? [String: String] ?? [:]
+        for item in items where item.type == "token" && item.text("owner") == owner {
+            guard let unlock = UInt64(item.text("unlock_height")), unlock > tip &+ 1, !item.text("units").isEmpty else { continue }
+            known["\(item.asset)|\(unlock)|\(item.text("units"))"] = item.asset
+        }
+        for (key, asset) in known {
+            let parts = key.split(separator: "|")
+            guard parts.count == 3, let unlock = UInt64(parts[1]), unlock <= tip &+ 1 else { continue }  // spendable from here, as Send and consensus count it
+            WalletActivityNotifications.stakeUnlocked(id: key, asset: asset, units: String(parts[2]))
+            known.removeValue(forKey: key)
+        }
+        defaults.set(known, forKey: locksKey + owner)
+    }
+}

@@ -3741,3 +3741,14 @@
 "Unlocks at block %@" = "Se desbloquea en el bloque %@";
 "(about)" = "(aprox.)";
 "%@ locked in %@ stakes · next ~%@" = "%@ bloqueados en %@ stakes · siguiente ~%@";
+"Staking reward received" = "Recompensa de staking recibida";
+"NOID from the O1 Network Fund." = "NOID del O1 Network Fund.";
+"%@ from the O1 Network Fund." = "%@ del O1 Network Fund.";
+"Staked tokens unlocked" = "Tokens en staking desbloqueados";
+"%@ can be sent again. Nothing to claim." = "%@ se puede enviar de nuevo. No hay nada que reclamar.";
+"Staking reward" = "Recompensa de staking";
+"Staking rewards" = "Recompensas de staking";
+"Paid in NOID by the O1 Network Fund, straight to this wallet. Nothing to claim." = "Pagadas en NOID por el O1 Network Fund, directamente a esta billetera. No hay nada que reclamar.";
+"NOID from the fund" = "NOID del fondo";
+"%@ payouts" = "%@ pagos";
+"Estimated ≈ %@ NOID a day · %@%% of all staked weight × the fund's recent average of %@ NOID a day. An estimate, not a promise: the fund decides each payout." = "Estimado ≈ %@ NOID al día · %@%% de todo el peso en staking × el promedio reciente del fondo de %@ NOID al día. Es una estimación, no una promesa: el fondo decide cada pago.";

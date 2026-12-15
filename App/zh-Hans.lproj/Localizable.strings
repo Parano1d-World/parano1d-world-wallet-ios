@@ -3741,3 +3741,14 @@
 "Unlocks at block %@" = "在区块 %@ 解锁";
 "(about)" = "（约）";
 "%@ locked in %@ stakes · next ~%@" = "%@ 已锁定（%@ 笔质押）· 下次约 %@";
+"Staking reward received" = "已收到质押奖励";
+"NOID from the O1 Network Fund." = "来自 O1 Network Fund 的 NOID。";
+"%@ from the O1 Network Fund." = "来自 O1 Network Fund 的 %@。";
+"Staked tokens unlocked" = "质押代币已解锁";
+"%@ can be sent again. Nothing to claim." = "%@ 可以再次发送。无需领取。";
+"Staking reward" = "质押奖励";
+"Staking rewards" = "质押奖励";
+"Paid in NOID by the O1 Network Fund, straight to this wallet. Nothing to claim." = "由 O1 Network Fund 以 NOID 直接支付到此钱包。无需领取。";
+"NOID from the fund" = "来自基金的 NOID";
+"%@ payouts" = "%@ 次发放";
+"Estimated ≈ %@ NOID a day · %@%% of all staked weight × the fund's recent average of %@ NOID a day. An estimate, not a promise: the fund decides each payout." = "估计 ≈ 每天 %@ NOID · 占全部质押权重的 %@%% × 基金近期平均每天 %@ NOID。仅为估计，并非承诺：每次发放由基金决定。";

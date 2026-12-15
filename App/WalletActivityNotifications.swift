@@ -62,6 +62,18 @@ import UserNotifications
         (UserDefaults.standard.data(forKey:key)).flatMap {try? JSONDecoder().decode([String:String].self,from:$0)} ?? [:]
     }
     private static func walletPrefix(_ label:String?)->String {label.map {$0.isEmpty ? "" : $0+" · "} ?? ""}
+    /// Build 105/302: a payout from the O1 Network Fund (follows the NOID-received switch).
+    static func stakingReward(id:String,micronoid:UInt64) {
+        guard on(balanceKey) else {return}
+        post(id:"staking-reward-"+id,title:"Staking reward received",body:amountsHidden ? L10n.t("NOID from the O1 Network Fund.") : L10n.f("%@ from the O1 Network Fund.",noid(micronoid)))
+    }
+    /// Build 105/302: a stake reached its unlock block; nothing to claim (follows the tokens-received switch).
+    static func stakeUnlocked(id:String,asset:String,units:String) {
+        guard on(tokensInKey) else {return}
+        let name=TokenNames.name(asset) ?? L10n.t("tokens")
+        let amount=amountsHidden ? name : (Amounts.format(units) ?? "")+" "+name
+        post(id:"stake-unlocked-"+id,title:"Staked tokens unlocked",body:L10n.f("%@ can be sent again. Nothing to claim.",amount))
+    }
     static func messageReceived(id:String,contactID:String) {
         guard !PrivateChatBlocks.contains(contactID) else {return}
         WatchBridge.shared.chatArrived(contactID:contactID)

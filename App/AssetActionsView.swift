@@ -44,6 +44,7 @@ struct TokenStakesSection: View {
     @EnvironmentObject private var node: DeviceNode
     @EnvironmentObject private var wallet: WalletState
     @State private var starts: [UInt64: UInt64] = [:]
+    @State private var rewards: StakingSummary?
     private struct Lock: Identifiable { let id: String; let units: UInt64; let unlock: UInt64 }
     static let periods: [UInt64] = [7, 30, 90].map { $0 * 2880 }
     /// The start block: the stake's own when known, else the shortest standard period that has already begun.
@@ -57,7 +58,7 @@ struct TokenStakesSection: View {
         guard let tip = node.verifiedHeight else { return [] }
         return data.holdings.compactMap { item -> Lock? in
             guard item.type == "token", item.asset == asset, item.text("owner") == wallet.address,
-                  let unlock = UInt64(item.text("unlock_height")), unlock > tip, let units = UInt64(item.text("units")) else { return nil }
+                  let unlock = UInt64(item.text("unlock_height")), unlock > tip &+ 1, let units = UInt64(item.text("units")) else { return nil }
             return Lock(id: item.text("root").isEmpty ? "\(unlock)-\(units)" : item.text("root"), units: units, unlock: unlock)
         }.sorted { $0.unlock < $1.unlock }
     }
@@ -68,6 +69,7 @@ struct TokenStakesSection: View {
             let total = list.reduce(UInt64(0)) { $0 &+ $1.units }
             Section {
                 ForEach(list) { lock in card(lock) }
+                if asset == SiteStake.oneAsset, let rewards { rewardsCard(rewards) }
             } header: {
                 HStack {
                     Text("Staked")
@@ -76,7 +78,10 @@ struct TokenStakesSection: View {
                 }
             } footer: { Text("Staked tokens stay in your wallet and can't be sent until their unlock block.") }
             .themedRow()
-            .task(id: list.map(\.id).joined()) { await loadStarts() }
+            .task(id: list.map(\.id).joined()) {
+                await loadStarts()
+                if asset == SiteStake.oneAsset, !wallet.offlineMode { rewards = await StakingRewards.load(owner: wallet.address) }
+            }
         }
     }
     @ViewBuilder private func card(_ lock: Lock) -> some View {
@@ -118,6 +123,60 @@ struct TokenStakesSection: View {
         .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Theme.mint.opacity(0.18)))
         .padding(.vertical, 2)
         .accessibilityElement(children: .combine)
+    }
+    /// Build 105/302 (website handoff 15 Dec): what the O1 Network Fund has paid this wallet, and an estimate of what
+    /// it may pay a day, worded as an estimate. Nothing is shown for a part that isn't known.
+    @ViewBuilder private func rewardsCard(_ info: StakingSummary) -> some View {
+        let estimate = StakingRewards.estimateMicro(avg: info.avgDailyMicro, weight: info.weight, total: info.totalWeight)
+        if info.payoutCount > 0 || estimate != nil {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 10) {
+                    Image(systemName: "gift.fill").font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.background)
+                        .frame(width: 32, height: 32).background(Circle().fill(Theme.mint))
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Staking rewards").font(Theme.subheadline.weight(.semibold))
+                        Text("Paid in NOID by the O1 Network Fund, straight to this wallet. Nothing to claim.")
+                            .font(Theme.caption2).foregroundStyle(Theme.secondary)
+                    }
+                }
+                if info.payoutCount > 0 {
+                    LabeledContent("NOID from the fund", value: fundLine(info))
+                        .font(Theme.caption).fontWeight(.semibold)
+                }
+                if let estimate {
+                    Text(StakingRewards.estimateLine(daily: estimate.daily, share: estimate.share, avg: info.avgDailyMicro ?? 0))
+                        .font(Theme.caption).foregroundStyle(Theme.secondary)
+                }
+                ForEach(info.recent.prefix(5)) { payout in
+                    Link(destination: ExplorerPages.primaryTransaction(payout.id)) {
+                        HStack {
+                            Text(payoutWhen(payout))
+                            Spacer()
+                            Text(payoutAmount(payout)).foregroundStyle(Theme.mint).monospacedDigit()
+                        }.font(Theme.caption)
+                    }
+                }
+            }
+            .padding(12)
+            .background(Theme.mint.opacity(0.06), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Theme.mint.opacity(0.18)))
+        }
+    }
+    private func noid(_ micro: String) -> String {
+        let text: String = Amounts.format(micro) ?? "0"
+        return wallet.amount(text + " NOID")
+    }
+    private func fundLine(_ info: StakingSummary) -> String {
+        let total: String = noid(String(info.payoutTotalMicro))
+        let count: String = L10n.f("%@ payouts", String(info.payoutCount))
+        return total + " · " + count
+    }
+    private func payoutWhen(_ payout: StakingSummary.Payout) -> String {
+        if let time = payout.time { return time.formatted(date: .abbreviated, time: .shortened) }
+        return L10n.f("block %@", payout.height.formatted())
+    }
+    private func payoutAmount(_ payout: StakingSummary.Payout) -> String {
+        "+" + noid(String(payout.micro))
     }
     private func loadStarts() async {
         guard let root = wallet.accounts.first(where: { $0.index == 0 })?.address,

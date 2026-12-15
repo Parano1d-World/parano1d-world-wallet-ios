@@ -173,6 +173,23 @@ final class WalletLinkConvenienceTests: XCTestCase {
         XCTAssertEqual(TokenStakesSection.start(unlock: 484_618, tip: 400_000, known: nil)?.block, 484_618 - 86_400)
         XCTAssertNil(TokenStakesSection.start(unlock: 418_378, tip: nil, known: nil))
     }
+    /// Build 105/302: the reward estimate follows the website's formula and shows nothing when a part is missing.
+    func testStakingEstimate() {
+        let e = StakingRewards.estimateMicro(avg: 230_400_000, weight: 36, total: 10_000)!
+        XCTAssertEqual(NSDecimalNumber(decimal: e.daily).doubleValue, 829_440, accuracy: 0.5)
+        XCTAssertNil(StakingRewards.estimateMicro(avg: nil, weight: 36, total: 10_000))
+        XCTAssertNil(StakingRewards.estimateMicro(avg: 230_400_000, weight: 36, total: 0))
+        XCTAssertNil(StakingRewards.estimateMicro(avg: 230_400_000, weight: 0, total: 10_000))
+        let preview = StakingRewards.estimateMicro(avg: 100, weight: 10, total: 90, preview: true)!
+        XCTAssertEqual(NSDecimalNumber(decimal: preview.daily).doubleValue, 10, accuracy: 0.0001)
+        XCTAssertTrue(StakingRewards.estimateLine(daily: 819_000, share: Decimal(string: "0.0036")!, avg: 230_400_000).contains("0.36%"))
+        let parsed = StakingRewards.parse(mine: ["weight": "36", "payouts": ["count": 2, "totalMicro": "1500000",
+            "recent": [["txid": String(repeating: "a", count: 64), "height": 400_000, "ts": 1_797_000_000, "amountMicro": "750000"]]]],
+            network: ["totalWeight": "10000", "fund": ["avgDailyMicro": "230400000"]])
+        XCTAssertEqual(parsed.payoutCount, 2)
+        XCTAssertEqual(parsed.recent.first?.micro, 750_000)
+        XCTAssertNotNil(StakingRewards.estimateMicro(avg: parsed.avgDailyMicro, weight: parsed.weight, total: parsed.totalWeight))
+    }
     func testOwnWalletIcons() {
         XCTAssertEqual(CounterpartyBadge.ownIcon("Game wallet"), "gamecontroller.fill")
         XCTAssertEqual(CounterpartyBadge.ownIcon("Mining"), "cpu.fill")

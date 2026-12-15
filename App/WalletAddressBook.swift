@@ -343,6 +343,7 @@ struct CounterpartyBadge: View {
     }
     private func lookup() async -> Known? {
         guard !wallet.locked, AddressValidator.valid(address) else { return nil }
+        if address == StakingRewards.fund { return .saved(name: StakingRewards.fundName, icon: "gift.fill") }
         if let own = wallet.accounts.first(where: { $0.address == address }) {
             return .own(own.name.isEmpty ? L10n.t("Your wallet") : own.name)
         }

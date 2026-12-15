@@ -178,6 +178,8 @@ enum HistoryRows {
         for (word,incoming) in [("Received ",true),("Sent ",false)] where text.hasPrefix(word) {
             let rest=String(text.dropFirst(word.count))
             if rest.hasSuffix(" NOID"),rest.first?.isNumber == true {
+                // Build 105/302: a payout from the O1 Network Fund reads as what it is.
+                if incoming,let id=row["txid"] as? String,StakingRewards.isReward(id) {return (L10n.t("Staking reward"),"+"+rest,true)}
                 return (L10n.t(String(word.dropLast())),(incoming ? "+" : "−")+rest,incoming)
             }
         }

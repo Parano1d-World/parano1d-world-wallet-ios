@@ -1087,6 +1087,12 @@ struct WalletHome: View {
         }
         // Build 94/292: once the verified holdings change, look for what recent buys actually delivered (TradeReceived).
         // Build 101/298: also on every new verified block, so an exact amount replaces the quote as soon as it is known.
+        // Build 105/302: stakes unlock by themselves (one alert), and the fund's payouts are learned for history and alerts.
+        .task(id:"staking-\(wallet.address)-\(wallet.locked)-\((node.verifiedHeight ?? 0)/60)") {
+            guard !wallet.locked,live.holdingsVerifiedLocally else{return}
+            StakingRewards.observeUnlocks(owner:wallet.address,items:live.holdings,tip:node.verifiedHeight)
+            if !wallet.offlineMode,live.holdings.contains(where:{$0.asset == SiteStake.oneAsset}) {_ = await StakingRewards.load(owner:wallet.address)}
+        }
         .task(id:"trade-received-\(live.holdingsHash ?? "")-\(wallet.locked)-\(node.verifiedHeight ?? 0)") {
             guard !wallet.locked,!wallet.offlineMode,live.holdingsVerifiedLocally,
                   let root=wallet.accounts.first(where:{$0.index==0})?.address else{return}
