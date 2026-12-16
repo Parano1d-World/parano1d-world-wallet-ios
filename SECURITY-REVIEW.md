@@ -1,4 +1,4 @@
-# Security review: Parano1d World Wallet 1.0.0 (build 107)
+# Security review: Parano1d World Wallet 1.0.0 (build 108)
 
 **Date:** 16 December 2026 · **Scope:** the source in this repository (App Store edition) and the Parano1d World alert service it can optionally use.
 
@@ -46,7 +46,7 @@ Without instant wallet alerts, nothing about your wallets is sent to the alert s
 
 ## What went wrong during this review, and what was done
 
-Problems found while preparing builds 36 to 107. Each was fixed before the build that carries it was released.
+Problems found while preparing builds 36 to 108. Each was fixed before the build that carries it was released.
 
 | Finding | Fix |
 | --- | --- |
@@ -179,6 +179,7 @@ Problems found while preparing builds 36 to 107. Each was fixed before the build
 | Locked tokens looked the same as spendable ones on Home | Home shows how much of a token is locked and until which block; sending already skipped locked outputs |
 | Combine coins worked blind: the person could not see which coins would be merged or how full the network's coin table is | Combine coins shows a live map: slots taken and available from the verified block header, each coin with what the transfer does with it, and the table's sections from this phone's own State. The section map is shown only when its counts add up to the verified header's total; the map is read-only and changes nothing in what is signed |
 | Reading every State section could hold the asset State database while a chain check runs | The section read takes the same State lock as other asset reads, runs only while Combine coins is open, at most once a minute |
+| Combine coins could show coins already in this wallet's pending transfer as "Will combine" (the plan shown was made before that transfer was sent) | Coins held by a pending transfer from this phone show as Confirming at once, read from the saved payment records; the map stays read-only |
 
 ## Known limits
 

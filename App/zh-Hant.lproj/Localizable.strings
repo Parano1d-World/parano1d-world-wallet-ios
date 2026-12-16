@@ -3784,3 +3784,7 @@
 "%@ wait for the next combine (504 per transfer)" = "%@ 個等待下一次合併（每筆轉帳 504 個）";
 "Network fee %@ NOID" = "網路手續費 %@ NOID";
 "The section map appears once this phone has installed the verified State (Device node)." = "本機安裝已驗證的 State（裝置節點）後顯示區段圖。";
+"and" = "和";
+"Your %@ coins are in section %@." = "你的 %@ 個幣在區段 %@。";
+"Your %@ coins are in sections %@." = "你的 %@ 個幣在區段 %@。";
+"Each section holds %@ slots." = "每個區段有 %@ 個位置。";

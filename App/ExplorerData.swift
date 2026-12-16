@@ -482,6 +482,7 @@ private struct ActivityTransactionRow:View {
             HStack(spacing:12) {
                 if transaction["local_kind"] as? String == "Swap" {SwapPairIcon(row:transaction,size:30)}
                 else if let asset=headerAsset {HistoryAssetIcon(asset:asset,size:32).frame(width:32)}
+                else if CombineCoinsIcon.isCombine(transaction) {CombineCoinsIcon(size:32)}
                 else {Image(systemName:directionIcon).font(.system(size:15,weight:.semibold))
                     .foregroundStyle(Theme.mint).frame(width:32,height:32).background(Circle().fill(Theme.soft))}
                 VStack(alignment:.leading,spacing:2) {

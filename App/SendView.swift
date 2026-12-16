@@ -150,7 +150,11 @@ struct SendView:View {
                 }
                 ForEach(Array(ledgerEntries.enumerated()),id:\.offset) { _,entry in
                     HStack(alignment:.top,spacing:10) {
-                        Image(systemName:entry["operation_kind"] as? String == "native" ? "square.stack" : "arrow.up.right").foregroundStyle(.orange).frame(width:22)
+                        if entry["operation_kind"] as? String != "native", let to=entry["recipient"] as? String, to == wallet.address {
+                            CombineCoinsIcon(size:22,tint:.orange,background:false).frame(width:22)
+                        } else {
+                            Image(systemName:entry["operation_kind"] as? String == "native" ? "square.stack" : "arrow.up.right").foregroundStyle(.orange).frame(width:22)
+                        }
                         VStack(alignment:.leading,spacing:3) {
                             Text(PendingText.title(entry)).font(Theme.subheadline)
                             Text(PendingText.detail(entry)).font(Theme.caption).foregroundStyle(Theme.secondary).lineLimit(1).truncationMode(.middle)
@@ -516,7 +520,7 @@ struct SendView:View {
             VStack(alignment:.leading,spacing:16) {
                 if review == nil && combineCoins {
                     combinePanel
-                    CoinSpaceMap(plan: plan ?? preplan?.plan)
+                    CoinSpaceMap(plan: plan ?? preplan?.plan, confirmingSlots: pendingSlots)
                         // Live: plan again quietly from this phone's verified data while the map is open.
                         .task {
                             while !Task.isCancelled {

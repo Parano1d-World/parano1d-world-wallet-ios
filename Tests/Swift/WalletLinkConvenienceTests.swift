@@ -191,6 +191,13 @@ final class WalletLinkConvenienceTests: XCTestCase {
         XCTAssertEqual(CoinSpace.cell(forSegment: 511, segments: 512, cells: 256), 255)
         XCTAssertEqual(CoinSpace.percent(5_000), "50%")
         XCTAssertEqual(CoinSpace.percent(37), "0.37%")
+        // A coin held by this wallet's own pending transfer shows as confirming even in an older plan.
+        let held = CoinSpace.coins(["coins": [["amount": "33.100000", "slot": NSNumber(value: 42), "segment": NSNumber(value: 9), "state": "used"]]], confirming: [42])
+        XCTAssertEqual(held.first?.state, "confirming")
+        XCTAssertEqual(CoinSpace.sectionsLine(coins), "Your 2 coins are in section 9.")
+        XCTAssertTrue(CombineCoinsIcon.isCombine(["local_kind": "NOID transfer", "recipient": "o1a", "owner": "o1a"]))
+        XCTAssertFalse(CombineCoinsIcon.isCombine(["local_kind": "NOID transfer", "recipient": "o1b", "owner": "o1a"]))
+        XCTAssertFalse(CombineCoinsIcon.isCombine(["local_kind": "Swap", "recipient": "o1a", "owner": "o1a"]))
     }
     func testStakingEstimate() {
         let e = StakingRewards.estimateMicro(avg: 230_400_000, weight: 36, total: 10_000)!

@@ -12,12 +12,24 @@ enum CoinSpace {
         let segment: Int
         let state: String
     }
-    static func coins(_ plan: [String: Any]?) -> [Coin] {
+    /// `confirming`: coin slots this wallet's own pending transfers hold (from the saved payment records). They show as
+    /// confirming even when the last plan was made before that transfer was sent (owner's screenshot, 16 Dec 09:39).
+    static func coins(_ plan: [String: Any]?, confirming: Set<UInt64> = []) -> [Coin] {
         ((plan?["coins"] as? [[String: Any]]) ?? []).enumerated().compactMap { index, coin in
             guard let text = coin["amount"] as? String, let value = Double(text) else { return nil }
-            return Coin(id: (coin["slot"] as? NSNumber)?.intValue ?? index, amount: value, text: text,
-                        segment: (coin["segment"] as? NSNumber)?.intValue ?? 0, state: coin["state"] as? String ?? "not_used")
+            let slot = (coin["slot"] as? NSNumber)?.intValue ?? index
+            let held = slot >= 0 && confirming.contains(UInt64(slot))
+            return Coin(id: slot, amount: value, text: text,
+                        segment: (coin["segment"] as? NSNumber)?.intValue ?? 0,
+                        state: held ? "confirming" : coin["state"] as? String ?? "not_used")
         }
+    }
+    /// "Your 12 coins are in sections 7, 9 and 148." Each section holds 65,536 slots, so many coins can share one square.
+    static func sectionsLine(_ coins: [Coin]) -> String {
+        let sections = Array(Set(coins.map(\.segment))).sorted().map(String.init)
+        guard !sections.isEmpty else { return "" }
+        let list = sections.count == 1 ? sections[0] : sections.dropLast().joined(separator: ", ") + " " + L10n.t("and") + " " + sections.last!
+        return L10n.f(sections.count == 1 ? "Your %@ coins are in section %@." : "Your %@ coins are in sections %@.", String(coins.count), list)
     }
     /// Section fullness from 0 to 1, folded into at most 256 cells so the grid keeps its size if the table grows.
     static func cells(_ counts: [UInt64], size: UInt64) -> [Double] {
@@ -36,6 +48,9 @@ enum CoinSpace {
         let formatter = NumberFormatter(); formatter.numberStyle = .decimal
         return formatter.string(from: NSNumber(value: value)) ?? String(value)
     }
+    /// The last verified section read, kept for this app session so the map reopens at once (owner, 16 Dec: "as fast as
+    /// possible"). It is shown only until the next read; each read is still checked against the verified header.
+    @MainActor static var lastState: [String: Any]?
     static func percent(_ bps: Int) -> String {
         bps >= 100 ? String(format: "%.0f%%", Double(bps) / 100) : String(format: "%.2f%%", Double(bps) / 100)
     }
@@ -43,11 +58,12 @@ enum CoinSpace {
 
 struct CoinSpaceMap: View {
     let plan: [String: Any]?
+    var confirmingSlots: Set<UInt64> = []
     @State private var state: [String: Any]?
     @State private var stateNote: String?
     @State private var loading = false
 
-    private var coins: [CoinSpace.Coin] { CoinSpace.coins(plan) }
+    private var coins: [CoinSpace.Coin] { CoinSpace.coins(plan, confirming: confirmingSlots) }
     private var space: [String: Any]? { plan?["space"] as? [String: Any] }
     private var taken: UInt64? { (space?["active_slot_count"] as? NSNumber)?.uint64Value }
     private var capacity: UInt64? { (space?["capacity"] as? String).flatMap { UInt64($0) } }
@@ -88,6 +104,7 @@ struct CoinSpaceMap: View {
             summary
         }
         .task {
+            if state == nil { state = CoinSpace.lastState }
             while !Task.isCancelled {
                 await loadState()
                 try? await Task.sleep(nanoseconds: 60_000_000_000)
@@ -127,6 +144,10 @@ struct CoinSpaceMap: View {
             .accessibilityLabel(L10n.f("Network coin table: %@ full", CoinSpace.percent(bps)))
             Text(L10n.f("The network's coin table in %@ sections. Darker is fuller; outlined sections hold your coins.", String(segmentCounts.count)))
                 .font(Theme.caption).foregroundStyle(Theme.secondary)
+            if !coins.isEmpty {
+                Text(CoinSpace.sectionsLine(coins) + " " + L10n.f("Each section holds %@ slots.", CoinSpace.count(segmentSize)))
+                    .font(Theme.caption).foregroundStyle(Theme.secondary)
+            }
         } else if loading {
             HStack { ProgressView(); Text("Checking the sections…").font(Theme.caption).foregroundStyle(Theme.secondary) }
         } else if let stateNote {
@@ -203,9 +224,49 @@ struct CoinSpaceMap: View {
         }.value
         if let payload = try? result.get(), payload["verified"] as? Bool == true, payload["segments"] is [NSNumber] {
             state = payload
+            CoinSpace.lastState = payload
             stateNote = nil
         } else if state == nil {
             stateNote = L10n.t("The section map appears once this phone has installed the verified State (Device node).")
         }
+    }
+}
+
+/// iOS 108 (owner, 16 Dec: "a better icon for combine coins in tx history"): three small coins flowing into one.
+/// Drawn, not a symbol, so it reads at 22–32 pt in every look; the colour follows the row (the look's colour, or
+/// orange while pending).
+struct CombineCoinsIcon: View {
+    var size: CGFloat = 32
+    var tint: Color = Theme.mint
+    var background = true
+    var body: some View {
+        Canvas { context, canvas in
+            let w = canvas.width, h = canvas.height
+            let target = CGPoint(x: w * 0.70, y: h * 0.5)
+            let sources = [CGPoint(x: w * 0.24, y: h * 0.26), CGPoint(x: w * 0.20, y: h * 0.5), CGPoint(x: w * 0.24, y: h * 0.74)]
+            for source in sources {
+                var path = Path()
+                path.move(to: source)
+                path.addCurve(to: CGPoint(x: target.x - w * 0.12, y: target.y),
+                              control1: CGPoint(x: w * 0.42, y: source.y),
+                              control2: CGPoint(x: w * 0.44, y: target.y))
+                context.stroke(path, with: .color(tint.opacity(0.75)), style: StrokeStyle(lineWidth: max(1.2, w * 0.05), lineCap: .round))
+                let r = w * 0.075
+                context.fill(Path(ellipseIn: CGRect(x: source.x - r, y: source.y - r, width: r * 2, height: r * 2)), with: .color(tint))
+            }
+            let big = w * 0.17
+            context.fill(Path(ellipseIn: CGRect(x: target.x - big, y: target.y - big, width: big * 2, height: big * 2)), with: .color(tint))
+            let ring = big + w * 0.06
+            context.stroke(Path(ellipseIn: CGRect(x: target.x - ring, y: target.y - ring, width: ring * 2, height: ring * 2)),
+                           with: .color(tint.opacity(0.45)), lineWidth: max(1, w * 0.035))
+        }
+        .frame(width: size * (background ? 0.72 : 1), height: size * (background ? 0.72 : 1))
+        .frame(width: size, height: size)
+        .background { if background { Circle().fill(tint.opacity(0.14)) } }
+        .accessibilityHidden(true)
+    }
+    /// A NOID transfer from this wallet to itself: Combine coins.
+    static func isCombine(_ row: [String: Any]) -> Bool {
+        row["local_kind"] as? String == "NOID transfer" && (row["recipient"] as? String).map { $0 == row["owner"] as? String } == true
     }
 }

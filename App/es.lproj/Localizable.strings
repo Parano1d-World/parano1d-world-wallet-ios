@@ -3784,3 +3784,7 @@
 "%@ wait for the next combine (504 per transfer)" = "%@ esperan la siguiente combinación (504 por transferencia)";
 "Network fee %@ NOID" = "Comisión de red %@ NOID";
 "The section map appears once this phone has installed the verified State (Device node)." = "El mapa de secciones aparece cuando este teléfono instala el State verificado (Nodo del dispositivo).";
+"and" = "y";
+"Your %@ coins are in section %@." = "Tus %@ monedas están en la sección %@.";
+"Your %@ coins are in sections %@." = "Tus %@ monedas están en las secciones %@.";
+"Each section holds %@ slots." = "Cada sección tiene %@ espacios.";
