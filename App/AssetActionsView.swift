@@ -68,7 +68,12 @@ struct TokenStakesSection: View {
         if !list.isEmpty {
             let total = list.reduce(UInt64(0)) { $0 &+ $1.units }
             Section {
-                ForEach(list) { lock in card(lock) }
+                let shares: [String: (daily: Decimal, toUnlock: Decimal)] = estimates(list)
+                ForEach(list) { lock in card(lock, estimate: shares[lock.id]) }
+                if let rewards, let info = totalEstimate(rewards) {
+                    totalCard(daily: info.daily, share: info.share, avg: rewards.avgDailyMicro ?? 0,
+                              toUnlock: Self.sumToUnlock(shares), count: list.count)
+                }
                 if asset == SiteStake.oneAsset, let rewards { rewardsCard(rewards) }
             } header: {
                 HStack {
@@ -84,7 +89,81 @@ struct TokenStakesSection: View {
             }
         }
     }
-    @ViewBuilder private func card(_ lock: Lock) -> some View {
+    static func sumToUnlock(_ shares: [String: (daily: Decimal, toUnlock: Decimal)]) -> Decimal {
+        var sum: Decimal = 0
+        for value in shares.values { sum += value.toUnlock }
+        return sum
+    }
+    private func totalEstimate(_ info: StakingSummary) -> (daily: Decimal, share: Decimal)? {
+        guard asset == SiteStake.oneAsset else { return nil }
+        return StakingRewards.estimateMicro(avg: info.avgDailyMicro, weight: info.lockedUnits, total: info.totalLockedUnits)
+    }
+    /// Each stake's part of the wallet's estimate (by units × term), keyed by the lock's id.
+    private func estimates(_ list: [Lock]) -> [String: (daily: Decimal, toUnlock: Decimal)] {
+        guard let rewards, let total = totalEstimate(rewards) else { return [:] }
+        let tip: UInt64? = node.verifiedHeight
+        var stakes: [(units: UInt64, days: UInt64?, blocksLeft: UInt64)] = []
+        for lock in list {
+            let begun = Self.start(unlock: lock.unlock, tip: tip, known: starts[lock.unlock])
+            let days: UInt64? = begun.map { ($0.block < lock.unlock ? lock.unlock - $0.block : 0) / 2880 }
+            let left: UInt64 = tip.map { lock.unlock > $0 ? lock.unlock - $0 : 0 } ?? 0
+            stakes.append((lock.units, days, left))
+        }
+        let parts = StakingRewards.split(daily: total.daily, stakes: stakes)
+        guard parts.count == list.count else { return [:] }
+        var out: [String: (daily: Decimal, toUnlock: Decimal)] = [:]
+        for (index, lock) in list.enumerated() { out[lock.id] = parts[index] }
+        return out
+    }
+    /// One stake's estimate, at the foot of its card: a bold mint per-day figure and what it adds up to by unlock.
+    @ViewBuilder private func stakeEstimateRow(_ estimate: (daily: Decimal, toUnlock: Decimal)) -> some View {
+        let day: String = wallet.amount(StakingRewards.approx(estimate.daily))
+        let all: String = wallet.amount(StakingRewards.approx(estimate.toUnlock, places: 2))
+        HStack(alignment: .center, spacing: 8) {
+            Image(systemName: "sparkles").font(.system(size: 12, weight: .bold)).foregroundStyle(Theme.mint)
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                Text(day).font(.system(size: 17, weight: .bold, design: .rounded)).monospacedDigit().foregroundStyle(Theme.mint)
+                Text("NOID a day").font(Theme.caption.weight(.semibold)).foregroundStyle(Theme.text)
+            }
+            Spacer(minLength: 6)
+            VStack(alignment: .trailing, spacing: 0) {
+                Text(all + " NOID").font(Theme.caption.weight(.semibold)).monospacedDigit().foregroundStyle(Theme.text)
+                Text("by unlock").font(Theme.caption2).foregroundStyle(Theme.secondary)
+            }
+        }
+        .padding(.horizontal, 10).padding(.vertical, 8)
+        .background(Theme.mint.opacity(0.10), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+    }
+    /// The total under the stake cards: the wallet's estimate a day, large, and the sum of every stake's part by its unlock.
+    @ViewBuilder private func totalCard(daily: Decimal, share: Decimal, avg: Decimal, toUnlock: Decimal, count: Int) -> some View {
+        let big: String = wallet.amount(StakingRewards.dailyText(daily))
+        let all: String = wallet.amount(StakingRewards.approx(toUnlock, places: 2))
+        let line: String = StakingRewards.estimateLine(daily: daily, share: share, avg: avg, days: rewards?.avgOverDays)
+        let stakesText: String = count == 1 ? L10n.t("1 stake") : L10n.f("%@ stakes", String(count))
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("Total estimated reward").font(Theme.caption2.weight(.bold)).foregroundStyle(Theme.background.opacity(0.75)).textCase(.uppercase)
+                Spacer()
+                Text(stakesText).font(Theme.caption2.weight(.semibold)).foregroundStyle(Theme.background.opacity(0.75))
+            }
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(big).font(.system(size: 34, weight: .heavy, design: .rounded)).monospacedDigit().foregroundStyle(Theme.background)
+                    .lineLimit(1).minimumScaleFactor(0.6)
+                Text("NOID a day").font(Theme.subheadline.weight(.bold)).foregroundStyle(Theme.background.opacity(0.85))
+            }
+            HStack(spacing: 6) {
+                Image(systemName: "calendar.badge.clock").font(.system(size: 12, weight: .semibold))
+                Text(all + " NOID " + L10n.t("by the last unlock")).font(Theme.caption.weight(.semibold)).monospacedDigit()
+            }.foregroundStyle(Theme.background.opacity(0.85))
+            Text(line).font(Theme.caption2).foregroundStyle(Theme.background.opacity(0.7))
+        }
+        .padding(14).frame(maxWidth: .infinity, alignment: .leading)
+        .background(LinearGradient(colors: [Theme.mint, Theme.mint.opacity(0.75)], startPoint: .topLeading, endPoint: .bottomTrailing),
+                    in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .padding(.vertical, 2)
+        .accessibilityElement(children: .combine)
+    }
+    @ViewBuilder private func card(_ lock: Lock, estimate: (daily: Decimal, toUnlock: Decimal)?) -> some View {
         let tip = node.verifiedHeight
         let begun = Self.start(unlock: lock.unlock, tip: tip, known: starts[lock.unlock])
         VStack(alignment: .leading, spacing: 8) {
@@ -117,6 +196,7 @@ struct TokenStakesSection: View {
                 Text(L10n.f("Unlocks #%@", lock.unlock.formatted()))
             }.font(Theme.caption2).foregroundStyle(Theme.secondary).monospacedDigit()
             Text(StakeHistoryCard.remaining(unlock: lock.unlock, tip: tip)).font(Theme.caption).foregroundStyle(Theme.secondary)
+            if let estimate { stakeEstimateRow(estimate) }
         }
         .padding(12)
         .background(Theme.mint.opacity(0.06), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
@@ -127,8 +207,7 @@ struct TokenStakesSection: View {
     /// Build 105/302 (website handoff 15 Dec): what the O1 Network Fund has paid this wallet, and an estimate of what
     /// it may pay a day, worded as an estimate. Nothing is shown for a part that isn't known.
     @ViewBuilder private func rewardsCard(_ info: StakingSummary) -> some View {
-        let estimate = StakingRewards.estimateMicro(avg: info.avgDailyMicro, weight: info.weight, total: info.totalWeight)
-        if info.payoutCount > 0 || estimate != nil {
+        if info.payoutCount > 0 {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 10) {
                     Image(systemName: "gift.fill").font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.background)
@@ -139,14 +218,8 @@ struct TokenStakesSection: View {
                             .font(Theme.caption2).foregroundStyle(Theme.secondary)
                     }
                 }
-                if info.payoutCount > 0 {
-                    LabeledContent("NOID from the fund", value: fundLine(info))
-                        .font(Theme.caption).fontWeight(.semibold)
-                }
-                if let estimate {
-                    Text(StakingRewards.estimateLine(daily: estimate.daily, share: estimate.share, avg: info.avgDailyMicro ?? 0))
-                        .font(Theme.caption).foregroundStyle(Theme.secondary)
-                }
+                LabeledContent("NOID from the fund", value: fundLine(info))
+                    .font(Theme.caption).fontWeight(.semibold)
                 ForEach(info.recent.prefix(5)) { payout in
                     Link(destination: ExplorerPages.primaryTransaction(payout.id)) {
                         HStack {

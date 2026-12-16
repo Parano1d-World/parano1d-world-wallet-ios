@@ -3751,4 +3751,16 @@
 "Paid in NOID by the O1 Network Fund, straight to this wallet. Nothing to claim." = "由 O1 Network Fund 以 NOID 直接支付到此钱包。无需领取。";
 "NOID from the fund" = "来自基金的 NOID";
 "%@ payouts" = "%@ 次发放";
-"Estimated ≈ %@ NOID a day · %@%% of all staked weight × the fund's recent average of %@ NOID a day. An estimate, not a promise: the fund decides each payout." = "估计 ≈ 每天 %@ NOID · 占全部质押权重的 %@%% × 基金近期平均每天 %@ NOID。仅为估计，并非承诺：每次发放由基金决定。";
+"Estimated ≈ %@ NOID a day · %@% of all locked ONE × the fund's recent average of %@ NOID a day. An estimate, not a promise: the fund decides each payout." = "估计 ≈ 每天 %@ NOID · 占全部锁定 ONE 的 %@% × 基金近期平均每天 %@ NOID。仅为估计，并非承诺：每次发放由基金决定。";
+"Estimated reward" = "预计奖励";
+"NOID a day" = "NOID / 天";
+"Total estimated reward" = "预计总奖励";
+"1 stake" = "1 笔质押";
+"%@ stakes" = "%@ 笔质押";
+"by unlock" = "至解锁";
+"by the last unlock" = "至最后一次解锁";
+"Estimated ≈ %@ NOID a day · %@% of all locked ONE × the fund's average of %@ NOID a day over the last %@ days. An estimate, not a promise: the fund decides each payout." = "估计 ≈ 每天 %@ NOID · 占全部锁定 ONE 的 %@% × 基金平均每天 %@ NOID（最近 %@ 天）。仅为估计，并非承诺：每次发放由基金决定。";
+"That address is shortened. Copy the whole address, not the short version." = "该地址是缩写形式。请复制完整地址，而不是缩写。";
+"A Parano1d address starts with o1. Check that you copied an address, not a key or a link." = "Parano1d 地址以 o1 开头。请确认复制的是地址，而不是密钥或链接。";
+"That's %@ characters. A Parano1d address has 60. Copy it again." = "共 %@ 个字符。Parano1d 地址为 60 个字符。请重新复制。";
+"Some characters can't be in an address (it never has b, i, o or 1 after o1). Copy it as text or scan its QR code." = "其中有地址中不可能出现的字符（o1 之后不会有 b、i、o 或 1）。请以文本方式复制，或扫描其二维码。";

@@ -552,7 +552,6 @@ private struct ActivityTransactionDetails:View {
                             LabeledContent("Received",value:L10n.t("Not yet verified"))
                         }
                     }
-                    if let site=(transaction["site_origin"] as? String).flatMap({URL(string:$0)?.host}) {LabeledContent("Asked by",value:site)}
                 }.font(Theme.caption).padding(10).background(Theme.secondary.opacity(0.08),in:RoundedRectangle(cornerRadius:10,style:.continuous))
             }
             if let height=transaction["height"] as? NSNumber {LabeledContent("Block",value:height.stringValue).font(Theme.caption)}
@@ -714,7 +713,6 @@ struct StakeHistoryCard: View {
                 if let unlock { LabeledContent("Unlocks", value: L10n.f("block %@", unlock.formatted()) + " · " + StakeHistoryCard.remaining(unlock: unlock, tip: tip)) }
                 LabeledContent("Stays at", value: L10n.t("Your wallet"))
                 LabeledContent("Early unlock", value: L10n.t("Not possible"))
-                if let site = (row["site_origin"] as? String).flatMap({ URL(string: $0)?.host }) { LabeledContent("Asked by", value: site) }
             }.font(Theme.caption).padding(10).background(Theme.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
         }
     }
@@ -769,7 +767,6 @@ struct SwapHistoryCard: View {
                 if (buy ? received : paidOut) == nil {
                     LabeledContent("Received", value: quoted.map { wallet.amount($0) + " · " + L10n.t("quoted, verifying") } ?? L10n.t("Not yet verified"))
                 }
-                if let site = (row["site_origin"] as? String).flatMap({ URL(string: $0)?.host }) { LabeledContent("Asked by", value: site) }
             }.font(Theme.caption).padding(10).background(Theme.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
         }
     }

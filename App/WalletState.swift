@@ -288,8 +288,8 @@ struct AppFailure: LocalizedError {
     init() { address = UserDefaults.standard.string(forKey: "watchAddress") ?? ""; PhoneWidgetData.setHidden(hideBalances) }
     func saveAddress(_ candidate: String) throws {
         guard !locked, localWallet == nil, !recoveryRequired else { throw AppFailure("A local wallet is active. Its address cannot be overwritten by a watch address.") }
-        let clean = candidate.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard AddressValidator.valid(clean) else { throw AppFailure("Enter a valid Parano1d address, including its checksum.") }
+        let clean = AddressValidator.cleaned(candidate)
+        guard AddressValidator.valid(clean) else { throw AppFailure(AddressValidator.problem(candidate)) }
         address = clean
         UserDefaults.standard.set(clean, forKey: "watchAddress")
     }
@@ -384,6 +384,29 @@ struct AppFailure: LocalizedError {
 }
 // Bech32m address validation matches upstream's Bech32m encoding, with 32-byte payload.
 enum AddressValidator {
+    /// Build 106/303 (owner 15 Dec: a pasted watch address said "Enter a valid address"): text copied from other apps can
+    /// carry line breaks, spaces between groups, invisible characters or capitals. Those are removed here; letters are
+    /// never changed except an all-capital address, which is lowercased. The checksum still decides.
+    static func cleaned(_ s: String) -> String {
+        let kept = s.unicodeScalars.filter { scalar in
+            !CharacterSet.whitespacesAndNewlines.contains(scalar) && scalar.properties.generalCategory != .format
+        }
+        var out = String(String.UnicodeScalarView(kept))
+        if out == out.uppercased() { out = out.lowercased() }
+        return out
+    }
+    /// Why a typed or pasted address isn't accepted, in words the person can act on.
+    static func problem(_ s: String) -> String {
+        let clean = cleaned(s)
+        if clean.contains("…") || clean.contains("...") { return "That address is shortened. Copy the whole address, not the short version." }
+        if !clean.hasPrefix("o1") { return "A Parano1d address starts with o1. Check that you copied an address, not a key or a link." }
+        let alphabet = Set("qpzry9x8gf2tvdw0s3jn54khce6mua7l")
+        if clean.dropFirst(2).contains(where: { !alphabet.contains($0) }) {
+            return "Some characters can't be in an address (it never has b, i, o or 1 after o1). Copy it as text or scan its QR code."
+        }
+        if clean.count != 60 { return L10n.f("That's %@ characters. A Parano1d address has 60. Copy it again.", String(clean.count)) }
+        return "Enter a valid Parano1d address, including its checksum."
+    }
     static func valid(_ s: String) -> Bool {
         let alphabet = Array("qpzry9x8gf2tvdw0s3jn54khce6mua7l")
         guard s == s.lowercased(), s.count == 60, s.hasPrefix("o1") else { return false }

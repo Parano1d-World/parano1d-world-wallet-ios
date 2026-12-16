@@ -4,7 +4,7 @@ import AVFoundation
 enum ScannedAddress {
     static func parse(_ payload:String) -> String? {
         guard payload.utf8.count<=256 else{return nil}
-        let address=payload.trimmingCharacters(in:.whitespacesAndNewlines)
+        let address=AddressValidator.cleaned(payload)
         // Address only: never execute a URL, select a network, or approve an amount.
         return AddressValidator.valid(address) ? address : nil
     }

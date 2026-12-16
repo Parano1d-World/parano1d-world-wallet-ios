@@ -547,6 +547,12 @@ struct WatchAddressEntryView: View {
                     .autocorrectionDisabled()
                     .textContentType(.none)
                     .accessibilityIdentifier("watch.address")
+                PasteButton(payloadType: String.self) { values in
+                    Task { @MainActor in
+                        if let pasted = values.first { address = AddressValidator.cleaned(pasted); error = nil }
+                    }
+                }
+                .labelStyle(.titleAndIcon).buttonBorderShape(.capsule)
                 if let error { Text(L10n.t(error)).font(Theme.footnote).foregroundStyle(.orange) }
             } header: { Text("Public Parano1d address") }
             footer: { Text("Follow an address without its key. Watch-only can't send.") }.themedRow()

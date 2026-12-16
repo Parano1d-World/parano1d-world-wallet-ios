@@ -4,14 +4,19 @@ import Foundation
 /// sure it shows those rewards; if estimated rewards are shown make sure we display it"). Display only: staking itself
 /// is on the website, and phones only approve.
 /// - Rewards: the O1 Network Fund pays NOID straight to the wallet; nothing is claimed.
-/// - Estimate: the fund's recent daily average × this wallet's share of all staked weight, shown as an estimate.
+/// - Estimate: the fund's recent daily average × this wallet's share of all locked ONE, shown as an estimate.
 /// - Auto-unlock: a lock ends by itself at its unlock block; the phone says so once.
 /// The figures come from the Parano1d World explorer (a display source, like the price); balances and spending always
 /// come from this phone's own node. Nothing is asked in Parano1d mode.
 struct StakingSummary {
     struct Payout: Identifiable { let id: String; let height: UInt64; let time: Date?; let micro: UInt64 }
     var avgDailyMicro: Decimal?
+    /// Days the website's average covers (fund.avgOverDays), when it says.
+    var avgOverDays: Int?
     var totalWeight: Decimal?
+    /// Build 106/303 (website handoff 15 Dec, from the fund's real payouts): rewards follow locked ONE, not weight.
+    var lockedUnits: Decimal?
+    var totalLockedUnits: Decimal?
     var weight: Decimal?
     var payoutCount: Int = 0
     var payoutTotalMicro: UInt64 = 0
@@ -44,9 +49,53 @@ enum StakingRewards {
         return (avg * share, share)
     }
 
-    /// The website's wording: "Estimated ≈ 0.819 NOID a day · 0.36% of all staked weight × the fund's recent average of
+    /// The website's wording: "Estimated ≈ 0.819 NOID a day · 0.36% of all locked ONE × the fund's recent average of
     /// 230.4 NOID a day. An estimate, not a promise: the fund decides each payout."
-    static func estimateLine(daily: Decimal, share: Decimal, avg: Decimal) -> String {
+    /// The program's term weight (7 days 1×, 30 days 1.5×, 90 days 2×), from a lock's length in days; unknown counts as 1×.
+    static func termBps(days: UInt64?) -> UInt64 {
+        guard let days else { return 10_000 }
+        if days >= 60 { return 20_000 }
+        if days >= 19 { return 15_000 }
+        return 10_000
+    }
+
+    /// Splits the wallet's estimate across its stakes by weight (units × term). The wallet-wide First Crew boost is the
+    /// same for every stake, so it cancels out. Each entry: micro-NOID a day, and until that stake's unlock block.
+    static func split(daily: Decimal, stakes: [(units: UInt64, days: UInt64?, blocksLeft: UInt64)]) -> [(daily: Decimal, toUnlock: Decimal)] {
+        var weights: [Decimal] = []
+        for stake in stakes {
+            // By units: payouts are the same per locked ONE whatever the lock period (checked on chain, 15 Dec).
+            let units: Decimal = Decimal(stake.units)
+            weights.append(units)
+        }
+        let sum: Decimal = weights.reduce(Decimal(0), +)
+        guard sum > 0, daily > 0 else { return [] }
+        var out: [(daily: Decimal, toUnlock: Decimal)] = []
+        for (index, stake) in stakes.enumerated() {
+            let part: Decimal = daily * weights[index] / sum
+            let days: Decimal = Decimal(stake.blocksLeft) / 2880
+            out.append((part, part * days))
+        }
+        return out
+    }
+
+    /// NOID with "≈", rounded to the given places.
+    static func approx(_ micro: Decimal, places: Int = 3) -> String {
+        var value: Decimal = micro / 1_000_000
+        var rounded = Decimal()
+        NSDecimalRound(&rounded, &value, places, .plain)
+        return "≈ " + NSDecimalNumber(decimal: rounded).stringValue
+    }
+
+    /// The daily estimate in NOID, 3 decimals, for the large number.
+    static func dailyText(_ daily: Decimal) -> String {
+        var value: Decimal = daily / 1_000_000
+        var rounded = Decimal()
+        NSDecimalRound(&rounded, &value, 3, .plain)
+        return "≈ " + NSDecimalNumber(decimal: rounded).stringValue
+    }
+
+    static func estimateLine(daily: Decimal, share: Decimal, avg: Decimal, days: Int? = nil) -> String {
         func noid(_ micro: Decimal, _ places: Int) -> String {
             var value = micro / 1_000_000, rounded = Decimal()
             NSDecimalRound(&rounded, &value, places, .plain)
@@ -54,16 +103,25 @@ enum StakingRewards {
         }
         var percent = share * 100, roundedPercent = Decimal()
         NSDecimalRound(&roundedPercent, &percent, 2, .plain)
-        return L10n.f("Estimated ≈ %@ NOID a day · %@%% of all staked weight × the fund's recent average of %@ NOID a day. An estimate, not a promise: the fund decides each payout.",
-                      noid(daily, 3), NSDecimalNumber(decimal: roundedPercent).stringValue, noid(avg, 1))
+        // One literal "%": L10n.f fills in %@ only, so "%%" would show doubled (Android's catch, 15 Dec).
+        let percentText: String = NSDecimalNumber(decimal: roundedPercent).stringValue
+        if let days {
+            return L10n.f("Estimated ≈ %@ NOID a day · %@% of all locked ONE × the fund's average of %@ NOID a day over the last %@ days. An estimate, not a promise: the fund decides each payout.",
+                          noid(daily, 3), percentText, noid(avg, 1), String(days))
+        }
+        return L10n.f("Estimated ≈ %@ NOID a day · %@% of all locked ONE × the fund's recent average of %@ NOID a day. An estimate, not a promise: the fund decides each payout.",
+                      noid(daily, 3), percentText, noid(avg, 1))
     }
 
     static func parse(mine: [String: Any], network: [String: Any]?) -> StakingSummary {
         var summary = StakingSummary()
         let fund = (network?["fund"] as? [String: Any]) ?? (mine["fund"] as? [String: Any])
         summary.avgDailyMicro = decimal(fund?["avgDailyMicro"])
+        if let days = uint(fund?["avgOverDays"]), days > 0, days < 1000 { summary.avgOverDays = Int(days) }
         summary.totalWeight = decimal(network?["totalWeight"]) ?? decimal(mine["totalWeight"])
         summary.weight = decimal(mine["weight"])
+        summary.totalLockedUnits = decimal(network?["lockedUnits"])
+        summary.lockedUnits = decimal(mine["lockedUnits"])
         if let payouts = mine["payouts"] as? [String: Any] {
             summary.payoutCount = Int(clamping: uint(payouts["count"]) ?? 0)
             summary.payoutTotalMicro = uint(payouts["totalMicro"]) ?? 0

@@ -183,6 +183,27 @@ final class WalletLinkConvenienceTests: XCTestCase {
         let preview = StakingRewards.estimateMicro(avg: 100, weight: 10, total: 90, preview: true)!
         XCTAssertEqual(NSDecimalNumber(decimal: preview.daily).doubleValue, 10, accuracy: 0.0001)
         XCTAssertTrue(StakingRewards.estimateLine(daily: 819_000, share: Decimal(string: "0.0036")!, avg: 230_400_000).contains("0.36%"))
+        XCTAssertEqual(StakingRewards.dailyText(819_000), "≈ 0.819")
+        // One "%" only (Android's catch: "0.02%%"), with and without the website's day count, in every language.
+        let line = StakingRewards.estimateLine(daily: 819_000, share: Decimal(string: "0.0036")!, avg: 230_400_000)
+        XCTAssertTrue(line.contains("0.36% of all locked ONE")); XCTAssertFalse(line.contains("%%"))
+        let dated = StakingRewards.estimateLine(daily: 819_000, share: Decimal(string: "0.0036")!, avg: 230_400_000, days: 14)
+        XCTAssertTrue(dated.contains("0.36%") && dated.contains("last 14 days")); XCTAssertFalse(dated.contains("%%"))
+        for key in ["Estimated ≈ %@ NOID a day · %@% of all locked ONE × the fund's recent average of %@ NOID a day. An estimate, not a promise: the fund decides each payout.",
+                    "Estimated ≈ %@ NOID a day · %@% of all locked ONE × the fund's average of %@ NOID a day over the last %@ days. An estimate, not a promise: the fund decides each payout."] {
+            for lang in ["en", "es", "zh-Hans", "zh-Hant"] {
+                let text = L10n.f(key, lang: lang, "0.819", "0.36", "230.4", "14")
+                XCTAssertTrue(text.contains("0.36%"), lang); XCTAssertFalse(text.contains("%%"), lang); XCTAssertFalse(text.contains("%@"), lang)
+            }
+        }
+        // By locked ONE (website handoff 15 Dec): 230 + 100 ONE share 560,000 micro a day as 390,303 and 169,697, whatever the term
+        let parts = StakingRewards.split(daily: 560_000, stakes: [(units: 230, days: 90, blocksLeft: 2880 * 10), (units: 100, days: 7, blocksLeft: 2880)])
+        XCTAssertEqual(parts.count, 2)
+        XCTAssertEqual(NSDecimalNumber(decimal: parts[0].daily).doubleValue, 390_303, accuracy: 1)
+        XCTAssertEqual(NSDecimalNumber(decimal: parts[0].toUnlock).doubleValue, 3_903_030, accuracy: 10)
+        XCTAssertEqual(NSDecimalNumber(decimal: parts[1].daily).doubleValue, 169_697, accuracy: 1)
+        XCTAssertEqual(StakingRewards.termBps(days: 30), 15_000)
+        XCTAssertTrue(StakingRewards.split(daily: 0, stakes: [(units: 1, days: 7, blocksLeft: 1)]).isEmpty)
         let parsed = StakingRewards.parse(mine: ["weight": "36", "payouts": ["count": 2, "totalMicro": "1500000",
             "recent": [["txid": String(repeating: "a", count: 64), "height": 400_000, "ts": 1_797_000_000, "amountMicro": "750000"]]]],
             network: ["totalWeight": "10000", "fund": ["avgDailyMicro": "230400000"]])

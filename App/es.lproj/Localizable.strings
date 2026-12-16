@@ -3751,4 +3751,16 @@
 "Paid in NOID by the O1 Network Fund, straight to this wallet. Nothing to claim." = "Pagadas en NOID por el O1 Network Fund, directamente a esta billetera. No hay nada que reclamar.";
 "NOID from the fund" = "NOID del fondo";
 "%@ payouts" = "%@ pagos";
-"Estimated ≈ %@ NOID a day · %@%% of all staked weight × the fund's recent average of %@ NOID a day. An estimate, not a promise: the fund decides each payout." = "Estimado ≈ %@ NOID al día · %@%% de todo el peso en staking × el promedio reciente del fondo de %@ NOID al día. Es una estimación, no una promesa: el fondo decide cada pago.";
+"Estimated ≈ %@ NOID a day · %@% of all locked ONE × the fund's recent average of %@ NOID a day. An estimate, not a promise: the fund decides each payout." = "Estimado ≈ %@ NOID al día · %@% de todo el ONE bloqueado × el promedio reciente del fondo de %@ NOID al día. Es una estimación, no una promesa: el fondo decide cada pago.";
+"Estimated reward" = "Recompensa estimada";
+"NOID a day" = "NOID al día";
+"Total estimated reward" = "Recompensa total estimada";
+"1 stake" = "1 stake";
+"%@ stakes" = "%@ stakes";
+"by unlock" = "al desbloquear";
+"by the last unlock" = "hasta el último desbloqueo";
+"Estimated ≈ %@ NOID a day · %@% of all locked ONE × the fund's average of %@ NOID a day over the last %@ days. An estimate, not a promise: the fund decides each payout." = "Estimado ≈ %@ NOID al día · %@% de todo el ONE bloqueado × el promedio del fondo de %@ NOID al día en los últimos %@ días. Es una estimación, no una promesa: el fondo decide cada pago.";
+"That address is shortened. Copy the whole address, not the short version." = "Esa dirección está acortada. Copia la dirección completa, no la versión corta.";
+"A Parano1d address starts with o1. Check that you copied an address, not a key or a link." = "Una dirección de Parano1d empieza por o1. Comprueba que copiaste una dirección, no una clave ni un enlace.";
+"That's %@ characters. A Parano1d address has 60. Copy it again." = "Tiene %@ caracteres. Una dirección de Parano1d tiene 60. Cópiala de nuevo.";
+"Some characters can't be in an address (it never has b, i, o or 1 after o1). Copy it as text or scan its QR code." = "Algunos caracteres no pueden estar en una dirección (nunca lleva b, i, o ni 1 después de o1). Cópiala como texto o escanea su código QR.";
