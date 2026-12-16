@@ -516,6 +516,14 @@ struct SendView:View {
             VStack(alignment:.leading,spacing:16) {
                 if review == nil && combineCoins {
                     combinePanel
+                    CoinSpaceMap(plan: plan ?? preplan?.plan)
+                        // Live: plan again quietly from this phone's verified data while the map is open.
+                        .task {
+                            while !Task.isCancelled {
+                                try? await Task.sleep(nanoseconds: 30_000_000_000)
+                                await preplanQuietly()
+                            }
+                        }
                     if ledgerEntries.isEmpty && (unresolved || !pendingLoaded || pending?["state"] as? String == "expired") {quickPendingPayment}
                     pendingLedgerList
                     quickReviewAction
@@ -1365,6 +1373,8 @@ struct SendView:View {
             displayed["busy_fee"]=result["busy_fee"] as? Bool ?? false
             if sendsMax != max { displayed["adjusted_to_max"]=true }
             displayed["pieces"]=result["pieces"]
+            // iOS 107: the Combine coins map (this wallet's coins and the verified header's coin space).
+            displayed["coins"]=result["coins"]; displayed["coin_count"]=result["coin_count"]; displayed["space"]=result["space"]; displayed["height"]=result["height"]
             displayed["left_pieces"]=result["left_pieces"]
             // Combine coins: one piece already is one piece; never sign a transfer that changes nothing.
             if combineCoins && to==owner, let pieces=(result["pieces"] as? NSNumber)?.intValue, pieces<=1 {

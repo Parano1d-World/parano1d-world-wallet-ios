@@ -224,9 +224,35 @@ pub fn run(args:&Value)->Result<Value> {
         .map_err(|e| anyhow::anyhow!("Payment encoding: {e}"))?;
     let review_id = hex::encode(Sha256::digest(&unsigned));
     let chain_id=hex::encode(noid_chain::block_header::block_id(&noid_chain::consensus::genesis::genesis_header()));
-    Ok(
-        json!({"review_id":review_id,"chain_id":chain_id,"owner":owner.to_bech32(),"unsigned_intent":hex::encode(unsigned),"to":recipient.to_bech32(),"amount":amount(payment),"fee":amount(fee),"busy_fee":fee>noid_chain::consensus::fees::fee_breakdown(selected.len() as u64,if send_max {1} else {2},boundary.header.active_slot_count,boundary.header.log_slots).required_total,"total":amount(payment.checked_add(fee).context("Payment total overflow")?),"send_max":send_max,"left_pieces":left_pieces,"pieces":selected.len(),"timing":{"data_ms":data_ms,"plan_ms":(started.elapsed().as_millis() as u64).saturating_sub(data_ms),"cached":cached},"height":boundary.header.height,"balance_height":proof_height,"valid_through_height":epoch.checked_add(noid_chain::consensus::params::TX_EPOCH_BLOCKS).context("Payment epoch overflow")?,"using_saved_state":cached,"wallet":{"height":boundary.header.height,"balance_height":proof_height,"balance":amount(total_balance),"balance_micronoid":total_balance.to_string(),"block_hash":hex::encode(noid_chain::block_header::block_id(&boundary.header))}}),
-    )
+    // iOS 107 (owner, 16 Dec: "a live map" for Combine coins): every NOID coin this wallet holds at this verified
+    // boundary, with its State segment and what this plan does with it, plus the verified header's State space.
+    let coins=coin_map(slots,owner,&selected,&reserved_inputs,boundary.header.log_slots);
+    let space=space_view(boundary.header.active_slot_count,boundary.header.log_slots);
+    let mut out=
+        json!({"review_id":review_id,"chain_id":chain_id,"owner":owner.to_bech32(),"unsigned_intent":hex::encode(unsigned),"to":recipient.to_bech32(),"amount":amount(payment),"fee":amount(fee),"busy_fee":fee>noid_chain::consensus::fees::fee_breakdown(selected.len() as u64,if send_max {1} else {2},boundary.header.active_slot_count,boundary.header.log_slots).required_total,"total":amount(payment.checked_add(fee).context("Payment total overflow")?),"send_max":send_max,"left_pieces":left_pieces,"pieces":selected.len(),"timing":{"data_ms":data_ms,"plan_ms":(started.elapsed().as_millis() as u64).saturating_sub(data_ms),"cached":cached},"height":boundary.header.height,"balance_height":proof_height,"valid_through_height":epoch.checked_add(noid_chain::consensus::params::TX_EPOCH_BLOCKS).context("Payment epoch overflow")?,"using_saved_state":cached,"wallet":{"height":boundary.header.height,"balance_height":proof_height,"balance":amount(total_balance),"balance_micronoid":total_balance.to_string(),"block_hash":hex::encode(noid_chain::block_header::block_id(&boundary.header))}});
+    out["coin_count"]=json!(coins.len());
+    out["coins"]=Value::Array(coins.into_iter().take(1_000).collect());
+    out["space"]=space;
+    Ok(out)
+}
+/// One entry per NOID coin this wallet holds, largest first: "used" by this plan, "confirming" (held by a
+/// transfer that is still confirming), or "not_used" (not needed, or past the 504-coin limit of one transfer).
+fn coin_map(slots:&BTreeMap<u32,SlotValue>,owner_address:Address,selected:&[(u32,SlotValue)],reserved:&BTreeSet<(u32,u64)>,log_slots:u32)->Vec<Value> {
+    let segment_log=log_slots.min(16);
+    let used=selected.iter().map(|(index,_)|*index).collect::<BTreeSet<_>>();
+    let mut coins=slots.iter().filter(|(_,v)|**v!=SlotValue::EMPTY && owner(**v)==owner_address
+        && noid_tx::native_assets::native_sequence(v.creation_id()).is_err())
+        .map(|(index,v)|(v.amount(),*index,if used.contains(index){"used"}else if reserved.contains(&(*index,v.creation_id())){"confirming"}else{"not_used"}))
+        .collect::<Vec<_>>();
+    coins.sort_by_key(|(value,index,_)|(std::cmp::Reverse(*value),*index));
+    coins.into_iter().map(|(value,index,state)|json!({"amount":amount(value),"slot":index,"segment":index>>segment_log,"state":state})).collect()
+}
+/// The network's coin table at the verified header: slots taken, capacity, and the fee level for new coins.
+fn space_view(active_slots:u64,log_slots:u32)->Value {
+    let capacity=1u128.checked_shl(log_slots).unwrap_or(u128::MAX);
+    json!({"active_slot_count":active_slots,"capacity":capacity.to_string(),"log_slots":log_slots,
+        "occupancy_bps":noid_chain::consensus::fees::occupancy_bps(active_slots,log_slots),
+        "growth_multiplier":noid_chain::consensus::fees::pressure_multiplier(active_slots,log_slots)})
 }
 #[cfg(test)] mod tests {
     use super::*;
@@ -238,5 +264,20 @@ pub fn run(args:&Value)->Result<Value> {
         assert_eq!(busy_fee,fee+7); assert_eq!(busy_payment+busy_fee,1_000_000_000);
         assert_eq!(paid_fee(10,0),10); assert_eq!(paid_fee(10,25),25);
         assert!(max_net(1_000_000_000,505,1000,16,0).is_err());
+    }
+    #[test] fn coin_map_marks_each_coin_and_space_reports_the_header() {
+        let owner_address=Address([7;32]);
+        let coin=|amount:u64,creation:u64|{let mut a=[0u8;32];a.copy_from_slice(&owner_address.0);SlotValue::from_parts(amount,creation,Block128(u128::from_le_bytes(a[..16].try_into().unwrap())),Block128(u128::from_le_bytes(a[16..].try_into().unwrap())))};
+        let mut slots=BTreeMap::new();
+        slots.insert(5u32,coin(9_990_000_000,1));slots.insert(70_000u32,coin(961_617_320,2));slots.insert(9u32,coin(732_117_050,3));
+        let selected=vec![(5u32,slots[&5]),(9u32,slots[&9])];
+        let reserved=BTreeSet::from([(70_000u32,2u64)]);
+        let coins=coin_map(&slots,owner_address,&selected,&reserved,24);
+        assert_eq!(coins.len(),3);
+        assert_eq!(coins[0]["amount"],"9990.000000");assert_eq!(coins[0]["state"],"used");assert_eq!(coins[0]["segment"],0);
+        assert_eq!(coins[1]["state"],"confirming");assert_eq!(coins[1]["segment"],1);
+        assert_eq!(coins[2]["state"],"used");
+        let space=space_view(8_388_608,24);
+        assert_eq!(space["capacity"],"16777216");assert_eq!(space["occupancy_bps"],5000);assert_eq!(space["growth_multiplier"],2);
     }
 }

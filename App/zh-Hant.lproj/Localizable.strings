@@ -3764,3 +3764,23 @@
 "A Parano1d address starts with o1. Check that you copied an address, not a key or a link." = "Parano1d 地址以 o1 開頭。請確認複製的是地址，而不是金鑰或連結。";
 "That's %@ characters. A Parano1d address has 60. Copy it again." = "共 %@ 個字元。Parano1d 地址為 60 個字元。請重新複製。";
 "Some characters can't be in an address (it never has b, i, o or 1 after o1). Copy it as text or scan its QR code." = "其中有地址中不可能出現的字元（o1 之後不會有 b、i、o 或 1）。請以文字方式複製，或掃描其 QR 碼。";
+
+/* iOS 107: Combine coins map */
+"Network coin space" = "網路幣位空間";
+"Live" = "即時";
+"%@ of %@ slots taken" = "%@ / %@ 個位置已佔用";
+"%@ available · verified at block %@" = "%@ 個可用 · 已在區塊 %@ 驗證";
+"New coins cost 2× the growth fee once the table is 50% full, 4× at 75% and 8× at 90%. Combining adds no coins, so it never pays it." = "幣表佔用達 50% 後，新幣需支付 2 倍成長費，75% 時 4 倍，90% 時 8 倍。合併不會新增幣，因此不支付此費用。";
+"Shown once the wallet has checked its coins." = "錢包核對完幣後顯示。";
+"Your coins" = "你的幣";
+"Network coin table: %@ full" = "網路幣表：已佔用 %@";
+"The network's coin table in %@ sections. Darker is fuller; outlined sections hold your coins." = "網路幣表分為 %@ 個區段。顏色越深越滿；帶邊框的區段含有你的幣。";
+"Checking the sections…" = "正在檢查區段…";
+"+%@ more" = "另有 %@ 個";
+"Will combine" = "將合併";
+"Next round" = "下一輪";
+"%@ coins become 1 · frees %@ slots" = "%@ 個幣合併為 1 個 · 釋放 %@ 個位置";
+"%@ in a transfer that's still confirming (left out)" = "%@ 個在仍在確認的轉帳中（不包括）";
+"%@ wait for the next combine (504 per transfer)" = "%@ 個等待下一次合併（每筆轉帳 504 個）";
+"Network fee %@ NOID" = "網路手續費 %@ NOID";
+"The section map appears once this phone has installed the verified State (Device node)." = "本機安裝已驗證的 State（裝置節點）後顯示區段圖。";

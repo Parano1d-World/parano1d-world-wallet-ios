@@ -3764,3 +3764,23 @@
 "A Parano1d address starts with o1. Check that you copied an address, not a key or a link." = "Parano1d 地址以 o1 开头。请确认复制的是地址，而不是密钥或链接。";
 "That's %@ characters. A Parano1d address has 60. Copy it again." = "共 %@ 个字符。Parano1d 地址为 60 个字符。请重新复制。";
 "Some characters can't be in an address (it never has b, i, o or 1 after o1). Copy it as text or scan its QR code." = "其中有地址中不可能出现的字符（o1 之后不会有 b、i、o 或 1）。请以文本方式复制，或扫描其二维码。";
+
+/* iOS 107: Combine coins map */
+"Network coin space" = "网络币位空间";
+"Live" = "实时";
+"%@ of %@ slots taken" = "%@ / %@ 个位置已占用";
+"%@ available · verified at block %@" = "%@ 个可用 · 已在区块 %@ 验证";
+"New coins cost 2× the growth fee once the table is 50% full, 4× at 75% and 8× at 90%. Combining adds no coins, so it never pays it." = "币表占用达 50% 后，新币需支付 2 倍增长费，75% 时 4 倍，90% 时 8 倍。合并不会新增币，因此不支付此费用。";
+"Shown once the wallet has checked its coins." = "钱包核对完币后显示。";
+"Your coins" = "你的币";
+"Network coin table: %@ full" = "网络币表：已占用 %@";
+"The network's coin table in %@ sections. Darker is fuller; outlined sections hold your coins." = "网络币表分为 %@ 个区段。颜色越深越满；带边框的区段含有你的币。";
+"Checking the sections…" = "正在检查区段…";
+"+%@ more" = "另有 %@ 个";
+"Will combine" = "将合并";
+"Next round" = "下一轮";
+"%@ coins become 1 · frees %@ slots" = "%@ 个币合并为 1 个 · 释放 %@ 个位置";
+"%@ in a transfer that's still confirming (left out)" = "%@ 个在仍在确认的转账中（不包括）";
+"%@ wait for the next combine (504 per transfer)" = "%@ 个等待下一次合并（每笔转账 504 个）";
+"Network fee %@ NOID" = "网络手续费 %@ NOID";
+"The section map appears once this phone has installed the verified State (Device node)." = "本机安装已验证的 State（设备节点）后显示区段图。";

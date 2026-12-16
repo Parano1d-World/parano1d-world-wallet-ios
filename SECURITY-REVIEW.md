@@ -1,6 +1,6 @@
-# Security review: Parano1d World Wallet 1.0.0 (build 106)
+# Security review: Parano1d World Wallet 1.0.0 (build 107)
 
-**Date:** 14 December 2026 · **Scope:** the source in this repository (App Store edition) and the Parano1d World alert service it can optionally use.
+**Date:** 16 December 2026 · **Scope:** the source in this repository (App Store edition) and the Parano1d World alert service it can optionally use.
 
 **What this is, and what it is not.** This is the publisher's own review, written by the team that builds the wallet. It is not an independent third-party audit, and it should not be read as one. It is published so that anyone can check the claims against the code. If you find something wrong, see `SECURITY.md`.
 
@@ -46,7 +46,7 @@ Without instant wallet alerts, nothing about your wallets is sent to the alert s
 
 ## What went wrong during this review, and what was done
 
-Problems found while preparing builds 36 to 106. Each was fixed before the build that carries it was released.
+Problems found while preparing builds 36 to 107. Each was fixed before the build that carries it was released.
 
 | Finding | Fix |
 | --- | --- |
@@ -177,6 +177,8 @@ Problems found while preparing builds 36 to 106. Each was fixed before the build
 | An approval step opened right after Face ID could fail with "Return to the app to authenticate." and end the action (seen in Move or sync) | Every approval sheet now waits up to 3 seconds for the app to be active again before giving up |
 | A confirmed swap said only that an asset transaction was confirmed | "Trade confirmed" shows what was sent and what was received as quoted on this phone; with Hide balances on, no amounts; never an address |
 | Locked tokens looked the same as spendable ones on Home | Home shows how much of a token is locked and until which block; sending already skipped locked outputs |
+| Combine coins worked blind: the person could not see which coins would be merged or how full the network's coin table is | Combine coins shows a live map: slots taken and available from the verified block header, each coin with what the transfer does with it, and the table's sections from this phone's own State. The section map is shown only when its counts add up to the verified header's total; the map is read-only and changes nothing in what is signed |
+| Reading every State section could hold the asset State database while a chain check runs | The section read takes the same State lock as other asset reads, runs only while Combine coins is open, at most once a minute |
 
 ## Known limits
 

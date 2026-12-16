@@ -319,6 +319,41 @@ pub(crate) fn planning_probe(
     anyhow::bail!("owner funding pagination exceeds mobile limit")
 }
 
+/// Network coin space at the installed, independently verified State boundary
+/// (iOS 107, Combine coins map): live slots per State segment, read from this
+/// phone's own State and required to add up to the verified header's count.
+/// A read-only observation; it never authorizes anything.
+pub(crate) fn state_space(artifacts: &Path, data_dir: &Path) -> Result<Value> {
+    let database = data_dir.join("NativeState");
+    ensure!(database.exists(), "Native State has not been installed on this phone");
+    let _state_guard = crate::native_state_guard();
+    let store = MdbxStore::open(&database)?;
+    let bundle = crate::courier_api::accepted_bundle(data_dir)?;
+    let (height, tip_hash) = store.get_chain_tip()?.context("Native State tip unavailable")?;
+    let header = crate::verifier_session::header(artifacts, &bundle, height)?;
+    ensure!(block_id(&header) == tip_hash, "Native State is not on the verified mobile chain");
+    let log_slots = header.log_slots;
+    ensure!(log_slots <= 32, "State size outside the mobile limit");
+    let segment_log = log_slots.min(16);
+    let segments = 1usize << (log_slots - segment_log);
+    let mut counts = Vec::with_capacity(segments);
+    let mut total = 0u64;
+    for id in 0..segments {
+        let live = match store.get_segment(id as u16)? {
+            Some((_, columns)) => columns.values.iter().zip(columns.owners_hi.iter()).zip(columns.owners_lo.iter())
+                .filter(|((value, high), low)| value.0 != 0 || high.0 != 0 || low.0 != 0).count() as u64,
+            None => 0,
+        };
+        total = total.checked_add(live).context("State count overflow")?;
+        counts.push(live);
+    }
+    ensure!(total == header.active_slot_count,
+        "State segments ({total}) differ from the verified header ({})", header.active_slot_count);
+    Ok(json!({"height": height, "block_hash": hex::encode(tip_hash), "log_slots": log_slots,
+        "capacity": (1u64 << log_slots).to_string(), "active_slot_count": header.active_slot_count,
+        "segment_size": 1u64 << segment_log, "segments": counts, "verified": true}))
+}
+
 /// Read live NOID pairs from the installed, independently verified State.
 /// Quotes are observations at this boundary, never executable trade promises.
 pub(crate) fn markets(artifacts: &Path, data_dir: &Path) -> Result<Value> {

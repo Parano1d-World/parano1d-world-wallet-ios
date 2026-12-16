@@ -13,9 +13,9 @@ enum DeviceNodeBridge {
     private static let nativeStateLock = NSLock()
     private static let nativeStateOperations: Set<String> = [
         "sync_once", "verify_parent", "wallet_balance", "payment_plan",
-        "native_holdings", "native_planning_probe", "native_prepare", "native_listings", "native_collections", "native_markets"
+        "native_holdings", "native_planning_probe", "native_prepare", "native_listings", "native_collections", "native_markets", "native_state_space"
     ]
-    private static let nativeStateReads: Set<String> = ["native_holdings", "native_listings", "native_collections", "native_markets"]
+    private static let nativeStateReads: Set<String> = ["native_holdings", "native_listings", "native_collections", "native_markets", "native_state_space"]
     private static func stateReady(_ request:[String:Any]) -> Bool {
         #if canImport(ParanoidNode)
         guard let directory=request["data_dir"] as? String,

@@ -174,6 +174,24 @@ final class WalletLinkConvenienceTests: XCTestCase {
         XCTAssertNil(TokenStakesSection.start(unlock: 418_378, tip: nil, known: nil))
     }
     /// Build 105/302: the reward estimate follows the website's formula and shows nothing when a part is missing.
+    /// iOS 107: the Combine coins map reads the plan's coins and folds State sections into at most 256 cells.
+    func testCoinSpaceMap() {
+        let plan: [String: Any] = ["coins": [
+            ["amount": "9990.000000", "slot": NSNumber(value: 5), "segment": NSNumber(value: 9), "state": "used"],
+            ["amount": "961.617320", "slot": NSNumber(value: 70_000), "segment": NSNumber(value: 9), "state": "confirming"],
+            ["amount": "bad", "slot": NSNumber(value: 1), "segment": NSNumber(value: 0), "state": "used"]]]
+        let coins = CoinSpace.coins(plan)
+        XCTAssertEqual(coins.count, 2)
+        XCTAssertEqual(coins[0].amount, 9990, accuracy: 0.0001)
+        XCTAssertEqual(coins[1].state, "confirming")
+        XCTAssertEqual(CoinSpace.cells(Array(repeating: 32_768, count: 256), size: 65_536), Array(repeating: 0.5, count: 256))
+        XCTAssertEqual(CoinSpace.cells(Array(repeating: 1, count: 512), size: 1).count, 256)
+        XCTAssertEqual(CoinSpace.cells([], size: 65_536), [])
+        XCTAssertEqual(CoinSpace.cell(forSegment: 9, segments: 256, cells: 256), 9)
+        XCTAssertEqual(CoinSpace.cell(forSegment: 511, segments: 512, cells: 256), 255)
+        XCTAssertEqual(CoinSpace.percent(5_000), "50%")
+        XCTAssertEqual(CoinSpace.percent(37), "0.37%")
+    }
     func testStakingEstimate() {
         let e = StakingRewards.estimateMicro(avg: 230_400_000, weight: 36, total: 10_000)!
         XCTAssertEqual(NSDecimalNumber(decimal: e.daily).doubleValue, 829_440, accuracy: 0.5)

@@ -48,7 +48,7 @@ fn execute(bytes:&[u8])->Value {
     let result=(||->Result<Value,String>{
         let mut request:Value=serde_json::from_slice(bytes).map_err(|_|"Invalid node request")?;
         match request["op"].as_str() {
-            Some("node_status"|"node_active"|"node_trim_memory"|"native_state_ready"|"sync_once"|"native_holdings"|"native_planning_probe"|"native_swap_probe"|"native_prepare"|"native_listings"|"native_collections"|"native_markets"|"receipt_check"|"wallet_balance"|"wallet_balance_light"|"transaction_status"|"transaction_evidence"|"payment_plan"|"payment_prefetch"|"payment_epoch_check"|"broadcast_send"|"native_submit"|"settle_payment"|"verify_parent"|"expire_payment"|"payment_outcome"|"market_history"|"chain_identity"|"source_crosscheck"|"verified_seal_key"|"block_times"|"mesh_request_info"|"mesh_export"|"mesh_import")=>{},
+            Some("node_status"|"node_active"|"node_trim_memory"|"native_state_ready"|"sync_once"|"native_holdings"|"native_planning_probe"|"native_swap_probe"|"native_prepare"|"native_listings"|"native_collections"|"native_markets"|"native_state_space"|"receipt_check"|"wallet_balance"|"wallet_balance_light"|"transaction_status"|"transaction_evidence"|"payment_plan"|"payment_prefetch"|"payment_epoch_check"|"broadcast_send"|"native_submit"|"settle_payment"|"verify_parent"|"expire_payment"|"payment_outcome"|"market_history"|"chain_identity"|"source_crosscheck"|"verified_seal_key"|"block_times"|"mesh_request_info"|"mesh_export"|"mesh_import")=>{},
             _=>return Err("Unsupported node operation".into())
         }
         // Optional extra node endpoints from Settings → Network (failover only).

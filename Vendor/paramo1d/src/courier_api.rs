@@ -206,6 +206,10 @@ pub fn dispatch(request: &Value) -> Result<Value> {
             Path::new(text(request, "artifacts")?),
             Path::new(text(request, "data_dir")?),
         ),
+        "native_state_space" => crate::mobile_state::state_space(
+            Path::new(text(request, "artifacts")?),
+            Path::new(text(request, "data_dir")?),
+        ),
         "peer_wallet_probe" => crate::peer_wallet::probe(request),
         "payment_preview" => crate::mobile_wallet::prepare(request),
         "payment_authorize" => crate::mobile_wallet::authorize(request),
