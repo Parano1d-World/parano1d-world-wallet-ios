@@ -286,6 +286,22 @@ final class WalletLinkConvenienceTests: XCTestCase {
         XCTAssertNotNil(SocialPost(["id": "2131833880680255975", "handle": "parano1d_chain", "text": "hello"]))
         XCTAssertNil(SocialPost(["id": "1", "handle": "bad handle!", "text": "x"]))
         XCTAssertEqual(SocialPost(["id": "12", "handle": "a_b", "text": "t"])?.link?.absoluteString, "https://x.com/a_b/status/12")
+        // Build 111: full text, the truncated flag, topics, accounts and profiles open on X.
+        XCTAssertEqual(SocialPost(["id": "12", "handle": "a_b", "text": "long", "truncated": true])?.shownText, "long…")
+        XCTAssertEqual(SocialPost(["id": "12", "handle": "a_b", "text": String(repeating: "a", count: 300)])?.shownText.count, 300)
+        XCTAssertEqual(SocialTopic(["tag": "@parano1d_chain", "posts": 3])?.link?.absoluteString, "https://x.com/parano1d_chain")
+        XCTAssertEqual(SocialTopic(["tag": "$NOID"])?.link?.host, "x.com")
+        XCTAssertEqual(URLComponents(url: SocialTopic(["tag": "$NOID"])!.link!, resolvingAgainstBaseURL: false)?.queryItems?.first?.value, "$NOID")
+        XCTAssertNil(SocialTopic(["tag": "<script>"]))
+        XCTAssertNil(SocialTopic(["tag": "@a b"]))
+        XCTAssertEqual(SocialFeed.profileURL("parano1d_chain")?.absoluteString, "https://x.com/parano1d_chain")
+        XCTAssertNil(SocialFeed.profileURL("bad/handle"))
+        XCTAssertEqual(SocialVoice(["handle": "v1", "influence": 993.5, "reposts": 4])?.value("influence"), 993)
+        // The site no longer sends influence: the phone works it out with the website's formula.
+        XCTAssertEqual(SocialVoice(["handle": "v2", "likes": 10, "reposts": 2, "replies": 2, "posts": 1])?.influence, 20)
+        XCTAssertEqual(SocialVoice(["handle": "v3", "series": ["posts": [1, 0], "likes": [4, 2], "reposts": [1, 0], "replies": [0, 2]]])?.dailyInfluence, [9, 5])
+        XCTAssertEqual(SocialAccount(["handle": "x1", "posts": [["id": "5", "handle": "x1", "text": "hi"]]])?.posts.count, 1)
+        XCTAssertEqual(SocialFeed.windows, ["1d", "7d", "30d", "90d", "all"]); XCTAssertTrue(SocialFeed.sorts.contains("influence"))
     }
 
     /// Build 97/294 (owner 14 Dec): a new block between review and signing. The new plan may be signed only with the same

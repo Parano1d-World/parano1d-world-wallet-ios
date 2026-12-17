@@ -1,4 +1,4 @@
-# Security review: Parano1d World Wallet 1.0.0 (build 110)
+# Security review: Parano1d World Wallet 1.0.0 (build 112)
 
 **Date:** 17 December 2026 · **Scope:** the source in this repository (App Store edition) and the Parano1d World alert service it can optionally use.
 
@@ -46,7 +46,7 @@ Without instant wallet alerts, nothing about your wallets is sent to the alert s
 
 ## What went wrong during this review, and what was done
 
-Problems found while preparing builds 36 to 110. Each was fixed before the build that carries it was released.
+Problems found while preparing builds 36 to 112. Each was fixed before the build that carries it was released.
 
 | Finding | Fix |
 | --- | --- |
@@ -184,6 +184,8 @@ Problems found while preparing builds 36 to 110. Each was fixed before the build
 | A buy whose tokens were staked straight after kept its quote, because the new outputs could no longer be told apart | The amount is the token's verified total now minus its total when the order was signed, plus what was sent since; any other buy or receive of that token in between, or less than 2 hours since the order, shows no amount instead of a guess |
 | (Feature) Social showed only initials, five posts, and nothing when collection was paused | Profile pictures load from the same Parano1d World service as the feed (PNG or JPEG only, at most 400 KB and 1024 px, no cookies, not loaded in Parano1d mode or with external pictures off); a Latest posts section; a notice when the service has paused collection; cut-off posts end with "…" |
 | The Main tabs menu could draw items over each other and jump back to the top while open | Menu rows use plain images, and the Appearance page no longer redraws on every wallet update (only the Hide balances row does) |
+| Social showed an error over data that had loaded (a cancelled request counted as a failure), lacked most of the website's sections, and posts could not be opened by tapping | Cancelled requests are ignored and a failed refresh is retried twice, then keeps the last data with a note; overview, voices (ranked by influence, reposts, likes, posts or replies, with a profile sheet), compare, posts and analytics (topics, posting hours) read the same public feed; posts, accounts and topics open on x.com; tags and handles are checked against a strict character set before any link is made |
+| The first version of these Social sections asked the site for the influence ranking, which the site refuses, so Social could not load (caught before release) | The list is always requested by reposts (accepted) and ranked on the phone with the website's published influence formula; the Social screen uses the website's design; the bottom tab bar hides only while Social is scrolled down and always returns on scroll up, at the top, or when leaving the tab |
 
 ## Known limits
 

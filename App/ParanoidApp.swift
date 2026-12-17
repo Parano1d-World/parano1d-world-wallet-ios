@@ -59,6 +59,7 @@ import WebKit
 }
 struct RootView: View {
     @ObservedObject private var keyboard = KeyboardState.shared
+    @ObservedObject private var tabBarAutoHide = TabBarAutoHide.shared
     @AppStorage(ParanoidLook.key) private var paranoid=false
     @AppStorage(DisplayStyle.storageKey) private var appDisplayStyle="system"
     @StateObject private var websiteDisplay = WebsiteDisplay()
@@ -230,7 +231,7 @@ struct RootView: View {
                     }
                     }
                     }.id(rawTabs + "|" + rawExtra + "|" + wallet.address)
-                    if !AppSidebar.enabled && !websiteDisplay.expanded && !keyboard.visible { AppTabBar(selected: $selectedTab) }
+                    if !AppSidebar.enabled && !websiteDisplay.expanded && !keyboard.visible && !tabBarAutoHide.hidden { AppTabBar(selected: $selectedTab).transition(.move(edge: .bottom).combined(with: .opacity)) }
                 }
 
             }
