@@ -199,6 +199,28 @@ final class WalletLinkConvenienceTests: XCTestCase {
         XCTAssertFalse(CombineCoinsIcon.isCombine(["local_kind": "NOID transfer", "recipient": "o1b", "owner": "o1a"]))
         XCTAssertFalse(CombineCoinsIcon.isCombine(["local_kind": "Swap", "recipient": "o1a", "owner": "o1a"]))
     }
+    /// Build 109: a stake row gets its quantity from the signed request; a buy's amount from the token's total.
+    func testStakeQuantityAndTradeTotal() {
+        let staked = HistoryRows.namedFromLedger(["txid": "a", "owner": "o1me", "local_kind": "Stake",
+            "journal_request": ["action": "transfer_token", "asset_id": "aa", "units": "230000000", "recipient": "o1me"]])
+        XCTAssertEqual(staked["stake_units"] as? String, "230000000")
+        XCTAssertEqual(staked["stake_asset"] as? String, "aa")
+        let other = HistoryRows.namedFromLedger(["txid": "b", "owner": "o1me", "local_kind": "Stake",
+            "journal_request": ["action": "transfer_token", "asset_id": "aa", "units": "5", "recipient": "o1you"]])
+        XCTAssertNil(other["stake_units"])
+        let item = { (units: String) in NativeItem(fields: ["type": "token", "asset_id": "aa", "owner": "o1me", "units": units, "root": units]) }
+        let buy: [String: Any] = ["txid": "t", "timestamp": 1_000.0, "swap_prior_units": "100"]
+        let stake: [String: Any] = ["txid": "s", "timestamp": 2_000.0, "local_kind": "Stake", "stake_asset": "aa"]
+        // 100 held before; bought 586; then staked 230 of it (total unchanged) → 586.
+        XCTAssertEqual(TradeReceived.method2b(row: buy, rows: [buy, stake], asset: "aa", owner: "o1me",
+                                              items: [item("456"), item("230")], now: 10_000), "586")
+        // Too soon after the order: no amount yet.
+        XCTAssertNil(TradeReceived.method2b(row: buy, rows: [buy], asset: "aa", owner: "o1me", items: [item("686")], now: 2_000))
+        // Another buy of the same token since: ambiguous.
+        let second: [String: Any] = ["txid": "u", "timestamp": 3_000.0, "swap_asset": "aa", "local_kind": "Swap"]
+        XCTAssertNil(TradeReceived.method2b(row: buy, rows: [buy, second], asset: "aa", owner: "o1me", items: [item("686")], now: 10_000))
+    }
+
     func testStakingEstimate() {
         let e = StakingRewards.estimateMicro(avg: 230_400_000, weight: 36, total: 10_000)!
         XCTAssertEqual(NSDecimalNumber(decimal: e.daily).doubleValue, 829_440, accuracy: 0.5)

@@ -151,6 +151,16 @@ enum HistoryRows {
     static func namedFromLedger(_ input:[String:Any])->[String:Any] {
         var row=input
         let request=row.removeValue(forKey:"journal_request") as? [String:Any]
+        // Build 109 (owner 16 Dec: "It knows how many were staked so show qty in tx history"): a stake row saved without its
+        // quantity takes it from this phone's own signed request (a token transfer of exactly these units to this wallet).
+        if let request,row["local_kind"] as? String == "Stake",row["stake_units"] == nil,
+           request["action"] as? String == "transfer_token",
+           let units=(request["units"] as? String) ?? (request["units"] as? NSNumber)?.stringValue,UInt64(units).map({$0>0}) == true,
+           let to=request["recipient"] as? String,to == row["owner"] as? String {
+            row["stake_units"]=units
+            if row["stake_asset"] == nil,let asset=request["asset_id"] as? String {row["stake_asset"]=asset}
+            return row
+        }
         guard let request,row["local_kind"] as? String == "Native asset operation" || row["local_kind"] == nil else {return row}
         let action=request["action"] as? String ?? ""
         let units=(request["units"] as? String) ?? (request["units"] as? NSNumber)?.stringValue

@@ -20,7 +20,9 @@ enum TradeReceived {
                        "swap_received_noid",
                        // Build 103/300: a stake's own fields were dropped when its row was saved (owner 15 Dec: "doesn't show
                        // how many, how long"). They are kept now, and filled in from the verified receipt for older rows.
-                       "stake_asset", "stake_units", "stake_unlock"]
+                       "stake_asset", "stake_units", "stake_unlock",
+                       // Build 109: the token's total held when a buy was signed (Method 2b, below).
+                       "swap_prior_units"]
 
     // MARK: At signing
 
@@ -41,6 +43,17 @@ enum TradeReceived {
         guard roots.count <= 200, let data = try? JSONSerialization.data(withJSONObject: roots) else { return nil }
         return String(data: data, encoding: .utf8)
     }
+    /// Every unit of this token this wallet holds in its verified holdings, staked (locked) outputs included.
+    static func heldUnits(asset: String, owner: String, items: [NativeItem]) -> UInt64? {
+        var total: UInt64 = 0
+        for item in items where item.type == "token" && item.asset == asset && item.text("owner") == owner {
+            guard let units = UInt64(item.text("units")) else { return nil }
+            let (sum, overflow) = total.addingReportingOverflow(units)
+            if overflow { return nil }
+            total = sum
+        }
+        return total
+    }
     /// The extra history fields for a trade being signed now.
     static func signingFields(request: [String: Any], plan: [String: Any], owner: String, items: [NativeItem]) async -> [String: String] {
         guard request["action"] as? String == "trade", let asset = request["asset_id"] as? String else { return [:] }
@@ -48,6 +61,7 @@ enum TradeReceived {
         // Build 101/298: a sell keeps its funding too, so its exact NOID payout can be found and proven later.
         if let f = await funding(plan: plan) { out["swap_funding"] = f }
         if request["buy"] as? Bool == true, let p = priorRoots(asset: asset, owner: owner, items: items) { out["swap_prior_roots"] = p }
+        if request["buy"] as? Bool == true, let total = heldUnits(asset: asset, owner: owner, items: items) { out["swap_prior_units"] = String(total) }
         return out
     }
 
@@ -89,7 +103,8 @@ enum TradeReceived {
                 try? saveProof(root: root, id: id, receiptHex: found.receiptHex, proof: found.proof)
                 continue
             }
-            if let units = await method2(row: row, rows: rows, asset: asset, owner: owner, openings: openings) {
+            if let units = await method2(row: row, rows: rows, asset: asset, owner: owner, openings: openings)
+                ?? method2b(row: row, rows: rows, asset: asset, owner: owner, items: items, now: now) {
                 await save(root: root, owner: owner, id: id, units: units, txid: nil, height: nil,
                            method: "balance", status: "Completed · from your verified balance")
             }
@@ -271,6 +286,29 @@ enum TradeReceived {
         guard let result = try? await NativeCore.shared.call(request), let units = result["units"] as? String,
               let value = UInt64(units), value > 0 else { return nil }
         return units
+    }
+
+    /// Method 2b (build 109; owner 16 Dec: the quote stayed after a buy whose tokens were then staked). Staking moves
+    /// outputs, so Method 2's "new outputs" can't tell the trade apart; the token's total can. Received = held now − held
+    /// at signing + what this wallet sent of it since. Stakes don't change the total. Any other row of this token since the
+    /// order (another buy, a receive, a send with no recorded quantity) makes it ambiguous: no amount. Only once the
+    /// order's window has passed (2 hours), and only a positive amount.
+    static func method2b(row: [String: Any], rows: [[String: Any]], asset: String, owner: String, items: [NativeItem], now: Double) -> String? {
+        guard let prior = (row["swap_prior_units"] as? String).flatMap({ UInt64($0) }), let id = row["txid"] as? String,
+              let at = row["timestamp"] as? Double, now - at > 7_200,
+              let held = heldUnits(asset: asset, owner: owner, items: items) else { return nil }
+        var sent: UInt64 = 0
+        for other in rows where other["txid"] as? String != id && (other["timestamp"] as? Double ?? 0) >= at - 60
+            && ((other["swap_asset"] as? String) == asset || (other["asset_id"] as? String) == asset
+                || (other["stake_asset"] as? String) == asset) {
+            if other["local_kind"] as? String == "Stake" { continue }
+            guard other["local_kind"] as? String == "Token sent", other["recipient"] as? String != owner,
+                  let units = (other["local_amount"] as? String).flatMap({ UInt64($0) }) else { return nil }
+            sent &+= units
+        }
+        let (now_total, overflow) = held.addingReportingOverflow(sent)
+        guard !overflow, now_total > prior else { return nil }
+        return String(now_total - prior)
     }
 
     @MainActor private static func save(root: String, owner: String, id: String, units: String, txid: String?, height: UInt64?, method: String, status: String) async {
