@@ -50,9 +50,9 @@ struct PublicTabChoice: View {
                 get: { TabLayout.read(raw)[slot] },
                 set: { raw = TabLayout.encoded(TabLayout.replacing(TabLayout.read(raw), at: slot, with: $0)) }
             )) {
-                Section("Everyday") { ForEach(WalletTab.everyday) { tab in Label { Text(L10n.t(tab.title == "NFTs" ? "NFT gallery" : tab.title)) } icon: { TabSymbol(name: tab.icon) }.tag(tab) } }
-                Section("Wallet tools") { ForEach(WalletTab.walletTools) { tab in Label { Text(L10n.t(tab.title)) } icon: { TabSymbol(name: tab.icon) }.tag(tab) } }
-                Section("Community") { ForEach(WalletTab.community) { tab in Label { Text(L10n.t(tab.title)) } icon: { TabSymbol(name: tab.icon) }.tag(tab) } }
+                Section("Everyday") { ForEach(WalletTab.everyday) { tab in Label { Text(L10n.t(tab.title == "NFTs" ? "NFT gallery" : tab.title)) } icon: { tab.menuImage }.tag(tab) } }
+                Section("Wallet tools") { ForEach(WalletTab.walletTools) { tab in Label { Text(L10n.t(tab.title)) } icon: { tab.menuImage }.tag(tab) } }
+                Section("Community") { ForEach(WalletTab.community) { tab in Label { Text(L10n.t(tab.title)) } icon: { tab.menuImage }.tag(tab) } }
             }
         }.onMove { raw = TabLayout.encoded(TabLayout.moving(TabLayout.read(raw), from: $0, to: $1)) }
         ExtraTabChoice()
@@ -84,6 +84,11 @@ extension WalletTab {
     static var walletTools: [WalletTab] { ([.receipts, .explorer, .contacts, .walletLink] + TabLayout.offered.filter { $0.rawValue == "trade" }).filter(TabLayout.offered.contains) }
     static var community: [WalletTab] { TabLayout.offered.filter { !everyday.contains($0) && !walletTools.contains($0) } }
 }
+/// Menu rows take a plain Image: iOS turns menu icons into system images, and a composed view (TabSymbol)
+/// made the open menu redraw items over each other and jump back to the top while scrolling.
+extension WalletTab {
+    var menuImage: Image { icon == "pickaxe" ? Image("MiningGlyph").renderingMode(.template) : Image(systemName: icon) }
+}
 extension TabLayout {
     static let extraKey = "walletTabExtra.v1"
     /// The tabs this edition offers.
@@ -103,9 +108,9 @@ struct ExtraTabChoice: View {
     var body: some View {
         Picker("Tab 5 (optional)", selection: $extra) {
             Text("None").tag("")
-            Section("Everyday") { ForEach(WalletTab.everyday.filter { !TabLayout.read(raw).contains($0) }) { tab in Label { Text(L10n.t(tab.title)) } icon: { TabSymbol(name: tab.icon) }.tag(tab.rawValue) } }
-            Section("Wallet tools") { ForEach(WalletTab.walletTools.filter { !TabLayout.read(raw).contains($0) }) { tab in Label { Text(L10n.t(tab.title)) } icon: { TabSymbol(name: tab.icon) }.tag(tab.rawValue) } }
-            Section("Community") { ForEach(WalletTab.community.filter { !TabLayout.read(raw).contains($0) }) { tab in Label { Text(L10n.t(tab.title)) } icon: { TabSymbol(name: tab.icon) }.tag(tab.rawValue) } }
+            Section("Everyday") { ForEach(WalletTab.everyday.filter { !TabLayout.read(raw).contains($0) }) { tab in Label { Text(L10n.t(tab.title)) } icon: { tab.menuImage }.tag(tab.rawValue) } }
+            Section("Wallet tools") { ForEach(WalletTab.walletTools.filter { !TabLayout.read(raw).contains($0) }) { tab in Label { Text(L10n.t(tab.title)) } icon: { tab.menuImage }.tag(tab.rawValue) } }
+            Section("Community") { ForEach(WalletTab.community.filter { !TabLayout.read(raw).contains($0) }) { tab in Label { Text(L10n.t(tab.title)) } icon: { tab.menuImage }.tag(tab.rawValue) } }
         }
         .onChange(of: raw) { _, new in if let fourth = WalletTab(rawValue: extra), TabLayout.read(new).contains(fourth) { extra = "" } }
     }

@@ -6,7 +6,9 @@ import SwiftUI
 /// Report post, Hide this account, and a contact line on the screen. Off in Parano1d mode (no server calls there).
 struct SocialPost: Identifiable, Equatable {
     let id: String, handle: String, name: String, text: String, at: String
-    let likes: Int, reposts: Int, replies: Int
+    let likes: Int, reposts: Int, replies: Int, hasAvatar: Bool
+    /// The gateway keeps about 200 characters of each post; a cut-off post ends with "…" and "View on X" has the rest.
+    var shownText: String { text.count >= 195 && !text.hasSuffix("…") ? text.trimmingCharacters(in: .whitespaces) + "…" : text }
     var link: URL? { URL(string: "https://x.com/\(handle)/status/\(id)") }
     init?(_ d: [String: Any]) {
         guard let id = d["id"] as? String, id.count <= 32, id.allSatisfy(\.isNumber),
@@ -15,12 +17,14 @@ struct SocialPost: Identifiable, Equatable {
         self.id = id; self.handle = handle; self.name = (d["name"] as? String ?? handle).prefix(60).description
         self.text = String(text.prefix(600)); self.at = d["at"] as? String ?? ""
         likes = d["likes"] as? Int ?? 0; reposts = d["reposts"] as? Int ?? 0; replies = d["replies"] as? Int ?? 0
+        hasAvatar = d["avatar"] as? Bool ?? false
     }
 }
 struct SocialVoice: Identifiable {
     var id: String { handle }
-    let rank: Int, handle: String, name: String, posts: Int, likes: Int, reposts: Int, replies: Int, days: [Int]
+    let rank: Int, handle: String, name: String, posts: Int, likes: Int, reposts: Int, replies: Int, days: [Int], hasAvatar: Bool
     init?(_ d: [String: Any]) {
+        hasAvatar = d["avatar"] as? Bool ?? false
         guard let handle = d["handle"] as? String, SocialFeed.validHandle(handle) else { return nil }
         self.handle = handle; name = (d["name"] as? String ?? handle).prefix(60).description
         rank = d["rank"] as? Int ?? 0; posts = d["posts"] as? Int ?? 0; likes = d["likes"] as? Int ?? 0
@@ -35,6 +39,8 @@ struct SocialVoice: Identifiable {
     @Published private(set) var previous = Totals()
     @Published private(set) var top: [SocialPost] = []
     @Published private(set) var featured: [SocialPost] = []
+    @Published private(set) var latest: [SocialPost] = []
+    @Published private(set) var paused: String?
     @Published private(set) var voices: [SocialVoice] = []
     @Published private(set) var dailyPosts: [Int] = []
     @Published private(set) var sample = false
@@ -70,6 +76,9 @@ struct SocialVoice: Identifiable {
         top = (body["topPosts"] as? [[String: Any]] ?? []).compactMap(SocialPost.init).filter { Self.clean($0.text) }.prefix(20).map { $0 }
         featured = (body[Self.pinnedKey] as? [[String: Any]] ?? []).flatMap { ($0["posts"] as? [[String: Any]] ?? []).compactMap(SocialPost.init) }
             .filter { Self.clean($0.text) }.prefix(12).map { $0 }
+        latest = ((body["feed"] as? [String: Any])?["latest"] as? [[String: Any]] ?? []).compactMap(SocialPost.init)
+            .filter { Self.clean($0.text) }.prefix(40).map { $0 }
+        paused = (body["paused"] as? String).map { String($0.prefix(120)) }
         voices = (body["voices"] as? [[String: Any]] ?? []).compactMap(SocialVoice.init).filter { Self.clean($0.name) }.prefix(25).map { $0 }
         dailyPosts = ((body["daily"] as? [String: Any])?["posts"] as? [Int] ?? []).suffix(42).map { $0 }
         sample = body["sample"] as? Bool ?? false
@@ -100,6 +109,7 @@ struct SocialView: View {
                     Text("7D").tag("7d"); Text("30D").tag("30d"); Text("6W").tag("6w"); Text("All").tag("all")
                 }.pickerStyle(.segmented)
                 if let error = feed.error { Text(error).font(Theme.caption).foregroundStyle(.orange) }
+                if feed.paused != nil { Text("New posts are paused for now: the monthly X read limit was reached.").font(Theme.caption).foregroundStyle(.orange) }
                 LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
                     metric("Posts", feed.totals.posts, feed.previous.posts)
                     metric("Likes", feed.totals.likes, feed.previous.likes)
@@ -115,9 +125,14 @@ struct SocialView: View {
                     Text("Top posts").font(Theme.headline)
                     ForEach(visible(feed.top)) { post in card(post) }
                 }
+                if !visible(feed.latest).isEmpty {
+                    Text("Latest posts").font(Theme.headline)
+                    ForEach(visible(feed.latest)) { post in card(post) }
+                }
                 let shownVoices = feed.voices.filter { !hidden.contains($0.handle.lowercased()) }
                 if !shownVoices.isEmpty {
                     Text("Top voices").font(Theme.headline)
+                    Text("One square per day of the selected range: green means they posted that day.").font(Theme.caption).foregroundStyle(Theme.secondary)
                     ForEach(shownVoices) { voice in voiceRow(voice) }
                 }
                 VStack(alignment: .leading, spacing: 6) {
@@ -161,8 +176,7 @@ struct SocialView: View {
     private func card(_ post: SocialPost) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
-                Circle().fill(Theme.mint.opacity(0.18)).frame(width: 28, height: 28)
-                    .overlay(Text(String(post.name.prefix(1)).uppercased()).font(.caption.weight(.bold)).foregroundStyle(Theme.mint))
+                SocialAvatar(handle: post.handle, name: post.name, has: post.hasAvatar, size: 40)
                 VStack(alignment: .leading, spacing: 0) {
                     Text(post.name).font(Theme.subheadline.weight(.semibold)).lineLimit(1)
                     Text("@" + post.handle).font(Theme.caption).foregroundStyle(Theme.secondary).lineLimit(1)
@@ -173,7 +187,7 @@ struct SocialView: View {
                     Button(role: .destructive) { hide(post.handle) } label: { Label("Hide this account", systemImage: "eye.slash") }
                 } label: { Image(systemName: "ellipsis").padding(6) }.accessibilityLabel(Text("Post options"))
             }
-            Text(post.text).font(Theme.subheadline)
+            Text(post.shownText).font(Theme.subheadline)
             HStack(spacing: 14) {
                 Label(post.likes.formatted(), systemImage: "heart")
                 Label(post.reposts.formatted(), systemImage: "arrow.2.squarepath")
@@ -186,6 +200,7 @@ struct SocialView: View {
     private func voiceRow(_ voice: SocialVoice) -> some View {
         HStack(spacing: 10) {
             Text("\(voice.rank)").font(Theme.caption.monospacedDigit()).foregroundStyle(Theme.secondary).frame(width: 22)
+            SocialAvatar(handle: voice.handle, name: voice.name, has: voice.hasAvatar, size: 34)
             VStack(alignment: .leading, spacing: 2) {
                 Text("@" + voice.handle).font(Theme.subheadline).lineLimit(1)
                 HStack(spacing: 2) {
@@ -208,6 +223,37 @@ struct SocialView: View {
         parts?.queryItems = [URLQueryItem(name: "subject", value: "Report a post in Social"),
                              URLQueryItem(name: "body", value: "Post: \(post.link?.absoluteString ?? post.id)\nAccount: @\(post.handle)\nReason: ")]
         if let url = parts?.url { openURL(url) }
+    }
+}
+
+/// A poster's X profile picture, through the Parano1d World gateway (it fetches from X's picture server; no X
+/// script or cookie). Initials when there is none, it fails, or external pictures are off in Settings.
+struct SocialAvatar: View {
+    let handle: String, name: String, has: Bool
+    var size: CGFloat = 40
+    @AppStorage("externalMedia") private var artwork = true
+    @State private var image: UIImage?
+    private static let cache = NSCache<NSString, UIImage>()
+    var body: some View {
+        Group {
+            if let image { Image(uiImage: image).resizable().scaledToFill() }
+            else { Theme.mint.opacity(0.18).overlay(Text(String(name.prefix(1)).uppercased()).font(.system(size: size * 0.4, weight: .bold)).foregroundStyle(Theme.mint)) }
+        }
+        .frame(width: size, height: size).clipShape(Circle()).accessibilityHidden(true)
+        .task(id: handle) { await load() }
+    }
+    private func load() async {
+        guard has, artwork, !NodeEndpoints.paranoid, SocialFeed.validHandle(handle) else { image = nil; return }
+        if let hit = Self.cache.object(forKey: handle as NSString) { image = hit; return }
+        guard let url = URL(string: "https://parano1dworld.com/api/social/avatar?h=\(handle)") else { return }
+        var request = URLRequest(url: url, cachePolicy: .returnCacheDataElseLoad, timeoutInterval: 12)
+        request.httpShouldHandleCookies = false
+        guard let (data, response) = try? await URLSession(configuration: .ephemeral).data(for: request),
+              let http = response as? HTTPURLResponse, http.statusCode == 200,
+              ["image/png", "image/jpeg"].contains((http.mimeType ?? "").lowercased()), data.count <= 400_000,
+              let picture = UIImage(data: data), picture.size.width <= 1024, picture.size.height <= 1024 else { return }
+        Self.cache.setObject(picture, forKey: handle as NSString)
+        image = picture
     }
 }
 

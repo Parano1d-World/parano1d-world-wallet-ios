@@ -382,7 +382,6 @@ struct AutoLockSettingsView:View {
 struct AppearanceSettingsView: View {
     @AppStorage("appearance") private var appearance = "system"
     @AppStorage(CodeRain.styleKey) private var codeRainStyle = "dense"
-    @EnvironmentObject private var wallet: WalletState
     struct Look { let tag, name, detail, icon: String }
     static let looks: [Look] = [
         Look(tag:"system",name:"System",detail:"Follows your iPhone light or dark setting",icon:"circle.lefthalf.filled"),
@@ -421,7 +420,7 @@ struct AppearanceSettingsView: View {
                     } label: {SettingsLabel(title:"Falling code",icon:"chevron.left.forwardslash.chevron.right",tint:SettingsTint.color("look"))}
                 }.themedRow()
             }
-            SettingsSection("Balances") {Toggle(isOn:$wallet.hideBalances){SettingsLabel(title:"Hide balances and amounts",icon:"eye.slash",tint:Theme.mint)}}.themedRow()
+            SettingsSection("Balances") {HideBalancesRow()}.themedRow()
             SettingsSection("Hidden assets") {NavigationLink {HiddenAssetsView()} label: {SettingsLabel(title:"Hidden tokens and NFTs",icon:"eye.slash.circle",tint:Theme.mint)}}.themedRow()
         }.modifier(WalletSettingsSurface()).navigationTitle("Appearance").id(appearance)
     }
@@ -443,5 +442,14 @@ struct LookChoiceView: View {
                 }
             } footer: { Text("Looks only. Your wallet, sessions and transactions work the same in every look.") }.themedRow()
         }.modifier(WalletSettingsSurface()).navigationTitle("Look").id(appearance)
+    }
+}
+
+/// The one row on Appearance that needs the wallet. Kept in its own view so wallet updates (balances, node
+/// progress) redraw only this row, not the open tab menus above it.
+struct HideBalancesRow: View {
+    @EnvironmentObject private var wallet: WalletState
+    var body: some View {
+        Toggle(isOn:$wallet.hideBalances){SettingsLabel(title:"Hide balances and amounts",icon:"eye.slash",tint:Theme.mint)}
     }
 }

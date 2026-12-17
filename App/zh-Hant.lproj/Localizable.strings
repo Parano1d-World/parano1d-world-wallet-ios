@@ -3788,3 +3788,6 @@
 "Your %@ coins are in section %@." = "你的 %@ 個幣在區段 %@。";
 "Your %@ coins are in sections %@." = "你的 %@ 個幣在區段 %@。";
 "Each section holds %@ slots." = "每個區段有 %@ 個位置。";
+"Latest posts" = "最新貼文";
+"One square per day of the selected range: green means they posted that day." = "所選時段每天一個方塊：綠色表示當天有發文。";
+"New posts are paused for now: the monthly X read limit was reached." = "新貼文暫時暫停：已達到 X 每月讀取上限。";

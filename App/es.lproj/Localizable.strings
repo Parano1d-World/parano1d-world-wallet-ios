@@ -3788,3 +3788,6 @@
 "Your %@ coins are in section %@." = "Tus %@ monedas están en la sección %@.";
 "Your %@ coins are in sections %@." = "Tus %@ monedas están en las secciones %@.";
 "Each section holds %@ slots." = "Cada sección tiene %@ espacios.";
+"Latest posts" = "Publicaciones recientes";
+"One square per day of the selected range: green means they posted that day." = "Un cuadro por día del periodo elegido: verde significa que publicó ese día.";
+"New posts are paused for now: the monthly X read limit was reached." = "Las publicaciones nuevas están en pausa: se alcanzó el límite mensual de lectura de X.";

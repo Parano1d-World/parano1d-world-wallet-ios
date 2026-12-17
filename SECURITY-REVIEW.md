@@ -1,6 +1,6 @@
-# Security review: Parano1d World Wallet 1.0.0 (build 109)
+# Security review: Parano1d World Wallet 1.0.0 (build 110)
 
-**Date:** 16 December 2026 · **Scope:** the source in this repository (App Store edition) and the Parano1d World alert service it can optionally use.
+**Date:** 17 December 2026 · **Scope:** the source in this repository (App Store edition) and the Parano1d World alert service it can optionally use.
 
 **What this is, and what it is not.** This is the publisher's own review, written by the team that builds the wallet. It is not an independent third-party audit, and it should not be read as one. It is published so that anyone can check the claims against the code. If you find something wrong, see `SECURITY.md`.
 
@@ -46,7 +46,7 @@ Without instant wallet alerts, nothing about your wallets is sent to the alert s
 
 ## What went wrong during this review, and what was done
 
-Problems found while preparing builds 36 to 109. Each was fixed before the build that carries it was released.
+Problems found while preparing builds 36 to 110. Each was fixed before the build that carries it was released.
 
 | Finding | Fix |
 | --- | --- |
@@ -182,6 +182,8 @@ Problems found while preparing builds 36 to 109. Each was fixed before the build
 | Combine coins could show coins already in this wallet's pending transfer as "Will combine" (the plan shown was made before that transfer was sent) | Coins held by a pending transfer from this phone show as Confirming at once, read from the saved payment records; the map stays read-only |
 | A stake saved without its quantity showed no amount in history | The quantity comes from this phone's own signed request (a token transfer of exactly those units to this wallet), only for rows already named as stakes |
 | A buy whose tokens were staked straight after kept its quote, because the new outputs could no longer be told apart | The amount is the token's verified total now minus its total when the order was signed, plus what was sent since; any other buy or receive of that token in between, or less than 2 hours since the order, shows no amount instead of a guess |
+| (Feature) Social showed only initials, five posts, and nothing when collection was paused | Profile pictures load from the same Parano1d World service as the feed (PNG or JPEG only, at most 400 KB and 1024 px, no cookies, not loaded in Parano1d mode or with external pictures off); a Latest posts section; a notice when the service has paused collection; cut-off posts end with "…" |
+| The Main tabs menu could draw items over each other and jump back to the top while open | Menu rows use plain images, and the Appearance page no longer redraws on every wallet update (only the Hide balances row does) |
 
 ## Known limits
 
