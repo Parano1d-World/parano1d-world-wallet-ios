@@ -3941,3 +3941,25 @@
 "Shown in the list · tap to fold them away" = "已显示在列表中 · 点按收起";
 "Under 1 NOID from unknown senders · tap to show" = "来自未知发送方、少于 1 NOID · 点按显示";
 "Look-alike address" = "相似地址";
+
+/* NOID Names */
+"Enter a receiving address or @name" = "输入收款地址或 @名称";
+"Enter a valid o1… address or @name." = "请输入有效的 o1… 地址或 @名称。";
+"Enter or scan a valid o1… address or @name." = "请输入或扫描有效的 o1… 地址或 @名称。";
+"Paste or enter o1… address or @name" = "粘贴或输入 o1… 地址或 @名称";
+"Look up @%@" = "查找 @%@";
+"Checking @%@ on the chain…" = "正在链上核对 @%@…";
+"Asks parano1dworld.com who holds this name, then this phone checks the chain itself." = "向 parano1dworld.com 查询谁持有此名称，然后由本手机自行在链上核对。";
+"Checked on the chain" = "已在链上核对";
+"Name held since block %@" = "自区块 %@ 起持有此名称";
+"Careful: this looks like @%@, a name you paid before. Check every letter." = "注意：这看起来像你以前付款过的 @%@。请逐字核对。";
+"This name changed hands since your last payment to it." = "自你上次付款后，此名称已易主。";
+"This name belongs to this wallet." = "此名称属于本钱包。";
+"Send to @%@" = "发送给 @%@";
+"It's the right name, use it" = "名称正确，使用它";
+"No one holds this name." = "没有人持有此名称。";
+"Names can't be looked up right now. Try again shortly." = "暂时无法查找名称，请稍后再试。";
+"Name lookups are off in Parano1d mode. Use the address instead." = "Parano1d 模式下名称查找已关闭，请改用地址。";
+"This phone needs a verified chain before it can check names. Use the address, or try again after it syncs." = "本手机需要已验证的链才能核对名称。请改用地址，或同步后再试。";
+"This name's holder couldn't be confirmed on the chain. Nothing was filled in." = "无法在链上确认此名称的持有人。未填入任何内容。";
+"This name isn't from the NOID Names collection. Nothing was filled in." = "此名称不属于 NOID Names 系列。未填入任何内容。";

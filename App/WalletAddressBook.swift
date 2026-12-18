@@ -356,6 +356,8 @@ struct CounterpartyBadge: View {
         if let saved = try? await WalletAddressBook.shared.load(root: root).first(where: { $0.address == address }) {
             return .saved(name: saved.name, icon: saved.icon)
         }
+        // NOID Names: only a name this phone checked on the chain itself, after contacts and saved names.
+        if let name = NameCheck.name(for: address) { return .saved(name: "@" + name, icon: "at") }
         return nil
     }
 }

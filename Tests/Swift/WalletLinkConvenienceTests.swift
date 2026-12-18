@@ -395,6 +395,28 @@ final class WalletLinkConvenienceTests: XCTestCase {
     }
 
     /// Build 115: history candidates after the explorer's spend fix, small deposits, and the transaction explainer.
+    /// NOID Names: name rules and look-alike folding match the website's names-rules.js; the resolver's answer
+    /// is accepted only with every field well formed and the exact name asked.
+    @MainActor func testNoidNameRulesAndRecord() {
+        XCTAssertEqual(NameRules.normalize("@Neo"), "neo")
+        XCTAssertEqual(NameRules.normalize("noid_fan"), "noid_fan")
+        for bad in ["ab", "_neo", "neo_", "ne__o", "neo!", String(repeating: "a", count: 21), "@"] { XCTAssertNil(NameRules.normalize(bad), bad) }
+        XCTAssertNil(NameRules.typedName("o1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqzd5kxq"))
+        XCTAssertEqual(NameRules.typedName("@neo"), "neo")
+        XCTAssertEqual(NameRules.fold("rnoon"), NameRules.fold("moon"))
+        XCTAssertEqual(NameRules.fold("b0b_1"), NameRules.fold("bob_l"))
+        XCTAssertNotEqual(NameRules.fold("neo"), NameRules.fold("leo"))
+        XCTAssertEqual(NameRules.tier("neo"), "Legendary"); XCTAssertEqual(NameRules.tier("miner"), "Rare"); XCTAssertEqual(NameRules.tier("blockminer"), "Standard")
+        let holder = "o1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqzd5kxq"
+        let hash = String(repeating: "a", count: 64), coll = String(repeating: "b", count: 64)
+        let good: [String: Any] = ["name": "neo", "serial": "7", "holder": holder, "since_height": 400000, "metadata_hash": hash, "collection_id": coll, "image": String(repeating: "c", count: 64)]
+        let record = NameRecord(good, asked: "neo")
+        XCTAssertEqual(record?.serial, "7"); XCTAssertEqual(record?.sinceHeight, 400000); XCTAssertEqual(record?.imageHash, String(repeating: "c", count: 64))
+        XCTAssertNil(NameRecord(good, asked: "leo"), "a different name than asked is refused")
+        var noHolder = good; noHolder["holder"] = "o1bad"; XCTAssertNil(NameRecord(noHolder, asked: "neo"))
+        var badHash = good; badHash["metadata_hash"] = "zz"; XCTAssertNil(NameRecord(badHash, asked: "neo"))
+        var numSerial = good; numSerial["serial"] = NSNumber(value: 12); XCTAssertEqual(NameRecord(numSerial, asked: "neo")?.serial, "12")
+    }
     @MainActor func testHistoryInsightsDustAndExplain() {
         let id = String(repeating: "a", count: 64)
         let buy: [String: Any] = ["txid": id, "address_received_micronoid": "1308122200", "address_spent_micronoid": "1358132000", "explorer_kind": "token_buy"]

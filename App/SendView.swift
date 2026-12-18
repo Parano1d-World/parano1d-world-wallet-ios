@@ -70,6 +70,8 @@ struct SendView:View {
     @Environment(\.walletTabActive) private var tabActive
     @FocusState private var inputFocused: Bool
     @State private var recipient=""
+    /// NOID Names: the @name this phone checked and filled in as the recipient.
+    @State private var sentName:VerifiedName?
     @State private var amount=""
     @State private var assetSelection="NOID"
     @State private var standardKind:SendAssetKind = .noid
@@ -660,6 +662,8 @@ struct SendView:View {
     private func quickName(_ address:String)->String {
         if let contact=connectedContacts.first(where:{$0.address==address}) {return contact.name}
         if let saved=addressEntries.first(where:{$0.address==address}) {return saved.name}
+        if let named=sentName,named.address==address {return "@"+named.record.name}
+        if let name=NameCheck.name(for:address) {return "@"+name}
         return SaveableAddress.shortened(address)
     }
     private func selectQuickRecipient(_ address:String) {
@@ -700,13 +704,14 @@ struct SendView:View {
             }
             if checkingContact != nil {ProgressView("Checking signed contact…")}
             if !AddressValidator.valid(recipient) || editingRecipient {
-                TextField("Enter a receiving address",text:$recipient).font(.caption.monospaced())
+                TextField("Enter a receiving address or @name",text:$recipient).font(.caption.monospaced())
                     .textInputAutocapitalization(.never).autocorrectionDisabled().focused($inputFocused)
                     .accessibilityLabel("Full recipient address")
                     .onSubmit {editingRecipient=false}
                 if editingRecipient && AddressValidator.valid(recipient) {Button("Done") {editingRecipient=false;inputFocused=false}.font(Theme.caption)}
             }
-            if !recipient.isEmpty && !AddressValidator.valid(recipient) {Text("Enter a valid o1… address.").font(Theme.caption).foregroundStyle(.orange)}
+            if NameRules.typedName(recipient) != nil && !fixedRecipient {NameLookupCard(typed:recipient){v in recipient=v.address;sentName=v;editingRecipient=false;inputFocused=false;error=nil}}
+            else if !recipient.isEmpty && !AddressValidator.valid(recipient) {Text("Enter a valid o1… address or @name.").font(Theme.caption).foregroundStyle(.orange)}
         }
     }
     private var quickAssetAmount:some View {
@@ -937,7 +942,7 @@ struct SendView:View {
     private var recipientSection: some View {
         Section("Recipient") {
             HStack(spacing:8) {
-                TextField("Paste or enter o1… address",text:$recipient,axis:.vertical)
+                TextField("Paste or enter o1… address or @name",text:$recipient,axis:.vertical)
                     .textInputAutocapitalization(.never).autocorrectionDisabled().focused($inputFocused)
                     .font(.footnote.monospaced())
                 Button {inputFocused=false;showAddressBook=true} label:{Image(systemName:"person.crop.circle")}
@@ -960,8 +965,10 @@ struct SendView:View {
                     Button("Save address") {inputFocused=false;saveRecipient=true}.font(Theme.caption)
                 }
             }
-            if !recipient.isEmpty && !AddressValidator.valid(recipient) {
-                Text("Enter or scan a valid o1… address.").font(Theme.footnote).foregroundStyle(.orange)
+            if NameRules.typedName(recipient) != nil && !fixedRecipient {
+                NameLookupCard(typed:recipient){v in recipient=v.address;sentName=v;editingRecipient=false;inputFocused=false;error=nil}
+            } else if !recipient.isEmpty && !AddressValidator.valid(recipient) {
+                Text("Enter or scan a valid o1… address or @name.").font(Theme.footnote).foregroundStyle(.orange)
             }
         }.themedRow(standard: Theme.panel)
     }
@@ -1203,7 +1210,7 @@ struct SendView:View {
             } else {status="Previous payment could not yet be reconciled. Use Receipt and verification for details."}
         }
     }
-    private func clear(){generation=UUID();plan=nil;review=nil;recipient="";amount="";assetSelection="NOID";standardKind = .noid;sendMax=false;pending=nil;pendingLoaded=false;addressEntries=[];connectedContacts=[];recentAddresses=[];checkingContact=nil;busy=false;error=nil;status=nil;scanAddress=false;nativeReview=false;nativeRequest=[:];showAddressBook=false;saveRecipient=false;showVerification=false;inputFocused=false}
+    private func clear(){generation=UUID();plan=nil;review=nil;recipient="";sentName=nil;amount="";assetSelection="NOID";standardKind = .noid;sendMax=false;pending=nil;pendingLoaded=false;addressEntries=[];connectedContacts=[];recentAddresses=[];checkingContact=nil;busy=false;error=nil;status=nil;scanAddress=false;nativeReview=false;nativeRequest=[:];showAddressBook=false;saveRecipient=false;showVerification=false;inputFocused=false}
     private func reviewNative(_ item:NativeItem,retried:Bool=false) {
         inputFocused=false
         // Owner, 1 Dec: the first tap on Review used to stop at "Refresh holdings at verified block N". When the asset
@@ -1520,6 +1527,7 @@ struct SendView:View {
             PaymentReconciliation.markSent(expected)
             node.composingPayment=false;sentFormKey="\(recipient)|\(amount)|\(sendMax)"
             let shown=Amounts.format(plan["amount_micronoid"] as? String ?? "").map {$0+" NOID"} ?? "Payment"
+            if let named=sentName,named.address==(plan["to"] as? String) {NameCheck.rememberPaid(named.record.name,holder:named.address)}
             WalletActivityNotifications.sent(txid:expected,amountMicronoid:plan["amount_micronoid"] as? String,fee:plan["fee_micronoid"] as? String,recipient:plan["to"] as? String)
             NotificationCenter.default.post(name:LocalPaymentHistory.changed,object:nil)
             guard valid(token),!finishedEarly else{return}

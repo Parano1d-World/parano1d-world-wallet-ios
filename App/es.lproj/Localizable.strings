@@ -3941,3 +3941,25 @@
 "Shown in the list · tap to fold them away" = "Mostrados en la lista · toca para ocultarlos";
 "Under 1 NOID from unknown senders · tap to show" = "Menos de 1 NOID de remitentes desconocidos · toca para mostrar";
 "Look-alike address" = "Dirección parecida";
+
+/* NOID Names */
+"Enter a receiving address or @name" = "Introduce una dirección de recepción o @nombre";
+"Enter a valid o1… address or @name." = "Introduce una dirección o1… o un @nombre válidos.";
+"Enter or scan a valid o1… address or @name." = "Introduce o escanea una dirección o1… o un @nombre válidos.";
+"Paste or enter o1… address or @name" = "Pega o introduce una dirección o1… o un @nombre";
+"Look up @%@" = "Buscar @%@";
+"Checking @%@ on the chain…" = "Comprobando @%@ en la cadena…";
+"Asks parano1dworld.com who holds this name, then this phone checks the chain itself." = "Pregunta a parano1dworld.com quién tiene este nombre y después este teléfono lo comprueba en la cadena.";
+"Checked on the chain" = "Comprobado en la cadena";
+"Name held since block %@" = "Nombre en posesión desde el bloque %@";
+"Careful: this looks like @%@, a name you paid before. Check every letter." = "Cuidado: se parece a @%@, un nombre al que ya pagaste. Revisa cada letra.";
+"This name changed hands since your last payment to it." = "Este nombre cambió de dueño desde tu último pago.";
+"This name belongs to this wallet." = "Este nombre pertenece a esta cartera.";
+"Send to @%@" = "Enviar a @%@";
+"It's the right name, use it" = "Es el nombre correcto, usarlo";
+"No one holds this name." = "Nadie tiene este nombre.";
+"Names can't be looked up right now. Try again shortly." = "Ahora no se pueden buscar nombres. Inténtalo de nuevo en breve.";
+"Name lookups are off in Parano1d mode. Use the address instead." = "La búsqueda de nombres está desactivada en el modo Parano1d. Usa la dirección.";
+"This phone needs a verified chain before it can check names. Use the address, or try again after it syncs." = "Este teléfono necesita una cadena verificada para comprobar nombres. Usa la dirección o inténtalo tras sincronizar.";
+"This name's holder couldn't be confirmed on the chain. Nothing was filled in." = "No se pudo confirmar en la cadena quién tiene este nombre. No se ha rellenado nada.";
+"This name isn't from the NOID Names collection. Nothing was filled in." = "Este nombre no es de la colección NOID Names. No se ha rellenado nada.";

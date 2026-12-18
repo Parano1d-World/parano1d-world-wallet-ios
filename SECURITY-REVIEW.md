@@ -1,6 +1,6 @@
-# Security review: Parano1d World Wallet 1.0.0 (build 115)
+# Security review: Parano1d World Wallet 1.0.0 (build 116)
 
-**Date:** 17 December 2026 · **Scope:** the source in this repository (App Store edition) and the Parano1d World alert service it can optionally use.
+**Date:** 18 December 2026 · **Scope:** the source in this repository (App Store edition) and the Parano1d World alert service it can optionally use.
 
 **What this is, and what it is not.** This is the publisher's own review, written by the team that builds the wallet. It is not an independent third-party audit, and it should not be read as one. It is published so that anyone can check the claims against the code. If you find something wrong, see `SECURITY.md`.
 
@@ -8,7 +8,7 @@
 
 | Area | How it was checked | Result |
 | --- | --- | --- |
-| App behaviour | The full XCTest suite (`Scripts/test-public.sh`) | 325 tests, 0 failures |
+| App behaviour | The full XCTest suite (`Scripts/test-public.sh`) | 328 tests, 0 failures |
 | Wallet core and on-device node | `cargo test --locked` for `Node/` and `Native/` | Node: 62 tests, 0 failures, run on the same planner files in the publisher's test edition for this build (the stake planning change below). Wallet core: 69 tests, 0 failures, including the stake lock checks and the trade receipt checks (shared test vectors). A dependency advisory gate (`Scripts/audit-deps.sh`) runs first and passed. The wallet core's tests run as part of every build |
 | Verifier additions | Verifier tests for the sealed verification record and the asset State guard | passed |
 | Live chain | A fresh sync from an empty folder, a second sync on saved data, and a peer-only balance check, all against mainnet | passed (see "What went wrong during this review") |
@@ -39,6 +39,7 @@ All of these are off, or do nothing, in Offline mode. None of them receives keys
 | Public node, mainnet peers | Fallback, cross-check, and Parano1d mode | The same, for the requests sent to them |
 | Chat relay | Private chat and the public room | Encrypted private messages it cannot read; which chat identities exchange messages, and when |
 | Instant message alerts | Only if you turn them on | Your device's push address and chat identity; which identities message each other |
+| NOID Names lookups | Only when you type an @name in Send and tap Look up (not in Parano1d mode) | The name you looked up and your IP address. Your wallet address is not sent. The answer is used only after this device checks on its own verified chain that the holder really holds that name; the picture is shown only if its bytes match the name's hash |
 | Trading rules file | When a linked site asks for a trade, and every few hours while the app is open (not in Parano1d mode) | A request for one public, signed file; nothing about you or your wallets is sent |
 | Instant wallet alerts | Only if you turn them on, after a prompt that explains the difference | Your device's push address and up to 8 wallet addresses, so the service can tell that those wallets belong to one device. The alert itself carries no address or amount. Turning the setting off removes them |
 
