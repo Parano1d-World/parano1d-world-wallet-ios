@@ -341,7 +341,9 @@ struct CounterpartyBadge: View {
         if n.contains("cold") || n.contains("vault") || n.contains("sav") { return "lock.shield.fill" }
         return "wallet.pass.fill"
     }
-    private func lookup() async -> Known? {
+    private func lookup() async -> Known? { await Self.resolve(address, wallet: wallet) }
+    /// Your own wallets, contacts and saved addresses by name (shared with the history rows' address line).
+    @MainActor static func resolve(_ address: String, wallet: WalletState) async -> Known? {
         guard !wallet.locked, AddressValidator.valid(address) else { return nil }
         if address == StakingRewards.fund { return .saved(name: StakingRewards.fundName, icon: "gift.fill") }
         if let own = wallet.accounts.first(where: { $0.address == address }) {

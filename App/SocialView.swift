@@ -297,6 +297,8 @@ struct SocialView: View {
     @State private var profile: SocialVoice?
     @State private var lastOffset: CGFloat = 0
     @State private var pickedDay: Int?
+    @State private var scrubbing = false
+    @State private var tapClears = false
     @Environment(\.openURL) private var openURL
     @Environment(\.walletTabActive) private var tabActive
     private var hidden: Set<String> { Set(hiddenRaw.split(separator: ",").map(String.init)) }
@@ -870,7 +872,7 @@ struct SocialView: View {
                 Picker("Chart", selection: $chartMetric) {
                     Text("Posts").tag("posts"); Text("Likes").tag("likes"); Text("Reposts").tag("reposts"); Text("Voices").tag("voices")
                 }.pickerStyle(.segmented)
-                // Owner 17 Dec: tap a day to see its exact number (hover on the website).
+                // Owner 17 Dec: touch a day to see its exact number (hover on the website).
                 Text(dayCaption(values)).font(Theme.caption.monospacedDigit()).foregroundStyle(pickedDay == nil ? Theme.secondary : Pulse.green)
                 HStack(alignment: .bottom, spacing: 3) {
                     ForEach(Array(values.enumerated()), id: \.offset) { index, n in
@@ -880,11 +882,29 @@ struct SocialView: View {
                                 .opacity(pickedDay == index ? 1 : (n == 0 ? 0.2 : (pickedDay == nil ? 0.9 : 0.4)))
                                 .frame(height: max(3, CGFloat(n) / CGFloat(peak) * 110))
                         }
-                        .frame(maxWidth: .infinity).contentShape(Rectangle())
-                        .onTapGesture { pickedDay = pickedDay == index ? nil : index }
+                        .frame(maxWidth: .infinity)
                         .accessibilityElement().accessibilityLabel(Text(dayText(index, n))).accessibilityAddTraits(.isButton)
+                        .accessibilityAction { pickedDay = pickedDay == index ? nil : index }
                     }
                 }.frame(height: 110)
+                // Owner 17 Dec: touch and slide like Android. Touch a day, slide across the chart and the number follows the
+                // finger; a quick tap on the day already shown clears it.
+                .overlay {
+                    GeometryReader { g in
+                        Color.clear.contentShape(Rectangle())
+                            .gesture(DragGesture(minimumDistance: 0)
+                                .onChanged { drag in
+                                    let i = min(max(Int(drag.location.x / max(g.size.width, 1) * CGFloat(values.count)), 0), values.count - 1)
+                                    if drag.translation == .zero, drag.startLocation == drag.location, pickedDay == i, !scrubbing { scrubbing = true; tapClears = true; return }
+                                    if pickedDay != i { pickedDay = i; tapClears = false; UISelectionFeedbackGenerator().selectionChanged() }
+                                    scrubbing = true
+                                }
+                                .onEnded { drag in
+                                    if tapClears, abs(drag.translation.width) < 4 { pickedDay = nil }
+                                    scrubbing = false; tapClears = false
+                                })
+                    }
+                }
                 HStack {
                     Text(feed.dayList.first ?? "").font(Theme.caption2).foregroundStyle(Theme.secondary)
                     Spacer()
@@ -904,7 +924,7 @@ struct SocialView: View {
         return (date.isEmpty ? "" : date + " · ") + n.formatted() + " " + L10n.t(title).lowercased()
     }
     private func dayCaption(_ values: [Int]) -> String {
-        guard let day = pickedDay, day < values.count else { return L10n.t("Tap a day to see its number") }
+        guard let day = pickedDay, day < values.count else { return L10n.t("Touch or slide across the days to see their numbers") }
         return dayText(day, values[day])
     }
 

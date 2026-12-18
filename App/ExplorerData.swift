@@ -48,6 +48,36 @@ actor ExplorerClient {
         if recent.count > 64 { recent = recent.filter { Date().timeIntervalSince($0.value.at) < maxAge } }
         return value
     }
+    /// A transaction's inputs and outputs from our node's index, for reading what a history row really was
+    /// (an NFT sale, or the change from your own token buy). Display only; never used for balances or sending.
+    private var bodies: [String: Answer] = [:]
+    func transactionBody(_ id: String) async -> [String: Any]? {
+        guard id.count == 64, id.allSatisfy(\.isHexDigit) else { return nil }
+        if let known = bodies[id] { return known.value }
+        guard PrivacyLevel.serverLookups, let lookup = URL(string: "https://parano1dworld.com/api/explorer/tx?id=" + id),
+              !ParanoidNetwork.blocked(lookup) else { return nil }
+        var request = URLRequest(url: lookup)
+        request.timeoutInterval = 8; request.cachePolicy = .reloadIgnoringLocalCacheData
+        guard let (data, response) = try? await session.data(for: request), (response as? HTTPURLResponse)?.statusCode == 200, data.count < 512 * 1024,
+              let body = try? JSONSerialization.jsonObject(with: data) as? [String: Any], let tx = body["tx"] as? [String: Any],
+              tx["txid"] as? String == id, (tx["height"] as? NSNumber)?.uint64Value ?? 0 > 0 else { return nil }
+        if bodies.count > 256 { bodies.removeAll() }
+        bodies[id] = Answer(value: body)
+        return body
+    }
+    /// Where an output with this opening root was created (slot and block), newest first. Display only.
+    func outputPlaces(_ root: String) async -> [(slot: UInt64, height: UInt64)] {
+        guard root.count == 64, root.allSatisfy(\.isHexDigit), PrivacyLevel.serverLookups,
+              let lookup = URL(string: "https://parano1dworld.com/api/explorer/output/" + root.lowercased()), !ParanoidNetwork.blocked(lookup) else { return [] }
+        var request = URLRequest(url: lookup)
+        request.timeoutInterval = 8; request.cachePolicy = .reloadIgnoringLocalCacheData
+        guard let (data, response) = try? await session.data(for: request), (response as? HTTPURLResponse)?.statusCode == 200, data.count < 64 * 1024,
+              let body = try? JSONSerialization.jsonObject(with: data) as? [String: Any], let matches = body["matches"] as? [[String: Any]] else { return [] }
+        return matches.prefix(8).compactMap { m in
+            guard let slot = (m["slot"] as? NSNumber)?.uint64Value, let height = (m["height"] as? NSNumber)?.uint64Value else { return nil }
+            return (slot, height)
+        }
+    }
     /// The block a transaction is in, from our node's index (nil if not yet in a block or not answering).
     private var minedAt: [String: UInt64] = [:]
     func transactionHeight(_ id: String) async -> UInt64? {
@@ -448,6 +478,17 @@ private struct ActivityTransactionRow:View {
     let id:String
     let hideAmounts:Bool
     @Binding var isExpanded:Bool
+    @EnvironmentObject private var rowWallet:WalletState
+    @EnvironmentObject private var rowLive:LiveData
+    @AppStorage("nft.collectionNames.v1") private var rawCollectionNames = Data()
+    /// Build 113 (owner 17 Dec): an NFT sale, or the change from your own token buy, instead of a plain "Received".
+    @State private var insight:HistoryInsight?
+    /// The other side of a received payment: checked from its receipt here, or as the explorer's block data shows it.
+    @State private var sender:String?
+    @State private var knownName:String?
+    private func collectionName(_ id:String)->String {
+        CollectionPresentation.name(id:id,collections:rowLive.collections,names:(try? JSONDecoder().decode([String:String].self,from:rawCollectionNames)) ?? [:])
+    }
     private var directionIcon:String {
         let title=HistoryRows.title(transaction).lowercased()
         if title.contains("received") {return "arrow.down.left"}
@@ -469,7 +510,13 @@ private struct ActivityTransactionRow:View {
             date=Date(timeIntervalSince1970:stamp.doubleValue).formatted(date:.omitted,time:.shortened)
         } else if let height=transaction["height"] as? NSNumber {date="Block "+height.intValue.formatted()}
         else {date="Date unavailable"}
+        // Build 113 (owner 17 Dec): your own wallets, contacts and saved addresses show by name.
+        if let knownName {return date+" · "+knownName}
         if let (_,address)=HistoryRows.counterparty(transaction) {return date+" · "+SaveableAddress.shortened(address)}
+        // Build 113 (owner 17 Dec: "instead of showing partial tx id … show partial address"): who it was with when
+        // known, else this wallet's own address; the transaction id stays under Details.
+        if let other=sender {return date+" · "+SaveableAddress.shortened(other)}
+        if AddressValidator.valid(rowWallet.address) {return date+" · "+SaveableAddress.shortened(rowWallet.address)}
         return date+" · "+String(id.prefix(8))+"…"+String(id.suffix(6))
     }
     var body:some View {
@@ -480,19 +527,23 @@ private struct ActivityTransactionRow:View {
             // Build 99/296 (owner 14 Dec, approved mockup): one line: icon, what happened, time; the amount on the right,
             // or a status pill only when something is pending or failed. Swaps read "50 NOID → 558.89 ONE" with both logos.
             HStack(spacing:12) {
-                if transaction["local_kind"] as? String == "Swap" {SwapPairIcon(row:transaction,size:30)}
+                if case .nftSold(_,let art)? = insight {SoldNFTIcon(art:art,size:32).frame(width:32)}
+                else if case .tokenBuy? = insight {Image("NOIDCoin").resizable().scaledToFit().frame(width:32,height:32)}
+                else if transaction["local_kind"] as? String == "Swap" {SwapPairIcon(row:transaction,size:30)}
                 else if let asset=headerAsset {HistoryAssetIcon(asset:asset,size:32).frame(width:32)}
                 else if CombineCoinsIcon.isCombine(transaction) {CombineCoinsIcon(size:32)}
                 else {Image(systemName:directionIcon).font(.system(size:15,weight:.semibold))
                     .foregroundStyle(Theme.mint).frame(width:32,height:32).background(Circle().fill(Theme.soft))}
                 VStack(alignment:.leading,spacing:2) {
-                    Text(compact.title).font(Theme.subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
+                    Text(insight.map {HistoryInsightTitle.title($0,collectionName:collectionName)} ?? compact.title).font(Theme.subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
                     Text(L10n.t(subtitle)).font(Theme.caption2).foregroundStyle(Theme.secondary).lineLimit(1)
                 }
                 Spacer(minLength:4)
                 if let phase=HistoryRows.phase(transaction) {
                     Text(L10n.t(phase)).font(Theme.caption2.weight(.semibold)).foregroundStyle(phase == "Failed" ? Color.red : Color.orange)
                         .padding(.horizontal,8).padding(.vertical,3).background(Capsule().fill((phase == "Failed" ? Color.red : Color.orange).opacity(0.14)))
+                } else if let insight,let shown=HistoryInsightTitle.amount(insight) {
+                    Text(hideAmounts ? "••••" : shown.text).font(Theme.subheadline.weight(.semibold)).foregroundStyle(shown.incoming ? Theme.mint : Color.primary).lineLimit(1)
                 } else if let amount=compact.amount {
                     Text(amount).font(Theme.subheadline.weight(.semibold)).foregroundStyle(compact.incoming ? Theme.mint : Color.primary).lineLimit(1)
                 }
@@ -501,6 +552,20 @@ private struct ActivityTransactionRow:View {
         .padding(.horizontal,12).padding(.vertical,8)
         .themedCard(14)
         .accessibilityHint(isExpanded ? "Collapse transaction details" : "Expand transaction details")
+        .task(id:id) {
+            if HistoryRows.counterparty(transaction) == nil,HistoryRows.compact(transaction).incoming,transaction["coinbase"] as? Bool != true {
+                if let known=SenderBadge.found[id] {sender=known}
+                else if !rowWallet.locked,!rowWallet.offlineMode,let body=await ExplorerClient.shared.transactionBody(id),
+                        let tx=body["tx"] as? [String:Any],let from=tx["inputOwner"] as? String,AddressValidator.valid(from),
+                        from != rowWallet.address,from != HistoryInsights.marketOwner {sender=from}
+            }
+            if let shown=HistoryRows.counterparty(transaction)?.1 ?? sender ?? (AddressValidator.valid(rowWallet.address) ? rowWallet.address : nil),
+               let known=await CounterpartyBadge.resolve(shown,wallet:rowWallet) {knownName=CounterpartyBadge.name(known)}
+            guard HistoryInsights.candidate(transaction) else {insight=nil;return}
+            if let known=HistoryInsights.cached(id) {insight=known;return}
+            guard !rowWallet.locked,!rowWallet.offlineMode else {return}
+            insight=await HistoryInsights.insight(for:transaction,owner:rowWallet.address)
+        }
     }
 }
 
@@ -580,7 +645,7 @@ private struct ActivityTransactionDetails:View {
                let spent=UInt64(transaction["address_spent_micronoid"] as? String ?? "") {
                 if parts == nil,spent > received,let decrease=Amounts.format(String(spent-received)) {
                     LabeledContent("Total decrease · payment and fee",value:wallet.amount(decrease+" NOID")).font(Theme.caption)
-                } else if received > spent,let increase=Amounts.format(String(received-spent)) {
+                } else if received > spent,HistoryInsights.cached(id) == nil,let increase=Amounts.format(String(received-spent)) {
                     LabeledContent("Total increase",value:wallet.amount(increase+" NOID")).font(Theme.caption)
                 }
                 // Build 56 (owner: "remove"): the coin-by-coin breakdown (inputs and change) is gone; the totals above stay.
@@ -618,7 +683,8 @@ private struct ActivityTransactionDetails:View {
             } else {
                 // Build 99/296: who it was with and the two checks stay in view; the rest is one tap away.
                 // Build 101/298 (owner 14 Dec: "that cleanup for send and receive"): a NOID payment opens as a card.
-                if TransferHistoryCard.applies(transaction) {TransferHistoryCard(row:transaction,id:id)}
+                if let insight=HistoryInsights.cached(id) {HistoryInsightCard(insight:insight)}
+                else if TransferHistoryCard.applies(transaction) {TransferHistoryCard(row:transaction,id:id)}
                 if let (prefix,address)=HistoryRows.counterparty(transaction) {CounterpartyBadge(prefix:prefix,address:address)}
                 // Build 101/298 (owner: "same with receive"): who sent it, read from its receipt once it is verified here.
                 else if HistoryRows.compact(transaction).incoming,transaction["coinbase"] as? Bool != true {SenderBadge(id:id)}

@@ -176,7 +176,9 @@ enum Amounts {
     private(set) var knownMarkets: [String: NativeItem] = [:]
     func market(for asset: String) -> NativeItem? { markets.first(where: { $0.asset == asset && $0.price != nil }) ?? knownMarkets[asset] }
     @Published var collections: [NativeItem] = []
-    @Published var listings: [NativeItem] = []
+    @Published var listings: [NativeItem] = [] { didSet { HistoryInsights.remember(listings, owner: listingOwner) } }
+    /// The wallet whose listings are being read, so the ones it sells are remembered for its history.
+    private var listingOwner = ""
     @Published var listingsHeight:UInt64?
     @Published var listingsError:String?
     @Published var holdings: [NativeItem] = []
@@ -209,6 +211,7 @@ enum Amounts {
     }
     func refresh(owner: String, offline: Bool, force: Bool = false) {
         guard !refreshing, !offline, force || Date() >= nextAttempt else { return }
+        listingOwner = owner
         nextAttempt = Date().addingTimeInterval(10)
         let token = generation; refreshing = true
         task = Task {
