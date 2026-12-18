@@ -130,6 +130,34 @@ import CryptoKit
         XCTAssertFalse(WalletLinkProtocol.warnings("https://parano1dworld-swap.com").isEmpty)
         XCTAssertFalse(WalletLinkProtocol.warnings("https://xn--parano1d-abc.com").isEmpty)
     }
+    /// Build 114: desktop apps link under their own app id, never as a website; plain NOID payment requests.
+    func testDesktopAppIdsAndPaymentRequests() {
+        XCTAssertTrue(WalletLinkProtocol.originOK("app:no1dswap"))
+        XCTAssertEqual(WalletLinkProtocol.appName("app:no1dswap"), "no1dswap")
+        XCTAssertNil(WalletLinkProtocol.appName("https://no1dswap.github.io"))
+        for bad in ["app:ab", "app:No1d", "app:no1d.swap", "app:", "app:" + String(repeating: "a", count: 33), "apps:no1dswap"] {
+            XCTAssertFalse(WalletLinkProtocol.originOK(bad), bad)
+        }
+        XCTAssertTrue(WalletLinkProtocol.displayName("app:no1dswap").contains("no1dswap"))
+        XCTAssertEqual(WalletLinkProtocol.displayName("https://parano1dworld.com"), "parano1dworld.com")
+        XCTAssertFalse(WalletLinkProtocol.warnings("app:no1dswap").isEmpty, "apps are always shown as unverified")
+        XCTAssertEqual(WalletLinkProtocol.warnings("app:parano1d-wallet").count, 2)
+        XCTAssertNil(WalletLinkProtocol.returnPage("https://no1dswap.github.io/x", origin: "app:no1dswap"))
+        let to = "o1mkkwhlqj7hgaljlacl7lgrs7g7vshrectev6cxw3ccuja0up9flsu9hd7m"
+        let ok: [String: Any] = ["action": "transfer_noid", "recipient": to, "amount_micronoid": "1500000"]
+        XCTAssertTrue(SitePayments.isPayment(ok))
+        XCTAssertEqual(SitePayments.parse(ok)?.micro, "1500000")
+        XCTAssertEqual(SitePayments.parse(ok)?.recipient, to)
+        var extra = ok; extra["fee"] = "1"
+        XCTAssertNil(SitePayments.parse(extra), "the site can't set the fee")
+        for amount in ["0", "012", "-5", "1.5", "", "123456789012345678901"] {
+            var r = ok; r["amount_micronoid"] = amount; XCTAssertNil(SitePayments.parse(r), amount)
+        }
+        var number = ok; number["amount_micronoid"] = 1500000; XCTAssertNil(SitePayments.parse(number), "amount must be a digits string")
+        var badTo = ok; badTo["recipient"] = "o1nope"; XCTAssertNil(SitePayments.parse(badTo))
+        XCTAssertNil(SiteTrades.clean(ok), "a payment is never a trade")
+        XCTAssertFalse(TradingRules.gated(ok), "a payment is not held by the regional trading switch")
+    }
     func testWalletLinkErrorsSayWhatWentWrong() {
         typealias R = WalletLinkRelay
         XCTAssertTrue(R.describe(R.Failure(status: 404, message: "x")).contains("expired"))

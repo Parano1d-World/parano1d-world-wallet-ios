@@ -3891,3 +3891,14 @@
 "Paid to the market" = "Pagado al mercado";
 "Change back to you" = "Cambio devuelto";
 "Not a deposit: your own coin paid for the tokens and the rest came straight back." = "No es un depósito: tu propia moneda pagó los tokens y el resto volvió a ti.";
+"%@ (desktop app)" = "%@ (app de escritorio)";
+"This is a desktop app. Its name comes from the app itself and isn't checked by a browser. Only link if you opened this app yourself." = "Es una app de escritorio. Su nombre lo da la propia app y ningún navegador lo comprueba. Vincula solo si abriste tú esta app.";
+"This app uses a name like Parano1d World or NOID. Parano1d World never links through a desktop app id." = "Esta app usa un nombre parecido a Parano1d World o NOID. Parano1d World nunca se vincula con un id de app de escritorio.";
+"A desktop app: its name isn't checked by a browser." = "Una app de escritorio: ningún navegador comprueba su nombre.";
+"Payment requests from this site" = "Solicitudes de pago de este sitio";
+"Off by default. When on, the site can ask this wallet to send NOID. You see the full address, amount and fee in the app and approve with Face ID or your app code." = "Desactivado por defecto. Si lo activas, el sitio puede pedir a esta cartera que envíe NOID. Verás la dirección completa, el importe y la comisión en la app, y aprobarás con Face ID o tu código.";
+"Allow payment requests from %@?" = "¿Permitir solicitudes de pago de %@?";
+"Allow payment requests" = "Permitir solicitudes de pago";
+"Each request still opens this app's own Send review. Disconnecting the site turns this off." = "Cada solicitud sigue abriendo la revisión de envío de esta app. Al desconectar el sitio se desactiva.";
+"Allow payment requests from this site" = "Permitir solicitudes de pago de este sitio";
+"This payment request's address can't be changed. Close to reject it." = "La dirección de esta solicitud de pago no se puede cambiar. Cierra para rechazarla.";

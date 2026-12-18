@@ -3891,3 +3891,14 @@
 "Paid to the market" = "支付給市場";
 "Change back to you" = "退回給你的找零";
 "Not a deposit: your own coin paid for the tokens and the rest came straight back." = "這不是入帳：你自己的幣支付了代幣，餘額直接退回給你。";
+"%@ (desktop app)" = "%@（桌面應用程式）";
+"This is a desktop app. Its name comes from the app itself and isn't checked by a browser. Only link if you opened this app yourself." = "這是桌面應用程式。它的名稱由程式自己提供，沒有經過瀏覽器核實。只有在你自己開啟了這個程式時才進行連結。";
+"This app uses a name like Parano1d World or NOID. Parano1d World never links through a desktop app id." = "此程式使用了類似 Parano1d World 或 NOID 的名稱。Parano1d World 從不透過桌面應用程式 ID 連結。";
+"A desktop app: its name isn't checked by a browser." = "桌面應用程式：其名稱未經瀏覽器核實。";
+"Payment requests from this site" = "來自此網站的付款請求";
+"Off by default. When on, the site can ask this wallet to send NOID. You see the full address, amount and fee in the app and approve with Face ID or your app code." = "預設關閉。開啟後，該網站可以請求此錢包傳送 NOID。你會在應用程式中看到完整地址、金額和手續費，並用 Face ID 或應用程式密碼批准。";
+"Allow payment requests from %@?" = "允許來自 %@ 的付款請求？";
+"Allow payment requests" = "允許付款請求";
+"Each request still opens this app's own Send review. Disconnecting the site turns this off." = "每個請求仍會開啟本應用程式自己的傳送審核。中斷網站連結後此項關閉。";
+"Allow payment requests from this site" = "允許來自此網站的付款請求";
+"This payment request's address can't be changed. Close to reject it." = "此付款請求的地址不能更改。關閉即可拒絕。";

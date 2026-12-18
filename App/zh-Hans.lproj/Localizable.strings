@@ -3891,3 +3891,14 @@
 "Paid to the market" = "支付给市场";
 "Change back to you" = "退回给你的找零";
 "Not a deposit: your own coin paid for the tokens and the rest came straight back." = "这不是入账：你自己的币支付了代币，余额直接退回给你。";
+"%@ (desktop app)" = "%@（桌面应用）";
+"This is a desktop app. Its name comes from the app itself and isn't checked by a browser. Only link if you opened this app yourself." = "这是桌面应用。它的名称由应用自己提供，没有经过浏览器核实。只有在你自己打开了这个应用时才进行连接。";
+"This app uses a name like Parano1d World or NOID. Parano1d World never links through a desktop app id." = "此应用使用了类似 Parano1d World 或 NOID 的名称。Parano1d World 从不通过桌面应用 ID 连接。";
+"A desktop app: its name isn't checked by a browser." = "桌面应用：其名称未经浏览器核实。";
+"Payment requests from this site" = "来自此网站的付款请求";
+"Off by default. When on, the site can ask this wallet to send NOID. You see the full address, amount and fee in the app and approve with Face ID or your app code." = "默认关闭。开启后，该网站可以请求此钱包发送 NOID。你会在应用中看到完整地址、金额和手续费，并用面容 ID 或应用密码批准。";
+"Allow payment requests from %@?" = "允许来自 %@ 的付款请求？";
+"Allow payment requests" = "允许付款请求";
+"Each request still opens this app's own Send review. Disconnecting the site turns this off." = "每个请求仍会打开本应用自己的发送审核。断开网站后此项关闭。";
+"Allow payment requests from this site" = "允许来自此网站的付款请求";
+"This payment request's address can't be changed. Close to reject it." = "此付款请求的地址不能更改。关闭即可拒绝。";

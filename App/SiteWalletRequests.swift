@@ -81,6 +81,54 @@ import SwiftUI
     }
 }
 
+/// Build 114 (owner, 17 Dec, No1d Swap): a site or desktop app may ask for a plain NOID payment,
+/// `{ action: "transfer_noid", recipient: "o1…", amount_micronoid: "…" }`, nothing else. It opens this app's own
+/// Send review with that recipient and amount locked; the wallet picks the fee and coins. Off per site until the
+/// person turns on payment requests for it.
+@MainActor enum SitePayments {
+    private static func key(_ origin: String) -> String { "sitePayments." + origin }
+    static func allowed(_ origin: String) -> Bool { UserDefaults.standard.bool(forKey: key(origin)) }
+    static func set(_ on: Bool, for origin: String) {
+        if on { UserDefaults.standard.set(true, forKey: key(origin)) } else { UserDefaults.standard.removeObject(forKey: key(origin)) }
+    }
+    static let off = "Payment requests from this site are switched off in this wallet (Settings → Security → Connected sites)."
+    static func isPayment(_ raw: Any?) -> Bool { (raw as? [String: Any])?["action"] as? String == "transfer_noid" }
+    /// Exactly the three fields; amount a whole number of micro-NOID above 0 (digits only, no leading zero).
+    static func parse(_ raw: Any?) -> (recipient: String, micro: String)? {
+        guard let r = raw as? [String: Any], Set(r.keys) == ["action", "recipient", "amount_micronoid"],
+              r["action"] as? String == "transfer_noid",
+              let to = r["recipient"] as? String, AddressValidator.valid(to),
+              let micro = r["amount_micronoid"] as? String, (1...20).contains(micro.count), micro.first != "0",
+              micro.allSatisfy({ $0.isASCII && $0.isNumber }), let n = UInt64(micro), n > 0 else { return nil }
+        return (to, micro)
+    }
+}
+
+/// Per-site "Payment requests" switch, shown for each linked site under the trade switch.
+struct SitePaymentsToggle: View {
+    let origin: String
+    @EnvironmentObject private var wallet: WalletState
+    @State private var on = false
+    @State private var confirm = false
+    var body: some View {
+        Toggle(isOn: Binding(get: { on }, set: { value in if value { confirm = true } else { on = false; SitePayments.set(false, for: origin) } })) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text("Payment requests from this site")
+                Text("Off by default. When on, the site can ask this wallet to send NOID. You see the full address, amount and fee in the app and approve with Face ID or your app code.")
+                    .font(Theme.caption).foregroundStyle(Theme.secondary)
+            }
+        }
+        .disabled(wallet.localWallet?.recoveryVerified != true)
+        .onAppear { on = SitePayments.allowed(origin) }
+        .confirmationDialog(L10n.f("Allow payment requests from %@?", WalletLinkProtocol.displayName(origin)), isPresented: $confirm, titleVisibility: .visible) {
+            Button("Allow payment requests") { on = true; SitePayments.set(true, for: origin) }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Each request still opens this app's own Send review. Disconnecting the site turns this off.")
+        }
+    }
+}
+
 /// One request from a site, waiting for the person's decision. Finishes exactly once.
 @MainActor final class SiteNativeRequest: Identifiable {
     let id = UUID()
@@ -108,17 +156,28 @@ struct SiteNativeReview: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 10) {
-                Image(systemName: "globe").foregroundStyle(Theme.mint)
+                Image(systemName: WalletLinkProtocol.appName(item.origin) == nil ? "globe" : "desktopcomputer").foregroundStyle(Theme.mint)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(URL(string: item.origin)?.host ?? item.origin).font(Theme.headline)
+                    Text(WalletLinkProtocol.displayName(item.origin)).font(Theme.headline)
                     Text("asks you to approve this. Checked by this wallet, not by the site. Close to reject.")
                         .font(Theme.caption).foregroundStyle(Theme.secondary)
+                    if WalletLinkProtocol.appName(item.origin) != nil {
+                        Text("A desktop app: its name isn't checked by a browser.").font(Theme.caption).foregroundStyle(.orange)
+                    }
                 }
                 Spacer()
             }
             .padding(.horizontal, 20).padding(.vertical, 12)
             .background(Theme.panel)
-            OperationReview(request: item.request, onSubmitted: { txid in item.finish(txid) }, siteOrigin: item.origin)
+            // Build 114: a plain NOID payment opens this app's own Send review, recipient and amount locked.
+            if let pay = SitePayments.parse(item.request) {
+                NavigationStack {
+                    SendView(initialRecipient: pay.recipient, initialAmount: Amounts.format(pay.micro) ?? "", returnsHome: false,
+                             fixedAmount: true, onSent: { txid in item.finish(txid) }, fixedRecipient: true)
+                }
+            } else {
+                OperationReview(request: item.request, onSubmitted: { txid in item.finish(txid) }, siteOrigin: item.origin)
+            }
         }
         .onDisappear { item.finish(nil) }
     }

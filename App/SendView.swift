@@ -57,6 +57,9 @@ struct SendView:View {
     /// Build 75: tap to pay's held approval (Face ID before the tap, 60 seconds, this amount only). Used instead of a
     /// second prompt only when the reviewed payment pays exactly that amount to the tapped phone's address.
     var tapApproval:TapApproval?=nil
+    /// Build 114 (owner, 17 Dec): a site's payment request. The recipient can't be changed here; only this exact
+    /// address can be paid, so the site gets a transaction id only for what it asked.
+    var fixedRecipient=false
     @State private var meshRefresh=false
     @Environment(\.dismiss) private var dismissSend
     @EnvironmentObject private var wallet:WalletState
@@ -691,7 +694,7 @@ struct SendView:View {
                         Text(String(recipient.prefix(9))+"…"+String(recipient.suffix(6))).font(.caption.monospaced()).foregroundStyle(Theme.secondary)
                     }
                     Spacer()
-                    Button("Change") {editingRecipient=true}.font(Theme.caption)
+                    if !fixedRecipient {Button("Change") {editingRecipient=true}.font(Theme.caption)}
                     Image(systemName:"checkmark.circle.fill").foregroundStyle(Theme.mint)
                 }.accessibilityElement(children:.combine).accessibilityLabel("To \(quickName(recipient)), \(recipient)")
             }
@@ -1295,6 +1298,7 @@ struct SendView:View {
         let requested=sendMax ? nil : Amounts.parse(amount)
         guard sendMax || (requested.flatMap({UInt64($0)}) ?? 0)>0 else{error="Enter a positive NOID amount or choose Max.";return}
         guard fixedAmountOK else{error="This gift card is funded with exactly its own amount. To change it, make a new card.";return}
+        guard !fixedRecipient || recipient == initialRecipient else{error="This payment request's address can't be changed. Close to reject it.";return}
         let to=recipient;let owner=wallet.address
         let max=sendMax
         checkReach()

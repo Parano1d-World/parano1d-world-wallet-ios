@@ -46,9 +46,20 @@ enum WalletLinkProtocol {
               (try? P256.KeyAgreement.PublicKey(x963Representation: pub)) != nil else { return nil }
         return Link(sid: String(parts[1]), sitePub: String(parts[2]))
     }
-    /// Only secure sites (and a local test server) may link.
+    /// Only secure sites (and a local test server) may link, plus desktop apps under their own app id (owner, 17 Dec).
     static func originOK(_ origin: String) -> Bool {
         origin.range(of: #"^(?:https://[a-z0-9.-]{1,200}(?::\d{1,5})?|http://(?:127\.0\.0\.1|localhost):\d{2,5})$"#, options: .regularExpression) != nil
+            || appName(origin) != nil
+    }
+    /// A desktop app's id, `app:<name>` (a–z, 0–9 and -, 3–32 characters). No browser vouches for it.
+    static func appName(_ origin: String) -> String? {
+        guard origin.range(of: #"^app:[a-z0-9-]{3,32}$"#, options: .regularExpression) != nil else { return nil }
+        return String(origin.dropFirst(4))
+    }
+    /// How a linked site or app is named on screen: a site by its host, an app as "<name> (desktop app)".
+    static func displayName(_ origin: String) -> String {
+        if let app = appName(origin) { return L10n.f("%@ (desktop app)", app) }
+        return URL(string: origin)?.host ?? origin
     }
     /// The site's optional return page (relay `info.return`): https (or the local test server), exactly the linked
     /// origin, no user or password, at most 512 characters. Anything else is ignored.
@@ -60,6 +71,13 @@ enum WalletLinkProtocol {
     }
     /// Same look-alike warnings as the extension and web wallet.
     static func warnings(_ origin: String) -> [String] {
+        if let app = appName(origin) {
+            var w = ["This is a desktop app. Its name comes from the app itself and isn't checked by a browser. Only link if you opened this app yourself."]
+            if app.range(of: "parano1d|paranoid|noid", options: .regularExpression) != nil {
+                w.append("This app uses a name like Parano1d World or NOID. Parano1d World never links through a desktop app id.")
+            }
+            return w
+        }
         guard let host = URL(string: origin)?.host?.lowercased() else { return [] }
         var w: [String] = []
         if host.hasPrefix("xn--") || host.contains(".xn--") { w.append("This address uses look-alike characters (punycode). Check it carefully.") }
@@ -356,7 +374,7 @@ struct WalletLinkOffer: Identifiable {
     private func cancelPending(origin: String) {
         guard let waiting = pending, waiting.origin == origin, !WalletLinkCenter.authorizing else { return }
         waiting.finish(nil); pending = nil
-        notice = L10n.f("%@ cancelled the request on the site. Nothing was signed.", URL(string: origin)?.host ?? origin)
+        notice = L10n.f("%@ cancelled the request on the site. Nothing was signed.", WalletLinkProtocol.displayName(origin))
     }
 
     /// Build 91/289: when the app last came to the front, and how long a site's request then took to reach the phone.
@@ -394,7 +412,7 @@ struct WalletLinkOffer: Identifiable {
         let moved = sessions.filter { WalletLinkCenter.accountMoved(approved: $0.address, current: wallet.address) }
         for s in moved { disconnect(s.id) }
         if let first = moved.first {
-            notice = L10n.f("You switched accounts, so the link with %@ ended. Connect again on the site.", URL(string: first.origin)?.host ?? first.origin)
+            notice = L10n.f("You switched accounts, so the link with %@ ended. Connect again on the site.", WalletLinkProtocol.displayName(first.origin))
         }
     }
 
@@ -417,7 +435,7 @@ struct WalletLinkOffer: Identifiable {
         if tellSite, var channel = channels[sid], let bye = try? channel.seal(["type": "bye"]) { Task { try? await WalletLinkRelay.send(sid, box: bye) } }
         channels[sid] = nil; cursors[sid] = nil; lastActivity[sid] = nil; rejections[sid] = nil
         sessions.removeAll { $0.id == sid }
-        if !sessions.contains(where: { $0.origin == session.origin }) { SiteTrades.set(false, for: session.origin); wallet?.disconnect(session.origin) }
+        if !sessions.contains(where: { $0.origin == session.origin }) { SiteTrades.set(false, for: session.origin); SitePayments.set(false, for: session.origin); wallet?.disconnect(session.origin) }
         if pending?.origin == session.origin { pending?.finish(nil); pending = nil }
         if offer?.link.sid == sid { offer = nil }
         persist()
@@ -432,7 +450,7 @@ struct WalletLinkOffer: Identifiable {
     /// exactly as the site was told when the wallet locked.
     private func endIfLockedTooLong() {
         if LinkLockGrace.expired(), !sessions.isEmpty {
-            let host = URL(string: sessions[0].origin)?.host ?? sessions[0].origin
+            let host = WalletLinkProtocol.displayName(sessions[0].origin)
             for s in sessions { disconnect(s.id) }
             notice = L10n.f("The link with %@ ended because the wallet stayed locked longer than your setting. Connect again on the site.", host)
         }
@@ -506,7 +524,7 @@ struct WalletLinkOffer: Identifiable {
             // A relay 503 (main and backup both busy) is "try again", never the end of a link; only 404 ends it.
             do { got = try await WalletLinkRelay.receive(sid, after: cursors[sid] ?? 0); fails = 0 }
             catch let failure as WalletLinkRelay.Failure where failure.status == 404 {
-                disconnect(sid, tellSite: false); notice = "The link with \(URL(string: origin)?.host ?? origin) has ended."; return
+                disconnect(sid, tellSite: false); notice = "The link with \(WalletLinkProtocol.displayName(origin)) has ended."; return
             } catch {
                 fails += 1
                 try? await Task.sleep(nanoseconds: UInt64(min(30.0, 1.5 * pow(2.0, Double(min(fails, 5))))) * 1_000_000_000)
@@ -525,7 +543,7 @@ struct WalletLinkOffer: Identifiable {
                 channels[sid] = channel
                 lastActivity[sid] = Date()
                 if object["type"] as? String == "bye" {
-                    disconnect(sid, tellSite: false); notice = "\(URL(string: origin)?.host ?? origin) ended the link."; return
+                    disconnect(sid, tellSite: false); notice = "\(WalletLinkProtocol.displayName(origin)) ended the link."; return
                 }
                 guard let id = object["id"] as? String, (1...40).contains(id.count), let method = object["method"] as? String else { continue }
                 // Build 92/290 (website kit 0094): while a trade or stake waits on this phone, the site's Cancel
@@ -544,7 +562,7 @@ struct WalletLinkOffer: Identifiable {
                 await deliver(sid, sealed)
                 if method == "p1w_disconnect" { disconnect(sid, tellSite: false); return }
                 if WalletLinkCenter.tooManyRejections(rejections[sid] ?? [], now: Date()) {
-                    disconnect(sid); notice = "\(URL(string: origin)?.host ?? origin) was disconnected: it kept asking after you rejected its requests."; return
+                    disconnect(sid); notice = "\(WalletLinkProtocol.displayName(origin)) was disconnected: it kept asking after you rejected its requests."; return
                 }
             }
         }
@@ -580,14 +598,22 @@ struct WalletLinkOffer: Identifiable {
                   (1...30).contains(raw.count), raw.allSatisfy({ $0.isASCII && $0.isNumber }) else { return error(4900, "Balance unavailable until this phone verifies it.") }
             return ["result": ["address": owner, "total": raw, "spendable": raw, "pending": "0", "pendingTxs": 0, "readyAtBlock": NSNull(), "stale": node.balance(for: owner) == nil]]
         case "p1w_disconnect":
-            wallet.disconnect(origin); SiteTrades.set(false, for: origin)
+            wallet.disconnect(origin); SiteTrades.set(false, for: origin); SitePayments.set(false, for: origin)
             return ["result": true]
         case "p1w_nativeRequest":
             guard wallet.connected(origin) else { return error(4100, "Connect this site to the wallet first (p1w_requestAccounts).") }
             // Build 89/287 (ONE staking): a lock is not a trade, so the trade switch doesn't decide it. It is planned on this
             // phone as a transfer to this wallet's own address, and signed only as exactly this lock.
             var stakeRequest: [String: Any]?
-            if let first = list.first as? [String: Any], SiteTrades.isStakeLock(first["request"]) {
+            var paymentRequest: [String: Any]?
+            if let first = list.first as? [String: Any], SitePayments.isPayment(first["request"]) {
+                // Build 114 (owner, 17 Dec): a plain NOID payment. Not a trade, so the trading switch doesn't decide it;
+                // its own per-site switch does, and it opens this app's own Send review.
+                guard SitePayments.allowed(origin) else { return error(4200, SitePayments.off) }
+                guard let pay = SitePayments.parse(first["request"]) else { return error(-32602, "This payment request is not one the wallet can check. Nothing was signed.") }
+                guard pay.recipient != wallet.address else { return error(-32602, "A payment to this same wallet isn't accepted from a site. Nothing was signed.") }
+                paymentRequest = ["action": "transfer_noid", "recipient": pay.recipient, "amount_micronoid": pay.micro]
+            } else if let first = list.first as? [String: Any], SiteTrades.isStakeLock(first["request"]) {
                 guard SiteStake.approvalsOn else { return error(4200, SiteTrades.stakingOff) }
                 guard let stake = SiteStake.parse(first["request"]) else { return error(-32602, "This lock request is not one the wallet can check. Nothing was signed.") }
                 guard let tip = SiteRequestCenter.shared.node?.verifiedHeight, SiteStake.inRange(stake.unlockHeight, tip: tip) else {
@@ -597,7 +623,7 @@ struct WalletLinkOffer: Identifiable {
             } else {
                 guard SiteTrades.allowed(origin) else { return error(4200, "Approving trades from this site is switched off in this wallet (Settings → Security → Connected sites).") }
             }
-            guard let first = list.first as? [String: Any], let request = stakeRequest ?? SiteTrades.clean(first["request"]) else {
+            guard let first = list.first as? [String: Any], let request = paymentRequest ?? stakeRequest ?? SiteTrades.clean(first["request"]) else {
                 return error(-32602, "This request is not one the wallet can check, so it cannot be approved.")
             }
             // Remote trading switch (second lock): a trade can be off for this region; a transfer never is. The link
@@ -632,6 +658,7 @@ struct WalletLinkOfferView: View {
     let offer: WalletLinkOffer
     @ObservedObject private var center = WalletLinkCenter.shared
     @State private var allowTrades: Bool
+    @State private var allowPayments = false
     @State private var changingLimit = false
     @State private var limit: TradeLimit = .defaultLimit
     init(offer: WalletLinkOffer) {
@@ -639,7 +666,7 @@ struct WalletLinkOfferView: View {
         // App Store edition: a generic signer. Trade approvals start off for every site; the person turns them on.
         _allowTrades = State(initialValue: false)
     }
-    private var host: String { URL(string: offer.origin)?.host ?? offer.origin }
+    private var host: String { WalletLinkProtocol.displayName(offer.origin) }
     var body: some View {
         Group {
             if center.asking == offer.origin {
@@ -651,7 +678,7 @@ struct WalletLinkOfferView: View {
                 List {
                     Section {
                         VStack(alignment: .leading, spacing: 6) {
-                            Label(URL(string: offer.origin)?.host ?? offer.origin, systemImage: "globe").font(Theme.headline)
+                            Label(WalletLinkProtocol.displayName(offer.origin), systemImage: WalletLinkProtocol.appName(offer.origin) == nil ? "globe" : "desktopcomputer").font(Theme.headline)
                             // Build 85 (review 11 Dec): the site name comes from the link, so it is never shown as proven.
                             Label("Only link if you pressed Connect on this site yourself, just now. A link someone sent you can show any site's name.", systemImage: "hand.raised.fill").font(Theme.caption).foregroundStyle(.orange)
                             ForEach(offer.warnings, id: \.self) { Label(L10n.t($0), systemImage: "exclamationmark.triangle.fill").font(Theme.caption).foregroundStyle(.red) }
@@ -666,6 +693,7 @@ struct WalletLinkOfferView: View {
                         Label("Ask you to approve trades, one at a time, in this app's own review", systemImage: "checkmark")
                         Label("Never gets your key, PIN or anything you don't approve", systemImage: "xmark")
                         Toggle("Allow trade approvals from this site", isOn: $allowTrades)
+                        Toggle("Allow payment requests from this site", isOn: $allowPayments)
                         if allowTrades {
                             HStack {
                                 VStack(alignment: .leading, spacing: 2) {
@@ -680,7 +708,7 @@ struct WalletLinkOfferView: View {
                         Text(L10n.f("Keep this app open while you use the site. Locking the wallet pauses the link; it ends %@ (Connected sites).", LinkLockGrace.phrase(LinkLockGrace.seconds)))
                     }.themedRow()
                     Section {
-                        Button { center.accept(offer, allowTrades: allowTrades) } label: { Text("Link").frame(maxWidth: .infinity) }.buttonStyle(MintButtonStyle())
+                        Button { SitePayments.set(allowPayments, for: offer.origin); center.accept(offer, allowTrades: allowTrades) } label: { Text("Link").frame(maxWidth: .infinity) }.buttonStyle(MintButtonStyle())
                         Button("Cancel", role: .cancel) { center.offer = nil }.frame(maxWidth: .infinity)
                     }.themedRow()
                 }
@@ -772,10 +800,10 @@ struct WalletLinkSettingsSection: View {
             // row per site with its status, and a green Disconnect.
             ForEach(center.sessions) { session in
                 HStack(spacing: 12) {
-                    Image(systemName: "globe").font(.system(size: 17, weight: .semibold)).foregroundStyle(Theme.mint)
+                    Image(systemName: WalletLinkProtocol.appName(session.origin) == nil ? "globe" : "desktopcomputer").font(.system(size: 17, weight: .semibold)).foregroundStyle(Theme.mint)
                         .frame(width: 36, height: 36).background(Circle().fill(Theme.soft))
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(URL(string: session.origin)?.host ?? session.origin).font(Theme.subheadline.weight(.semibold)).lineLimit(1)
+                        Text(WalletLinkProtocol.displayName(session.origin)).font(Theme.subheadline.weight(.semibold)).lineLimit(1)
                         HStack(spacing: 6) {
                             Circle().fill(Theme.mint).frame(width: 6, height: 6)
                             Text(L10n.f("Linked %@ · code %@", session.linkedAt.formatted(date: .omitted, time: .shortened), session.code))
@@ -787,8 +815,9 @@ struct WalletLinkSettingsSection: View {
                         Text("Disconnect").font(Theme.caption.weight(.semibold)).foregroundStyle(Theme.mint)
                             .padding(.horizontal, 12).padding(.vertical, 6)
                             .overlay(Capsule().stroke(Theme.mint, lineWidth: 1))
-                    }.buttonStyle(.plain).accessibilityLabel(L10n.f("Disconnect %@", URL(string: session.origin)?.host ?? session.origin))
+                    }.buttonStyle(.plain).accessibilityLabel(L10n.f("Disconnect %@", WalletLinkProtocol.displayName(session.origin)))
                 }.padding(.vertical, 4)
+                SitePaymentsToggle(origin: session.origin).font(Theme.caption)
             }
             if center.sessions.isEmpty {
                 Label("No sites linked", systemImage: "link").font(Theme.caption).foregroundStyle(Theme.secondary)

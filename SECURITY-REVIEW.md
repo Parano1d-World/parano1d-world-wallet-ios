@@ -1,4 +1,4 @@
-# Security review: Parano1d World Wallet 1.0.0 (build 113)
+# Security review: Parano1d World Wallet 1.0.0 (build 114)
 
 **Date:** 17 December 2026 · **Scope:** the source in this repository (App Store edition) and the Parano1d World alert service it can optionally use.
 
@@ -187,6 +187,7 @@ Problems found while preparing builds 36 to 112. Each was fixed before the build
 | Social showed an error over data that had loaded (a cancelled request counted as a failure), lacked most of the website's sections, and posts could not be opened by tapping | Cancelled requests are ignored and a failed refresh is retried twice, then keeps the last data with a note; overview, voices (ranked by influence, reposts, likes, posts or replies, with a profile sheet), compare, posts and analytics (topics, posting hours) read the same public feed; posts, accounts and topics open on x.com; tags and handles are checked against a strict character set before any link is made |
 | The first version of these Social sections asked the site for the influence ranking, which the site refuses, so Social could not load (caught before release) | The list is always requested by reposts (accepted) and ranked on the phone with the website's published influence formula; the Social screen uses the website's design; the bottom tab bar hides only while Social is scrolled down and always returns on scroll up, at the top, or when leaving the tab |
 | History showed the change from your own token buy as a large deposit, because the explorer index did not count your own coin as spent; NFT sales showed as plain payments | Such rows are now read from the transaction's inputs and outputs: a token buy is shown with what was paid and the change only when the amounts add up exactly; an NFT sale is shown with the sold NFT when this phone saw the listing and the listing's output is one of the sale's inputs. Display only: balances and sending still come from the phone's own node |
+| Websites and desktop apps could only ask for trades, transfers of tokens and NFTs, and stake locks, and only websites could link | A site or app may now ask for a plain NOID payment. It is off for each site until the person turns it on, opens the wallet's own Send review with the address and amount locked, lets the wallet choose the fee and coins, and needs Face ID or the app code. Desktop apps link under their own app id (app:<name>), are always labelled as not checked by a browser, can never use a website's name, and get an extra warning for names like Parano1d World or NOID |
 
 ## Known limits
 
