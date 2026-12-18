@@ -1254,7 +1254,7 @@ struct SendView:View {
         // Same lookalike-address check as NOID payments, before the review opens.
         let to=recipient
         Task { @MainActor in
-            do { try await AddressSafety.check(to,wallet:wallet,retry:{nativeReview=true}); nativeReview=true }
+            do { try await AddressSafety.check(to,wallet:wallet,extra:recentAddresses,retry:{nativeReview=true}); nativeReview=true }
             catch let alert as AddressSafety.Lookalike { lookalikeAlert=alert }
             catch { self.error=error.localizedDescription; nativeRequest=[:] }
         }
@@ -1303,7 +1303,7 @@ struct SendView:View {
         let max=sendMax
         checkReach()
         perform {token in
-            do { try await AddressSafety.check(to,wallet:wallet,retry:{prepare()}) }
+            do { try await AddressSafety.check(to,wallet:wallet,extra:recentAddresses,retry:{prepare()}) }
             catch let alert as AddressSafety.Lookalike { lookalikeAlert=alert; return }
             // Build 63/259: the same amount to the same address as a payment approved minutes ago asks once.
             if !max,let hit=DuplicateSend.match(to:to,amount:requested,in:DuplicateSend.entries()),!DuplicateSend.acknowledged.contains(hit.key) {

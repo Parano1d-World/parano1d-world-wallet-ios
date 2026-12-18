@@ -74,6 +74,12 @@ import UserNotifications
         let amount=amountsHidden ? name : (Amounts.format(units) ?? "")+" "+name
         post(id:"stake-unlocked-"+id,title:"Staked tokens unlocked",body:L10n.f("%@ can be sent again. Nothing to claim.",amount))
     }
+    /// Build 115 (owner, 17 Dec): an NFT this wallet listed was bought (follows the NFTs-sent switch).
+    static func nftSold(txid:String,item:String?,micronoid:UInt64) {
+        guard on(nftChangeKey) else {return}
+        let what=item ?? L10n.t("An NFT you listed")
+        post(id:"nft-sold-"+txid,title:"Your NFT sold",body:amountsHidden ? L10n.f("%@ was bought.",what) : L10n.f("%@ sold for %@.",what,noid(micronoid)))
+    }
     static func messageReceived(id:String,contactID:String) {
         guard !PrivateChatBlocks.contains(contactID) else {return}
         WatchBridge.shared.chatArrived(contactID:contactID)

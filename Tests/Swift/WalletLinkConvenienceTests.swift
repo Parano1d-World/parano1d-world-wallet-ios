@@ -393,5 +393,31 @@ final class WalletLinkConvenienceTests: XCTestCase {
         XCTAssertEqual(picture.size, CGSize(width: 400, height: 400))
         XCTAssertEqual(picture.scale, 1)
     }
-}
 
+    /// Build 115: history candidates after the explorer's spend fix, small deposits, and the transaction explainer.
+    @MainActor func testHistoryInsightsDustAndExplain() {
+        let id = String(repeating: "a", count: 64)
+        let buy: [String: Any] = ["txid": id, "address_received_micronoid": "1308122200", "address_spent_micronoid": "1358132000", "explorer_kind": "token_buy"]
+        XCTAssertTrue(HistoryInsights.candidate(buy), "rows the explorer marks stay candidates after kit 0108")
+        let sale: [String: Any] = ["txid": id, "address_received_micronoid": "33100000", "address_spent_micronoid": "100000"]
+        XCTAssertTrue(HistoryInsights.candidate(sale), "a sale where only the listing's small coin left is still checked")
+        let pay: [String: Any] = ["txid": id, "address_received_micronoid": "10000000", "address_spent_micronoid": "20000000"]
+        XCTAssertFalse(HistoryInsights.candidate(pay))
+        let dust: [String: Any] = ["txid": id, "address_received_micronoid": "91000", "address_spent_micronoid": "0"]
+        XCTAssertTrue(HistoryRows.isDust(dust))
+        var big = dust; big["address_received_micronoid"] = "1000000"
+        XCTAssertFalse(HistoryRows.isDust(big), "1 NOID and up is never folded")
+        var mined = dust; mined["coinbase"] = true
+        XCTAssertFalse(HistoryRows.isDust(mined))
+        XCTAssertEqual(HistoryExplain.sentence(["txid": id, "address_received_micronoid": "5000000", "address_spent_micronoid": "0"], insight: nil), "5 NOID arrived in this wallet.")
+        XCTAssertTrue(HistoryExplain.sentence(buy, insight: .tokenBuy(paid: 50_000_000, fee: 9_800, change: 1_308_122_200))?.contains("50 NOID") == true)
+        let body: [String: Any] = [
+            "tx": ["txid": id, "height": 398458, "feeMicro": 9800, "inputOwner": HistoryInsights.marketOwner],
+            "inputs": [["amountMicro": 117676311044], ["amountMicro": 1358132000]],
+            "outputs": [["owner": "o1mkkwhlqj7hgaljlacl7lgrs7g7vshrectev6cxw3ccuja0up9flsu9hd7m", "amountMicro": 1308122200], ["owner": "o1x", "amountMicro": 0]]]
+        let lines = TransactionExplainView.explain(body) ?? []
+        XCTAssertEqual(lines.first, "A token trade with the market.")
+        XCTAssertTrue(lines.contains { $0.hasPrefix("1308.1222 NOID to o1mkkwhlq") })
+        XCTAssertTrue(lines.contains("Network fee: 0.0098 NOID"))
+    }
+}

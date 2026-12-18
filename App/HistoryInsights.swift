@@ -5,7 +5,8 @@ import SwiftUI
 /// "Explorer-reported activity" line until a receipt is checked.
 enum HistoryInsight: Equatable {
     /// Someone bought an NFT you listed. `art` is the listing this phone saw, when it can be tied to this sale.
-    case nftSold(price: UInt64, art: NFTListingMemo?)
+    /// `net` is what the balance actually gained, when the listing's own small record coin was this wallet's too.
+    case nftSold(price: UInt64, art: NFTListingMemo?, net: UInt64?)
     /// Your own token buy: your coin went in, the market kept `paid`, and the change came back to you.
     case tokenBuy(paid: UInt64, fee: UInt64, change: UInt64)
 }
@@ -69,18 +70,20 @@ struct NFTListingMemo: Codable, Equatable {
     }
     static func cached(_ txid: String) -> HistoryInsight? { found[txid] }
 
-    /// Only rows the explorer reports as money in with nothing out, which is where both mix-ups happen.
+    /// Rows that can be a token buy or an NFT sale: money in with nothing out (older explorer rows), a row the
+    /// explorer itself marks (website kit 0108), or money in where only a listing record's small coin went out.
     static func candidate(_ row: [String: Any]) -> Bool {
         guard row["local_kind"] == nil, row["coinbase"] as? Bool != true,
               let id = row["txid"] as? String, hex64(id), !StakingRewards.isReward(id),
               let received = UInt64(row["address_received_micronoid"] as? String ?? ""), received > 0,
-              UInt64(row["address_spent_micronoid"] as? String ?? "") == 0 else { return false }
-        return true
+              let spent = UInt64(row["address_spent_micronoid"] as? String ?? "") else { return false }
+        return spent == 0 || row["explorer_kind"] != nil || spent <= listingDeposit
     }
 
     static func insight(for row: [String: Any], owner: String) async -> HistoryInsight? {
         guard candidate(row), AddressValidator.valid(owner), let id = row["txid"] as? String,
               let received = UInt64(row["address_received_micronoid"] as? String ?? "") else { return nil }
+        let spent = UInt64(row["address_spent_micronoid"] as? String ?? "") ?? 0
         if let known = found[id] { return known }
         if let last = checked[id], Date().timeIntervalSince(last) < 600 { return nil }
         checked[id] = Date()
@@ -105,14 +108,30 @@ struct NFTListingMemo: Codable, Equatable {
         } else if tx["inputOwner"] as? String != owner, hasAsset, inAmounts.contains(listingDeposit) {
             // A listing's record was spent and its price paid here: an NFT you listed was bought.
             var art = savedSale(id)
+            let slots = Set(inputs.compactMap { ($0["slot"] as? NSNumber)?.uint64Value })
+            func tied(_ memo: NFTListingMemo) async -> Bool {
+                let places = await ExplorerClient.shared.outputPlaces(memo.root)
+                return places.contains(where: { slots.contains($0.slot) && $0.height < height })
+            }
             if art == nil {
-                let slots = Set(inputs.compactMap { ($0["slot"] as? NSNumber)?.uint64Value })
                 for memo in listings().values where memo.seller == owner && UInt64(memo.ask) == received {
-                    let places = await ExplorerClient.shared.outputPlaces(memo.root)
-                    if places.contains(where: { slots.contains($0.slot) && $0.height < height }) { art = memo; saveSale(id, memo); break }
+                    if await tied(memo) { art = memo; saveSale(id, memo); break }
                 }
             }
-            result = .nftSold(price: received, art: art)
+            // Build 115: sales of listings this phone never saw, from the explorer's record of the listing (website
+            // kit 0108). Used only when this wallet is the seller and the listing's own output is one of the sale's inputs.
+            if art == nil, let sale = (body["nftSale"] as? [String: Any]) ?? (row["explorer_nft_sale"] as? [String: Any]),
+               sale["seller"] as? String == owner, let root = (sale["listingRoot"] as? String)?.lowercased(), hex64(root),
+               let collection = (sale["collectionId"] as? String)?.lowercased(), hex64(collection),
+               let meta = (sale["metadataHash"] as? String)?.lowercased(), hex64(meta) {
+                let serial = (sale["serial"] as? String) ?? (sale["serial"] as? NSNumber)?.stringValue ?? ""
+                let ask = (sale["askMicro"] as? String) ?? (sale["askMicro"] as? NSNumber)?.stringValue ?? ""
+                if UInt64(serial) != nil, UInt64(ask) != nil {
+                    let memo = NFTListingMemo(root: root, seller: owner, collection: collection, serial: serial, ask: ask, metadata: meta)
+                    if await tied(memo) { art = memo; saveSale(id, memo) }
+                }
+            }
+            result = .nftSold(price: received, art: art, net: spent > 0 && spent < received ? received - spent : nil)
         }
         if let result { found[id] = result }
         return result
@@ -143,14 +162,14 @@ struct SoldNFTIcon: View {
 struct HistoryInsightTitle {
     @MainActor static func title(_ insight: HistoryInsight, collectionName: (String) -> String) -> String {
         switch insight {
-        case .nftSold(_, let art?): return L10n.f("Sold %@", collectionName(art.collection) + " #" + art.serial)
+        case .nftSold(_, let art?, _): return L10n.f("Sold %@", collectionName(art.collection) + " #" + art.serial)
         case .nftSold: return L10n.t("NFT sold")
         case .tokenBuy: return L10n.t("Bought tokens")
         }
     }
     static func amount(_ insight: HistoryInsight) -> (text: String, incoming: Bool)? {
         switch insight {
-        case .nftSold(let price, _): return Amounts.format(String(price)).map { ("+" + $0 + " NOID", true) }
+        case .nftSold(let price, _, let net): return Amounts.format(String(net ?? price)).map { ("+" + $0 + " NOID", true) }
         case .tokenBuy(let paid, let fee, _): return Amounts.format(String(paid + fee)).map { ("−" + $0 + " NOID", false) }
         }
     }
@@ -171,7 +190,7 @@ struct HistoryInsightCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             switch insight {
-            case .nftSold(let price, let art):
+            case .nftSold(let price, let art, let net):
                 HStack(spacing: 12) {
                     if let art {
                         AssetRowIcon(item: art.item, size: 72, enabled: artwork && !wallet.locked, allowNetwork: !wallet.offlineMode)
@@ -187,6 +206,7 @@ struct HistoryInsightCard: View {
                     .background(Theme.mint.opacity(0.10), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 VStack(spacing: 6) {
                     LabeledContent("Sale price received", value: noid(price)).fontWeight(.semibold)
+                    if let net { LabeledContent("Change to your balance", value: "+" + noid(net)) }
                     LabeledContent("NFT went to", value: L10n.t("The buyer"))
                     if art == nil { Text("Shown from the block's data. The NFT's picture appears for sales of listings this phone has seen.").font(Theme.caption2).foregroundStyle(Theme.secondary).frame(maxWidth: .infinity, alignment: .leading) }
                 }.font(Theme.caption).padding(10).background(Theme.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
@@ -215,3 +235,138 @@ struct HistoryInsightCard: View {
         }
     }
 }
+
+// MARK: - Build 115: "Your NFT sold" alerts
+
+extension HistoryInsights {
+    static let notifiedKey = "nft.saleNotified.v1"
+    /// After a history refresh: an alert for each new NFT sale. The first run only remembers what is already there,
+    /// so old sales never alert. Rows older than three days never alert.
+    static func notifyNewSales(rows: [[String: Any]], owner: String) async {
+        let candidates = rows.filter(candidate)
+        var seen = Set(UserDefaults.standard.stringArray(forKey: notifiedKey) ?? [])
+        let first = UserDefaults.standard.object(forKey: notifiedKey) == nil
+        let cutoff = Date().addingTimeInterval(-3 * 86_400).timeIntervalSince1970
+        var changed = first
+        for row in candidates {
+            guard let id = row["txid"] as? String, !seen.contains(id) else { continue }
+            if first { seen.insert(id); continue }
+            if let stamp = (row["timestamp"] as? NSNumber)?.doubleValue, stamp < cutoff { seen.insert(id); changed = true; continue }
+            guard let insight = await insight(for: row, owner: owner) else { continue }
+            seen.insert(id); changed = true
+            if case .nftSold(let price, let art, let net) = insight {
+                WalletActivityNotifications.nftSold(txid: id, item: art.map { "#" + $0.serial }, micronoid: net ?? price)
+            }
+        }
+        if changed { UserDefaults.standard.set(Array(seen.suffix(2_000)), forKey: notifiedKey) }
+    }
+}
+
+// MARK: - Build 115: Explain (owner, 17 Dec): one plain sentence for what a transaction did
+
+enum HistoryExplain {
+    private static func noid(_ v: UInt64?) -> String? { v.flatMap { Amounts.format(String($0)) }.map { $0 + " NOID" } }
+    private static func micro(_ row: [String: Any], _ key: String) -> UInt64? {
+        (row[key] as? String).flatMap { UInt64($0) } ?? (row[key] as? NSNumber)?.uint64Value
+    }
+    /// One sentence, from what this phone knows about the row. Nil when it can't say anything certain.
+    @MainActor static func sentence(_ row: [String: Any], insight: HistoryInsight?) -> String? {
+        if let insight {
+            switch insight {
+            case .tokenBuy(let paid, let fee, let change):
+                return L10n.f("You paid %@ to the market for tokens and a %@ network fee. The other %@ came straight back as change.",
+                              noid(paid) ?? "", noid(fee) ?? "", noid(change) ?? "")
+            case .nftSold(let price, let art, let net):
+                let what = art.map { "#" + $0.serial } ?? L10n.t("an NFT you listed")
+                return L10n.f("A buyer bought %@. The NFT went to them and %@ arrived in your wallet.", what, noid(net ?? price) ?? "")
+            }
+        }
+        if row["coinbase"] as? Bool == true { return L10n.t("A mining reward paid to this wallet.") }
+        if let id = row["txid"] as? String, StakingRewards.isReward(id) { return L10n.t("A staking reward from the O1 Network Fund.") }
+        switch row["local_kind"] as? String {
+        case "Stake":
+            if let units = row["stake_units"] as? String, let shown = Amounts.format(units), let unlock = row["stake_unlock"] as? String {
+                let asset = (row["stake_asset"] as? String) ?? (row["asset_id"] as? String)
+                return L10n.f("You locked %@ until block %@. They stay in your wallet.", shown + " " + (TokenNames.name(asset) ?? L10n.t("tokens")), unlock)
+            }
+            return L10n.t("You locked tokens in your own wallet until their unlock block.")
+        case "Swap": return L10n.t("A token swap this wallet approved. The amounts in the card are what this phone verified.")
+        case "NFT sent": return L10n.t("You sent an NFT. Only the network fee left in NOID.")
+        case "Token sent": return L10n.t("You sent tokens. Only the network fee left in NOID.")
+        default: break
+        }
+        if CombineCoinsIcon.isCombine(row) { return L10n.t("You combined your coins into one. Only the network fee left the wallet.") }
+        let received = micro(row, "address_received_micronoid") ?? 0, spent = micro(row, "address_spent_micronoid") ?? 0
+        if received > spent, let amount = noid(received - spent) {
+            return L10n.f("%@ arrived in this wallet.", amount)
+        }
+        if spent > received {
+            if let parts = HistoryRows.sendParts(row), let amount = noid(parts.amount), let fee = noid(parts.fee) {
+                return L10n.f("You sent %@ and paid a %@ network fee.", amount, fee)
+            }
+            if let amount = noid(spent - received) { return L10n.f("%@ left this wallet, including the network fee.", amount) }
+        }
+        return nil
+    }
+}
+
+/// Build 115: paste any transaction id and read what it did, from our node's index. Display only.
+struct TransactionExplainView: View {
+    let txid: String
+    @State private var lines: [String] = []
+    @State private var failed = false
+    private static func short(_ a: String) -> String { a.count > 16 ? String(a.prefix(9)) + "…" + String(a.suffix(6)) : a }
+    private static func noid(_ v: UInt64) -> String { (Amounts.format(String(v)) ?? "0") + " NOID" }
+    @MainActor static func explain(_ body: [String: Any]) -> [String]? {
+        guard let tx = body["tx"] as? [String: Any], let inputs = body["inputs"] as? [[String: Any]],
+              let outputs = body["outputs"] as? [[String: Any]] else { return nil }
+        func amount(_ x: [String: Any]) -> UInt64 { (x["amountMicro"] as? NSNumber)?.uint64Value ?? 0 }
+        let fee = (tx["feeMicro"] as? NSNumber)?.uint64Value ?? 0
+        let from = tx["inputOwner"] as? String ?? ""
+        let height = (tx["height"] as? NSNumber)?.uint64Value ?? 0
+        var out: [String] = []
+        let assets = outputs.filter { amount($0) == 0 }
+        if tx["coinbase"] as? Bool == true {
+            out.append(L10n.t("A mining reward: new NOID created by a block."))
+        } else if from == HistoryInsights.marketOwner {
+            out.append(L10n.t("A token trade with the market."))
+        } else if !assets.isEmpty && inputs.contains(where: { amount($0) == HistoryInsights.listingDeposit }) {
+            out.append(L10n.t("An NFT bought from a listing: the seller was paid and the NFT went to the buyer."))
+        } else if !assets.isEmpty {
+            out.append(L10n.t("A transaction that moved tokens or NFTs, with NOID for the fee."))
+        } else {
+            out.append(L10n.t("A NOID payment."))
+        }
+        if AddressValidator.valid(from), from != HistoryInsights.marketOwner { out.append(L10n.f("Paid by %@", short(from))) }
+        for o in outputs.prefix(6) {
+            guard let owner = o["owner"] as? String else { continue }
+            let a = amount(o)
+            if a == 0 { out.append(L10n.f("Tokens or an NFT went to a new owner record (%@)", short(owner))) }
+            else if AddressValidator.valid(owner) { out.append(L10n.f("%@ to %@", noid(a), short(owner))) }
+        }
+        if outputs.count > 6 { out.append(L10n.f("and %@ more outputs", String(outputs.count - 6))) }
+        out.append(L10n.f("Network fee: %@", noid(fee)))
+        if height > 0 { out.append(L10n.f("In block %@", height.formatted())) }
+        return out
+    }
+    var body: some View {
+        Form {
+            Section {
+                if lines.isEmpty && !failed { ProgressView("Reading the transaction…") }
+                if failed { Text("This transaction couldn't be read from the explorer right now.").foregroundStyle(Theme.secondary) }
+                ForEach(Array(lines.enumerated()), id: \.offset) { i, line in
+                    Text(line).font(i == 0 ? Theme.headline : Theme.body)
+                }
+            } header: { Text("What this transaction did") } footer: {
+                Text("Read from the explorer's copy of the block. To check a payment yourself, verify its receipt on this phone.")
+            }
+            Section { Text(txid).font(.caption2.monospaced()).textSelection(.enabled); TransactionExplorerLink(transactionID: txid) }
+        }
+        .navigationTitle("Explain")
+        .task {
+            guard let body = await ExplorerClient.shared.transactionBody(txid), let result = Self.explain(body) else { failed = true; return }
+            lines = result
+        }
+    }
+}
+

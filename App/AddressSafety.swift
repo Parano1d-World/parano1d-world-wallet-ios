@@ -28,9 +28,10 @@ enum AddressSafety {
         var id: String { recipient }
         var errorDescription: String? { "This address looks like one you know but is different." }
     }
-    @MainActor static func check(_ recipient: String, wallet: WalletState, retry: @escaping @MainActor () -> Void = {}) async throws {
+    /// Build 115 (owner, 17 Dec): recent recipients count as known too, so a look-alike of someone you paid is caught.
+    @MainActor static func check(_ recipient: String, wallet: WalletState, extra: [String] = [], retry: @escaping @MainActor () -> Void = {}) async throws {
         guard !confirmed.contains(recipient) else { return }
-        if let similar = lookalike(of: recipient, known: await knownAddresses(wallet: wallet)) {
+        if let similar = lookalike(of: recipient, known: await knownAddresses(wallet: wallet) + extra.filter { AddressValidator.valid($0) }) {
             throw Lookalike(recipient: recipient, similar: similar, retry: retry)
         }
     }

@@ -359,6 +359,14 @@ enum HistoryRows {
         return spent > 0
     }
     /// A NOID send split into what the recipient got, the fee and the total, when all three are known.
+    /// Build 115: a deposit under 1 NOID from someone this wallet doesn't know (not a reward, not this phone's own).
+    @MainActor static func isDust(_ row:[String:Any])->Bool {
+        guard row["local_kind"] == nil,row["coinbase"] as? Bool != true,counterparty(row) == nil,
+              let id=row["txid"] as? String,!StakingRewards.isReward(id),
+              let received=UInt64(row["address_received_micronoid"] as? String ?? ""),
+              let spent=UInt64(row["address_spent_micronoid"] as? String ?? ""),spent == 0,received > 0,received < 1_000_000 else {return false}
+        return row["explorer_kind"] == nil
+    }
     static func sendParts(_ row:[String:Any])->(amount:UInt64,fee:UInt64,total:UInt64)? {
         guard let fee=fee(row) else{return nil}
         if row["local_kind"] as? String == "NOID transfer",let amount=UInt64(row["local_amount"] as? String ?? "") {

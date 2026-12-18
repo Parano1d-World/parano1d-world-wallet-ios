@@ -144,6 +144,12 @@ actor ExplorerClient {
             if let t = (h["timestamp"] as? NSNumber)?.doubleValue, t > 0 { row["timestamp"] = NSNumber(value: t) }
             // Build 41 (owner: "separate amount sent plus add fee"): the node's index reports each transaction's fee.
             if let fee = digits(h["feeMicro"]), let value = UInt64(fee) { row["fee_micronoid"] = NSNumber(value: value) }
+            // Build 115 (website kit 0108): the explorer's own row kind, the NFT sale it saw, and who the row was with.
+            // Display only; the phone still checks a sale against the transaction before it shows one.
+            if let kind = h["kind"] as? String, ["token_buy", "nft_sale"].contains(kind) { row["explorer_kind"] = kind }
+            if let paid = digits(h["paidMicro"]) { row["explorer_paid_micronoid"] = paid }
+            if let sale = h["nftSale"] as? [String: Any], JSONSerialization.isValidJSONObject(sale) { row["explorer_nft_sale"] = sale }
+            if let with = h["with"] as? String, AddressValidator.valid(with), with != address { row["explorer_with"] = with }
             rows.append(row)
         }
         var out: [String: Any] = ["address": address, "source": "Parano1d World node",
@@ -316,7 +322,14 @@ struct ActivityView: View {
     private var displayedRows:[[String:Any]] {HistoryRows.merge(transactions,localRows)}
     /// Build 99/296 (owner 14 Dec, approved mockup): filter chips and day groups.
     @State private var filter:HistoryFilter = .all
-    private var filteredRows:[[String:Any]] {displayedRows.filter {filter.matches($0)}}
+    private var filteredRows:[[String:Any]] {
+        let rows=displayedRows.filter {filter.matches($0)}
+        // Build 115 (owner, 17 Dec): tiny deposits from unknown senders fold into one "Small deposits" row; they
+        // are often bait for copying a look-alike address.
+        return showDust ? rows : rows.filter {!HistoryRows.isDust($0)}
+    }
+    private var dustCount:Int {displayedRows.filter {filter.matches($0) && HistoryRows.isDust($0)}.count}
+    @State private var showDust=false
     @AppStorage(DisplayStyle.storageKey) private var appDisplayStyle="system"
     @EnvironmentObject private var wallet: WalletState
     @EnvironmentObject private var node: DeviceNode
@@ -387,6 +400,21 @@ struct ActivityView: View {
                     else { Label("Couldn’t update just now · showing saved history", systemImage: "clock.arrow.circlepath").font(Theme.caption).foregroundStyle(Theme.secondary) }
                 }
                 HistoryFilterChips(filter:$filter)
+                if dustCount > 0 {
+                    Button {withAnimation {showDust.toggle()}} label: {
+                        HStack(spacing:12) {
+                            Image(systemName:"tray.full").font(.system(size:15,weight:.semibold)).foregroundStyle(Theme.secondary)
+                                .frame(width:32,height:32).background(Circle().fill(Theme.soft))
+                            VStack(alignment:.leading,spacing:2) {
+                                Text(L10n.f("Small deposits · %@",String(dustCount))).font(Theme.subheadline.weight(.semibold))
+                                Text(showDust ? "Shown in the list · tap to fold them away" : "Under 1 NOID from unknown senders · tap to show").font(Theme.caption2).foregroundStyle(Theme.secondary)
+                            }
+                            Spacer()
+                            Image(systemName:showDust ? "chevron.up" : "chevron.down").font(Theme.caption).foregroundStyle(Theme.secondary)
+                        }.padding(.horizontal,12).padding(.vertical,8).themedCard(14)
+                    }.buttonStyle(.plain)
+                    .accessibilityHint("Tiny deposits are often sent from look-alike addresses. Never copy an address from your history.")
+                }
                 let shownRows=Array(filteredRows.prefix(embedded ? 5 : visibleCount))
                 ForEach(Array(shownRows.enumerated()), id: \.element.stableRowID) { index, transaction in
                     if index==0 || HistoryRows.dayLabel(transaction) != HistoryRows.dayLabel(shownRows[index-1]) {
@@ -465,6 +493,8 @@ struct ActivityView: View {
             guard !Task.isCancelled, !wallet.locked, !wallet.offlineMode, wallet.address == address else { return }
             guard let rows=activity?["transactions"] as? [[String:Any]] else {throw AppFailure("History response was incomplete. Saved history retained.")}
             transactions=HistoryRows.merge(transactions,rows);loaded=true;snapshotDate=Date()
+            // Build 115: "Your NFT sold" alerts for new sales (the first run only remembers what is there).
+            Task { await HistoryInsights.notifyNewSales(rows: rows, owner: address) }
             await fillBlockTimes(address:address)
             if let chain=try? DisplaySnapshotStore.chainID(),let date=snapshotDate {
                 try? await DisplaySnapshotStore.shared.save(kind:"history",owner:address,chain:chain,payload:["transactions":transactions],date:date)
@@ -486,6 +516,8 @@ private struct ActivityTransactionRow:View {
     /// The other side of a received payment: checked from its receipt here, or as the explorer's block data shows it.
     @State private var sender:String?
     @State private var knownName:String?
+    /// Build 115: the sender starts and ends like an address this wallet knows but isn't it (address poisoning).
+    @State private var lookalikeSender=false
     private func collectionName(_ id:String)->String {
         CollectionPresentation.name(id:id,collections:rowLive.collections,names:(try? JSONDecoder().decode([String:String].self,from:rawCollectionNames)) ?? [:])
     }
@@ -510,6 +542,7 @@ private struct ActivityTransactionRow:View {
             date=Date(timeIntervalSince1970:stamp.doubleValue).formatted(date:.omitted,time:.shortened)
         } else if let height=transaction["height"] as? NSNumber {date="Block "+height.intValue.formatted()}
         else {date="Date unavailable"}
+        if lookalikeSender {return date+" · "+L10n.t("Look-alike address")}
         // Build 113 (owner 17 Dec): your own wallets, contacts and saved addresses show by name.
         if let knownName {return date+" · "+knownName}
         if let (_,address)=HistoryRows.counterparty(transaction) {return date+" · "+SaveableAddress.shortened(address)}
@@ -527,7 +560,7 @@ private struct ActivityTransactionRow:View {
             // Build 99/296 (owner 14 Dec, approved mockup): one line: icon, what happened, time; the amount on the right,
             // or a status pill only when something is pending or failed. Swaps read "50 NOID → 558.89 ONE" with both logos.
             HStack(spacing:12) {
-                if case .nftSold(_,let art)? = insight {SoldNFTIcon(art:art,size:32).frame(width:32)}
+                if case .nftSold(_,let art,_)? = insight {SoldNFTIcon(art:art,size:32).frame(width:32)}
                 else if case .tokenBuy? = insight {Image("NOIDCoin").resizable().scaledToFit().frame(width:32,height:32)}
                 else if transaction["local_kind"] as? String == "Swap" {SwapPairIcon(row:transaction,size:30)}
                 else if let asset=headerAsset {HistoryAssetIcon(asset:asset,size:32).frame(width:32)}
@@ -536,7 +569,7 @@ private struct ActivityTransactionRow:View {
                     .foregroundStyle(Theme.mint).frame(width:32,height:32).background(Circle().fill(Theme.soft))}
                 VStack(alignment:.leading,spacing:2) {
                     Text(insight.map {HistoryInsightTitle.title($0,collectionName:collectionName)} ?? compact.title).font(Theme.subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
-                    Text(L10n.t(subtitle)).font(Theme.caption2).foregroundStyle(Theme.secondary).lineLimit(1)
+                    Text(L10n.t(subtitle)).font(Theme.caption2).foregroundStyle(lookalikeSender ? Color.orange : Theme.secondary).lineLimit(1)
                 }
                 Spacer(minLength:4)
                 if let phase=HistoryRows.phase(transaction) {
@@ -555,12 +588,15 @@ private struct ActivityTransactionRow:View {
         .task(id:id) {
             if HistoryRows.counterparty(transaction) == nil,HistoryRows.compact(transaction).incoming,transaction["coinbase"] as? Bool != true {
                 if let known=SenderBadge.found[id] {sender=known}
+                else if let with=transaction["explorer_with"] as? String,AddressValidator.valid(with),with != rowWallet.address {sender=with}
                 else if !rowWallet.locked,!rowWallet.offlineMode,let body=await ExplorerClient.shared.transactionBody(id),
                         let tx=body["tx"] as? [String:Any],let from=tx["inputOwner"] as? String,AddressValidator.valid(from),
                         from != rowWallet.address,from != HistoryInsights.marketOwner {sender=from}
             }
             if let shown=HistoryRows.counterparty(transaction)?.1 ?? sender ?? (AddressValidator.valid(rowWallet.address) ? rowWallet.address : nil),
                let known=await CounterpartyBadge.resolve(shown,wallet:rowWallet) {knownName=CounterpartyBadge.name(known)}
+            if let sender,knownName == nil,
+               AddressSafety.lookalike(of:sender,known:await AddressSafety.knownAddresses(wallet:rowWallet)) != nil {lookalikeSender=true}
             guard HistoryInsights.candidate(transaction) else {insight=nil;return}
             if let known=HistoryInsights.cached(id) {insight=known;return}
             guard !rowWallet.locked,!rowWallet.offlineMode else {return}
@@ -668,6 +704,7 @@ private struct ActivityTransactionDetails:View {
             }
             Text(id).font(.caption2.monospaced()).textSelection(.enabled)
             TransactionExplorerLink(transactionID:id)
+            NavigationLink("Explain this transaction") {TransactionExplainView(txid:id)}
             NavigationLink("Verify payment receipt") {ReceiptVerificationView(transactionID:id)}
         }.frame(maxWidth:.infinity,alignment:.leading)
     }
@@ -675,6 +712,12 @@ private struct ActivityTransactionDetails:View {
         VStack(alignment:.leading,spacing:10) {
             if let status=transaction["local_status"] as? String {Text(HistoryRows.displayStatus(status,confirmations:PendingLedger.confirmationText(id:transaction["txid"] as? String ?? id,verifiedHeight:node.verifiedHeight))).font(Theme.caption).foregroundStyle(Theme.secondary)}
             else {Text("Explorer-reported activity · verify a receipt before relying on settlement").font(Theme.caption).foregroundStyle(Theme.secondary)}
+            // Build 115 (owner, 17 Dec: "Explain"): one plain sentence for what this transaction did.
+            if let line=HistoryExplain.sentence(transaction,insight:HistoryInsights.cached(id)) {
+                Label(line,systemImage:"lightbulb").font(Theme.caption).foregroundStyle(Theme.secondary)
+                    .padding(8).frame(maxWidth:.infinity,alignment:.leading)
+                    .background(Theme.mint.opacity(0.08),in:RoundedRectangle(cornerRadius:8,style:.continuous))
+            }
             // Build 98/295 (owner 14 Dec, approved mockup): a stake or a swap opens as a plain card with the asset's icon;
             // the technical lines stay one tap away.
             if kind=="Stake" || (kind=="Swap" && transaction["swap_side"] != nil) {
