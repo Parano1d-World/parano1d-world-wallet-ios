@@ -1,4 +1,4 @@
-# Security review: Parano1d World Wallet 1.0.0 (build 117)
+# Security review: Parano1d World Wallet 1.0.0 (build 118)
 
 **Date:** 19 December 2026 · **Scope:** the source in this repository (App Store edition) and the Parano1d World alert service it can optionally use.
 
@@ -47,10 +47,11 @@ Without instant wallet alerts, nothing about your wallets is sent to the alert s
 
 ## What went wrong during this review, and what was done
 
-Problems found while preparing builds 36 to 117. Each was fixed before the build that carries it was released.
+Problems found while preparing builds 36 to 118. Each was fixed before the build that carries it was released.
 
 | Finding | Fix |
 | --- | --- |
+| During a website outage, a name lookup could have said nobody holds a name | A 404 counts as "not registered" only when the resolver answers in JSON; any other error page shows as offline |
 | A new key whose backup was not confirmed could have reopened by itself as the last active wallet | The phone reopens the last active wallet only when it is still stored, visible and backed up; otherwise it opens the default |
 | An NFT purchase row could have been shown from the explorer's word alone | The row is shown only when this wallet paid more than it received, the seller is another valid address, the NFT came to this wallet, and the listing's own output is an older input of the same transaction. Display only; balances are untouched |
 | Share on X could have carried an unsafe handle or sample data | Handles must match X's own handle rules; nothing is shared from sample data; the post box opens in the X app or the browser and the wallet sends nothing to X |

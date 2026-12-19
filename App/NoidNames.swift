@@ -81,7 +81,13 @@ actor NameResolver {
         var request = URLRequest(url: url)
         request.timeoutInterval = 10; request.cachePolicy = .reloadIgnoringLocalCacheData
         guard let (data, response) = try? await session.data(for: request), let http = response as? HTTPURLResponse else { throw Failure.unavailable }
-        if http.statusCode == 404 { throw Failure.notFound }
+        // A 404 means "not registered" only when the resolver itself answered in JSON. An HTML 404
+        // (site outage, 19 Dec) is treated as offline, never as "no one holds this name".
+        if http.statusCode == 404 {
+            let json = (http.value(forHTTPHeaderField: "Content-Type") ?? "").lowercased().contains("application/json")
+                && (try? JSONSerialization.jsonObject(with: data)) is [String: Any]
+            throw json ? Failure.notFound : Failure.unavailable
+        }
         guard http.statusCode == 200, data.count < 64 * 1024,
               let body = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw Failure.unavailable }
         guard body["holder"] as? String != nil else { throw Failure.notFound }

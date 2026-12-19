@@ -151,7 +151,7 @@
   "App/NetworkStatusView.swift": "eb7a71113591c2353d0c8d18926265db3dccb24a5ff5d649c3498a938f611cec",
   "App/NodeEndpoints.swift": "446c49e33ae25580ea2d06403e40041620fd65388313de0c8466bca9c753d112",
   "App/NodeRefresh.swift": "9a93974cec0ae0308d75fad231f266279cc213489e64f3627a3a875fd8c52fb7",
-  "App/NoidNames.swift": "25f1ed94cb1463f2ad240db3ad4f24a80caf3bed2f83b8ec7730df17725f5296",
+  "App/NoidNames.swift": "8e16823aea74b3cac7da0d9bc146ee59ea8748250ae560283132da3e2adc7de6",
   "App/OTCOffer.swift": "572eaf971685cbfd7c365137aa893dd1b29b1a055a02be3c8377ff04870ffa99",
   "App/OTCPricing.swift": "50870208f2dec90a1293755193efea3a3718b928a2616e974cdb5c567d540053",
   "App/ParanoidApp.swift": "bcebf0e2b399c5db0699f68f717f7813bebae46c52f473c17322ae9111e877d8",
@@ -291,7 +291,7 @@
   "Research/intent-settlement/fee-reference.test.mjs": "5709be619baec9bd240f86e503620247881b94ee25a940193d250d3fba318fde",
   "Research/privacy/model.py": "1b32e91d12ca60c2880625be658e27d7614b35b3793b2bbec09161289463ee74",
   "Research/privacy/test_model.py": "e77895959c0a6be41e402725236858b103a61bcfd44f407803a7713bc6e9f349",
-  "SECURITY-REVIEW.md": "b75830ff0d46717f3987a94dc5df3ff31247ff471f7ccf1c6bbac3a2d73b0a1a",
+  "SECURITY-REVIEW.md": "5a48ec0f06a8409542cfb4328724ebaf6fbeeeeb6b976bc3a069b357d619051d",
   "Scripts/archive-public-mac.sh": "5f24b918565c53cdfee682f92c45a3f1b58b8f1ac09ba5193746518f1a27c2d6",
   "Scripts/archive-public.sh": "4d3e5350482c512ced584f538e0a5e488d623281be6764d2d7b55b3a56996148",
   "Scripts/audit-deps.sh": "ad93659ebf405cf3a1531e064e1611d413f6fecf9c258f7e7b5e3ce91ff5b20b",
@@ -1200,6 +1200,6 @@
   "WatchWidgets/PrivacyInfo.xcprivacy": "f4c7d53daee777a41172c4693c3c1b1616861366bfb0152f5ef8b19576c5212b",
   "WatchWidgets/WatchWidgets.swift": "c9c61f3ed7796bb21f7f2bb90fcbff86ba690aca303fd1fdc9d65ea8b0306b56",
   "official-favicon-48.png": "dfc9cab7194965fe948443e41b34a0c92c685f507567c21cebade966a529dac0",
-  "project-public.yml": "97f910674bf3234c6e2510f0cdd5b9719c90811d8429fa636928ab3885a8eba6",
+  "project-public.yml": "1e82694b514bf6651c7a3bc8f18ad3c0d324d8f88f70a9637e73775c726eb6e4",
   "rust-toolchain.toml": "ca67e66659a82661386e5a08471c913cb8b3f7c7ce37592207d3f513589a41c2"
 }
