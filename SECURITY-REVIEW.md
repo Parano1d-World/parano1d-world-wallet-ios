@@ -1,6 +1,6 @@
-# Security review: Parano1d World Wallet 1.0.0 (build 116)
+# Security review: Parano1d World Wallet 1.0.0 (build 117)
 
-**Date:** 18 December 2026 · **Scope:** the source in this repository (App Store edition) and the Parano1d World alert service it can optionally use.
+**Date:** 19 December 2026 · **Scope:** the source in this repository (App Store edition) and the Parano1d World alert service it can optionally use.
 
 **What this is, and what it is not.** This is the publisher's own review, written by the team that builds the wallet. It is not an independent third-party audit, and it should not be read as one. It is published so that anyone can check the claims against the code. If you find something wrong, see `SECURITY.md`.
 
@@ -8,7 +8,7 @@
 
 | Area | How it was checked | Result |
 | --- | --- | --- |
-| App behaviour | The full XCTest suite (`Scripts/test-public.sh`) | 328 tests, 0 failures |
+| App behaviour | The full XCTest suite (`Scripts/test-public.sh`) | 330 tests, 0 failures |
 | Wallet core and on-device node | `cargo test --locked` for `Node/` and `Native/` | Node: 62 tests, 0 failures, run on the same planner files in the publisher's test edition for this build (the stake planning change below). Wallet core: 69 tests, 0 failures, including the stake lock checks and the trade receipt checks (shared test vectors). A dependency advisory gate (`Scripts/audit-deps.sh`) runs first and passed. The wallet core's tests run as part of every build |
 | Verifier additions | Verifier tests for the sealed verification record and the asset State guard | passed |
 | Live chain | A fresh sync from an empty folder, a second sync on saved data, and a peer-only balance check, all against mainnet | passed (see "What went wrong during this review") |
@@ -47,10 +47,13 @@ Without instant wallet alerts, nothing about your wallets is sent to the alert s
 
 ## What went wrong during this review, and what was done
 
-Problems found while preparing builds 36 to 112. Each was fixed before the build that carries it was released.
+Problems found while preparing builds 36 to 117. Each was fixed before the build that carries it was released.
 
 | Finding | Fix |
 | --- | --- |
+| A new key whose backup was not confirmed could have reopened by itself as the last active wallet | The phone reopens the last active wallet only when it is still stored, visible and backed up; otherwise it opens the default |
+| An NFT purchase row could have been shown from the explorer's word alone | The row is shown only when this wallet paid more than it received, the seller is another valid address, the NFT came to this wallet, and the listing's own output is an older input of the same transaction. Display only; balances are untouched |
+| Share on X could have carried an unsafe handle or sample data | Handles must match X's own handle rules; nothing is shared from sample data; the post box opens in the X app or the browser and the wallet sends nothing to X |
 | A cached payment plan could have started a second full verification beside the running chain check, risking the app being closed for memory | The cached path is allowed only when the saved chain is already verified in this process |
 | A saved boundary could be stale within a few blocks of a payment-epoch change | The saved boundary is refused when 8 or fewer blocks remain; the live check runs instead |
 | A late-confirming payment could raise a false "left your wallet" alert | That alert is held while a payment approved on this device is pending, and for 30 minutes after a send |

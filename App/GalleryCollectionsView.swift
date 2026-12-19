@@ -71,9 +71,11 @@ struct CollectionsView: View {
             .keyboardDismissControl()
             .sheet(item:$destination) { selected in
                 NavigationStack {
-                    Group {
-                        switch selected { case .more: MoreView(); case .sync: DeviceNodeView() }
-                    }.toolbar { ToolbarItem(placement:.cancellationAction) { Button("Done") { destination=nil } } }
+                    // More has its own Done at the top right; only the sync screen needs one here (owner, 19 Dec).
+                    switch selected {
+                    case .more: MoreView()
+                    case .sync: DeviceNodeView().toolbar { ToolbarItem(placement:.cancellationAction) { Button("Done") { destination=nil } } }
+                    }
                 }
             }
             .onChange(of:wallet.locked) { _,locked in if locked { destination=nil } }

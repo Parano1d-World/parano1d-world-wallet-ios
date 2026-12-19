@@ -9,6 +9,8 @@ enum HistoryInsight: Equatable {
     case nftSold(price: UInt64, art: NFTListingMemo?, net: UInt64?)
     /// Your own token buy: your coin went in, the market kept `paid`, and the change came back to you.
     case tokenBuy(paid: UInt64, fee: UInt64, change: UInt64)
+    /// Build 117 (website kit 0112): you bought an NFT from a listing. `total` is what left your balance (price plus fee).
+    case nftBought(ask: UInt64, fee: UInt64, total: UInt64, art: NFTListingMemo, seller: String)
 }
 
 /// An NFT this wallet listed for sale, as the phone's verified listings showed it. Kept on this device so the NFT
@@ -79,8 +81,18 @@ struct NFTListingMemo: Codable, Equatable {
               let spent = UInt64(row["address_spent_micronoid"] as? String ?? "") else { return false }
         return spent == 0 || row["explorer_kind"] != nil || spent <= listingDeposit
     }
+    /// Build 117: a row the explorer marks as this wallet's NFT purchase (more went out than came in).
+    static func buyCandidate(_ row: [String: Any]) -> Bool {
+        guard row["local_kind"] == nil, row["coinbase"] as? Bool != true, row["explorer_kind"] as? String == "nft_buy",
+              let id = row["txid"] as? String, hex64(id),
+              let received = UInt64(row["address_received_micronoid"] as? String ?? ""),
+              let spent = UInt64(row["address_spent_micronoid"] as? String ?? "") else { return false }
+        return spent > received
+    }
+    static func anyCandidate(_ row: [String: Any]) -> Bool { candidate(row) || buyCandidate(row) }
 
     static func insight(for row: [String: Any], owner: String) async -> HistoryInsight? {
+        if buyCandidate(row) { return await purchase(for: row, owner: owner) }
         guard candidate(row), AddressValidator.valid(owner), let id = row["txid"] as? String,
               let received = UInt64(row["address_received_micronoid"] as? String ?? "") else { return nil }
         let spent = UInt64(row["address_spent_micronoid"] as? String ?? "") ?? 0
@@ -138,6 +150,42 @@ struct NFTListingMemo: Codable, Equatable {
     }
 }
 
+extension HistoryInsights {
+    /// Build 117 (website kit 0112, owner 18 Dec: "when i buy an nft does it show tx history what it was and the details").
+    /// Shown only when every check holds; otherwise the row stays a plain "Sent". Display only; never touches balances.
+    static func purchase(for row: [String: Any], owner: String) async -> HistoryInsight? {
+        guard buyCandidate(row), AddressValidator.valid(owner), let id = row["txid"] as? String,
+              let received = UInt64(row["address_received_micronoid"] as? String ?? ""),
+              let spent = UInt64(row["address_spent_micronoid"] as? String ?? ""), spent > received else { return nil }
+        if let known = found[id] { return known }
+        if let last = checked[id], Date().timeIntervalSince(last) < 600 { return nil }
+        checked[id] = Date()
+        guard let body = await ExplorerClient.shared.transactionBody(id), let tx = body["tx"] as? [String: Any],
+              let height = (tx["height"] as? NSNumber)?.uint64Value,
+              let inputs = body["inputs"] as? [[String: Any]], let outputs = body["outputs"] as? [[String: Any]],
+              let sale = (body["nftSale"] as? [String: Any]) ?? (row["explorer_nft_sale"] as? [String: Any]),
+              let seller = sale["seller"] as? String, AddressValidator.valid(seller), seller != owner,
+              let root = (sale["listingRoot"] as? String)?.lowercased(), hex64(root),
+              let collection = (sale["collectionId"] as? String)?.lowercased(), hex64(collection),
+              let meta = (sale["metadataHash"] as? String)?.lowercased(), hex64(meta) else { return nil }
+        let serial = (sale["serial"] as? String) ?? (sale["serial"] as? NSNumber)?.stringValue ?? ""
+        let askText = (sale["askMicro"] as? String) ?? (sale["askMicro"] as? NSNumber)?.stringValue ?? ""
+        guard UInt64(serial) != nil, let ask = UInt64(askText) else { return nil }
+        // The NFT came here: a 0 NOID asset output owned by this wallet.
+        guard outputs.contains(where: { $0["owner"] as? String == owner && ($0["amountMicro"] as? NSNumber)?.uint64Value == 0 }) else { return nil }
+        // The listing's own output is one of this transaction's inputs, and older than it.
+        let slots = Set(inputs.compactMap { ($0["slot"] as? NSNumber)?.uint64Value })
+        let places = await ExplorerClient.shared.outputPlaces(root)
+        guard places.contains(where: { slots.contains($0.slot) && $0.height < height }) else { return nil }
+        let total = spent - received
+        let fee = (tx["feeMicro"] as? NSNumber)?.uint64Value ?? (total > ask ? total - ask : 0)
+        let memo = NFTListingMemo(root: root, seller: seller, collection: collection, serial: serial, ask: askText, metadata: meta)
+        let result = HistoryInsight.nftBought(ask: ask, fee: fee, total: total, art: memo, seller: seller)
+        found[id] = result
+        return result
+    }
+}
+
 /// The NFT's own art for a sold NFT, or a neutral NFT mark when this phone can't tie the sale to a listing.
 struct SoldNFTIcon: View {
     let art: NFTListingMemo?
@@ -159,18 +207,37 @@ struct SoldNFTIcon: View {
     }
 }
 
+/// Build 117: the bought NFT's own art, with a small "bought" mark.
+struct BoughtNFTIcon: View {
+    let art: NFTListingMemo
+    var size: CGFloat = 32
+    @EnvironmentObject private var wallet: WalletState
+    @AppStorage("externalMedia") private var artwork = true
+    var body: some View {
+        AssetRowIcon(item: art.item, size: size, enabled: artwork && !wallet.locked, allowNetwork: !wallet.offlineMode)
+            .overlay(alignment: .bottomTrailing) {
+                Image(systemName: "bag.fill").font(.system(size: max(8, size * 0.22), weight: .bold)).foregroundStyle(Theme.background)
+                    .padding(3).background(Circle().fill(Theme.mint)).offset(x: 4, y: 4)
+            }
+    }
+}
+
 struct HistoryInsightTitle {
     @MainActor static func title(_ insight: HistoryInsight, collectionName: (String) -> String) -> String {
         switch insight {
         case .nftSold(_, let art?, _): return L10n.f("Sold %@", collectionName(art.collection) + " #" + art.serial)
         case .nftSold: return L10n.t("NFT sold")
         case .tokenBuy: return L10n.t("Bought tokens")
+        case .nftBought(_, _, _, let art, _):
+            let collection = collectionName(art.collection)
+            return (collection.isEmpty || (collection.hasPrefix("Collection ") && collection.hasSuffix("…"))) ? L10n.t("NFT bought") : L10n.f("Bought %@", collection + " #" + art.serial)
         }
     }
     static func amount(_ insight: HistoryInsight) -> (text: String, incoming: Bool)? {
         switch insight {
         case .nftSold(let price, _, let net): return Amounts.format(String(net ?? price)).map { ("+" + $0 + " NOID", true) }
         case .tokenBuy(let paid, let fee, _): return Amounts.format(String(paid + fee)).map { ("−" + $0 + " NOID", false) }
+        case .nftBought(_, _, let total, _, _): return Amounts.format(String(total)).map { ("−" + $0 + " NOID", false) }
         }
     }
 }
@@ -231,6 +298,26 @@ struct HistoryInsightCard: View {
                     Text("Not a deposit: your own coin paid for the tokens and the rest came straight back.")
                         .font(Theme.caption2).foregroundStyle(Theme.secondary).frame(maxWidth: .infinity, alignment: .leading)
                 }.font(Theme.caption).padding(10).background(Theme.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            case .nftBought(let ask, let fee, let total, let art, let seller):
+                HStack(spacing: 12) {
+                    AssetRowIcon(item: art.item, size: 72, enabled: artwork && !wallet.locked, allowNetwork: !wallet.offlineMode)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("You bought").font(Theme.caption2).foregroundStyle(Theme.secondary)
+                        Text(name(art.collection) + " #" + art.serial).font(Theme.headline).lineLimit(2).minimumScaleFactor(0.7)
+                        Text(L10n.f("for %@", noid(ask))).font(Theme.subheadline.weight(.semibold)).foregroundStyle(Theme.mint)
+                    }
+                    Spacer(minLength: 0)
+                }.padding(10).frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Theme.mint.opacity(0.10), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                VStack(spacing: 6) {
+                    LabeledContent("Price paid", value: noid(ask))
+                    LabeledContent("Network fee", value: noid(fee))
+                    Divider()
+                    LabeledContent("Total from your balance", value: noid(total)).fontWeight(.semibold)
+                    LabeledContent("NFT", value: "#" + art.serial + " · " + name(art.collection))
+                    LabeledContent("NFT went to", value: L10n.t("This wallet"))
+                }.font(Theme.caption).padding(10).background(Theme.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                CounterpartyBadge(prefix: "Bought from ", address: seller)
             }
         }
     }
@@ -276,6 +363,9 @@ enum HistoryExplain {
             case .tokenBuy(let paid, let fee, let change):
                 return L10n.f("You paid %@ to the market for tokens and a %@ network fee. The other %@ came straight back as change.",
                               noid(paid) ?? "", noid(fee) ?? "", noid(change) ?? "")
+            case .nftBought(let ask, let fee, _, let art, _):
+                return L10n.f("You bought %@ from a listing for %@ plus a %@ network fee. The NFT is now in your wallet and the seller was paid.",
+                              "NFT #" + art.serial, noid(ask) ?? "", noid(fee) ?? "")
             case .nftSold(let price, let art, let net):
                 let what = art.map { "#" + $0.serial } ?? L10n.t("an NFT you listed")
                 return L10n.f("A buyer bought %@. The NFT went to them and %@ arrived in your wallet.", what, noid(net ?? price) ?? "")

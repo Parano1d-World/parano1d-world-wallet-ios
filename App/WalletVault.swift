@@ -525,7 +525,12 @@ actor WalletVault {
     func summary(context: LAContext) async throws -> WalletSummary? {
         try enter(); defer { busy = false }
         guard var portfolio = try readPortfolio(context) else { return nil }
-        if let preferred = portfolio.defaultRoot, preferred != portfolio.selectedRoot {
+        // Reopen the last active wallet (owner, 19 Dec). The default wallet is only the fallback when the last one is gone.
+        // A new key whose backup isn't confirmed yet doesn't reopen by itself, so nobody deposits into it by mistake.
+        let last = portfolio.wallets.first(where: { $0.address == portfolio.selectedRoot })
+        let lastHidden = portfolio.hiddenRoots?.contains(portfolio.selectedRoot) == true
+        if last == nil || lastHidden || last?.recoveryVerified != true,
+           let preferred = portfolio.defaultRoot, preferred != portfolio.selectedRoot, portfolio.wallets.contains(where: { $0.address == preferred }) {
             portfolio.selectedRoot = preferred
             try writePortfolio(portfolio, context: context)
         }

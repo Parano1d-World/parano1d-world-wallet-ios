@@ -203,7 +203,11 @@ final class WalletTests: XCTestCase {
         _ = try await restarted.setDefaultWallet(next.selectedRoot,context:context)
         _ = try await restarted.selectWallet(original.selectedRoot,context:context)
         let relaunched=try await restarted.summary(context:context)
-        XCTAssertEqual(relaunched?.selectedRoot,next.selectedRoot)
+        // Owner, 19 Dec: reopening keeps the last active wallet, not the default.
+        XCTAssertEqual(relaunched?.selectedRoot,original.selectedRoot)
+        _ = try await restarted.selectWallet(next.selectedRoot,context:context)
+        let reopened=try await WalletVault(storage:storage,identity:identity).summary(context:context)
+        XCTAssertEqual(reopened?.selectedRoot,next.selectedRoot)
     }
     func testUnfinishedWalletCanBeExplicitlyRemovedBeforeStartingOver() async throws {
         try XCTSkipUnless(NativeCore.available,"Native core required")
@@ -299,7 +303,7 @@ final class WalletTests: XCTestCase {
         XCTAssertEqual(account.selectedIndex, 1)
         let reopened = WalletVault(storage: store, identity: identity)
         let saved = try await reopened.summary(context: context)
-        XCTAssertEqual(saved?.address, original.address)
+        XCTAssertEqual(saved?.address, account.address, "reopens the last active wallet (the imported key's new account)")
         XCTAssertEqual(saved?.defaultRoot, original.address)
         XCTAssertEqual(saved?.profiles.count, 2)
         let switched = try await reopened.selectWallet(imported.selectedRoot, context: context)

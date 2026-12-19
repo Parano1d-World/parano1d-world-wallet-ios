@@ -81,9 +81,31 @@ actor WalletAddressBook {
     func saveCategory(_ value:SavedContactCategory,root:String) throws {
         let name=value.name.trimmingCharacters(in:.whitespacesAndNewlines)
         guard !name.isEmpty,name.count<=40,ContactIcon.valid(value.icon) else{throw AppFailure("Enter a category name and icon.")}
-        var values=try categories(root:root);values.removeAll{$0.name==name}
-        guard values.count<30 else{throw AppFailure("Too many categories.")}
-        values.append(.init(name:name,icon:value.icon))
+        var values=try categories(root:root)
+        // An existing category keeps its place; only its icon changes.
+        if let at=values.firstIndex(where:{$0.name==name}) {values[at].icon=value.icon}
+        else {guard values.count<30 else{throw AppFailure("Too many categories.")}; values.append(.init(name:name,icon:value.icon))}
+        try JSONEncoder().encode(values).write(to:categoriesFile(root:root),options:[.atomic,.completeFileProtection])
+        NotificationCenter.default.post(name:Self.changed,object:nil)
+    }
+    /// Renames a category and moves every saved contact in it to the new name.
+    func renameCategory(_ old:String,to proposed:String,root:String) throws {
+        let name=proposed.trimmingCharacters(in:.whitespacesAndNewlines)
+        guard !name.isEmpty,name.count<=40 else{throw AppFailure("Enter a category name of 1–40 characters.")}
+        var values=try categories(root:root)
+        guard let at=values.firstIndex(where:{$0.name==old}) else{throw AppFailure("That category no longer exists.")}
+        guard !values.indices.contains(where:{$0 != at && values[$0].name.caseInsensitiveCompare(name) == .orderedSame}) else{throw AppFailure("A category with that name already exists.")}
+        values[at].name=name
+        let entries=try load(root:root).map{entry -> SavedWalletAddress in var e=entry; if e.category==old {e.category=name}; return e}
+        try JSONEncoder().encode(entries).write(to:file(root:root),options:[.atomic,.completeFileProtection])
+        try JSONEncoder().encode(values).write(to:categoriesFile(root:root),options:[.atomic,.completeFileProtection])
+        NotificationCenter.default.post(name:Self.changed,object:nil)
+    }
+    /// Deletes a category. Its contacts stay saved, without a category.
+    func deleteCategory(_ name:String,root:String) throws {
+        let values=try categories(root:root).filter{$0.name != name}
+        let entries=try load(root:root).map{entry -> SavedWalletAddress in var e=entry; if e.category==name {e.category=""}; return e}
+        try JSONEncoder().encode(entries).write(to:file(root:root),options:[.atomic,.completeFileProtection])
         try JSONEncoder().encode(values).write(to:categoriesFile(root:root),options:[.atomic,.completeFileProtection])
         NotificationCenter.default.post(name:Self.changed,object:nil)
     }
@@ -262,21 +284,40 @@ struct ContactCategoryEditor:View {
     @State private var name=""
     @State private var icon="initials"
     @State private var error:String?
+    @State private var renaming:SavedContactCategory?
+    @State private var renameDraft=""
+    @State private var deleting:SavedContactCategory?
     private var root:String {wallet.accounts.first(where:{$0.index==0})?.address ?? wallet.address}
     var body:some View {
         Form {
             Toggle("Group contacts in Quick Send",isOn:$showInSend)
-            Section("Categories") {
+            Section {
                 ForEach(values) {value in
                     HStack {
                         ContactIconView(name:value.name,icon:value.icon)
                         Text(value.name)
                         Spacer()
-                        Button("Edit icon") {name=value.name;icon=value.icon}
+                        // Owner, 18 Dec: "Edit icon doesn't work". It now opens the icon list and saves the choice at once.
+                        Menu {
+                            Picker("Icon",selection:Binding(get:{value.icon},set:{choice in setIcon(value,choice)})) {
+                                ForEach(ContactIcon.choices.indices,id:\.self) {index in
+                                    let choice=ContactIcon.choices[index]
+                                    Text(choice.1).tag(choice.0)
+                                }
+                            }
+                            Button("Rename") {renameDraft=value.name;renaming=value}
+                            Button("Delete",role:.destructive) {deleting=value}
+                        } label: {Text("Edit").font(Theme.subheadline.weight(.semibold))}
+                            .accessibilityLabel("Edit "+value.name)
+                    }
+                    .swipeActions {
+                        Button("Delete",role:.destructive) {deleting=value}
+                        Button("Rename") {renameDraft=value.name;renaming=value}.tint(Theme.mint)
                     }
                 }
                 if values.isEmpty {Text("Create a category to organize your contacts.")}
-            }.themedRow()
+            } header: {Text("Categories")} footer: {if !values.isEmpty {Text("Tap Edit to change a category's icon, rename it or delete it.")}}
+            .themedRow()
             Section("New category") {
                 TextField("Name",text:$name)
                 Picker("Icon",selection:$icon) {
@@ -285,14 +326,45 @@ struct ContactCategoryEditor:View {
                         Text(choice.1).tag(choice.0)
                     }
                 }
-                Button("Save category") {
-                    let scope=root
-                    Task {do {try await WalletAddressBook.shared.saveCategory(.init(name:name,icon:icon),root:scope);values=try await WalletAddressBook.shared.categories(root:scope);name="";error=nil}catch{self.error=error.localizedDescription}}
-                }.disabled(name.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
+                Button("Save category") {create()}
+                    .disabled(name.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
             }.themedRow()
             if let error {Text(error).foregroundStyle(.orange)}
         }.navigationTitle("Contact categories").task(id:root){values=(try? await WalletAddressBook.shared.categories(root:root)) ?? []}
             .scrollContentBackground(.hidden).background(AmbientBackground())
+            .alert("Rename category",isPresented:Binding(get:{renaming != nil},set:{if !$0 {renaming=nil}})) {
+                TextField("Name",text:$renameDraft)
+                Button("Cancel",role:.cancel) {renaming=nil}
+                Button("Save") {if let value=renaming {rename(value,renameDraft)}; renaming=nil}
+            }
+            .confirmationDialog("Delete this category?",isPresented:Binding(get:{deleting != nil},set:{if !$0 {deleting=nil}}),titleVisibility:.visible) {
+                if let value=deleting {Button("Delete "+value.name,role:.destructive) {delete(value)}}
+            } message: {Text("Its contacts stay saved, without a category.")}
+    }
+    private func run(_ work:@escaping (String) async throws -> Void) {
+        let scope=root
+        Task {
+            do {try await work(scope); values=try await WalletAddressBook.shared.categories(root:scope); error=nil}
+            catch {self.error=error.localizedDescription}
+        }
+    }
+    private func create() {
+        let clean=name.trimmingCharacters(in:.whitespacesAndNewlines)
+        guard !values.contains(where:{$0.name.caseInsensitiveCompare(clean) == .orderedSame}) else {
+            error=L10n.t("A category with that name already exists."); return
+        }
+        let chosen=icon
+        run {scope in try await WalletAddressBook.shared.saveCategory(.init(name:clean,icon:chosen),root:scope); await MainActor.run {name="";icon="initials"}}
+    }
+    private func setIcon(_ value:SavedContactCategory,_ choice:String) {
+        guard choice != value.icon else {return}
+        run {scope in try await WalletAddressBook.shared.saveCategory(.init(name:value.name,icon:choice),root:scope)}
+    }
+    private func rename(_ value:SavedContactCategory,_ proposed:String) {
+        run {scope in try await WalletAddressBook.shared.renameCategory(value.name,to:proposed,root:scope)}
+    }
+    private func delete(_ value:SavedContactCategory) {
+        run {scope in try await WalletAddressBook.shared.deleteCategory(value.name,root:scope)}
     }
 }
 

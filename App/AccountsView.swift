@@ -105,6 +105,16 @@ struct AccountsView: View {
                     }
                     Spacer()
                     if let totalText { Text(totalText).font(Theme.subheadline).foregroundStyle(Theme.secondary) }
+                    // Owner, 19 Dec: "imported additional master key but can't switch to that wallet or rename".
+                    // Open, rename and default are now right on the key, not only under Organize and manage.
+                    Menu {
+                        if let first = profile.accounts.first { Button { openOther(root: profile.address, account: first) } label: { Label("Open this key", systemImage: "arrow.right.circle") } }
+                        Button { nameDraft = profile.name; editingRoot = profile } label: { Label("Rename", systemImage: "pencil") }
+                        if profile.address != wallet.localWallet?.defaultRoot {
+                            Button { setDefault(profile.address) } label: { Label("Open at launch if the last wallet is gone", systemImage: "star") }
+                        }
+                    } label: { Image(systemName: "ellipsis.circle").font(.title3).foregroundStyle(Theme.mint).padding(.leading, 4) }
+                        .disabled(working).accessibilityLabel("Manage " + profile.name)
                 }
             }.tint(Theme.mint)
         }
@@ -229,7 +239,13 @@ struct AccountsView: View {
                 Image(systemName: "key.fill").font(.title3).foregroundStyle(Theme.mint)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Total under this key").font(Theme.headline)
-                    Text(keyLine).font(Theme.caption).foregroundStyle(Theme.secondary)
+                    HStack(spacing: 6) {
+                        Text(keyLine).font(Theme.caption).foregroundStyle(Theme.secondary)
+                        if let profile = wallet.localWallet?.profiles.first(where: { $0.address == wallet.localWallet?.selectedRoot }) {
+                            Button { nameDraft = profile.name; editingRoot = profile } label: { Image(systemName: "pencil").font(.caption) }
+                                .buttonStyle(.plain).foregroundStyle(Theme.mint).disabled(working).accessibilityLabel("Rename this master key")
+                        }
+                    }
                 }
                 Spacer()
                 VStack(alignment: .trailing, spacing: 2) {

@@ -146,7 +146,7 @@ actor ExplorerClient {
             if let fee = digits(h["feeMicro"]), let value = UInt64(fee) { row["fee_micronoid"] = NSNumber(value: value) }
             // Build 115 (website kit 0108): the explorer's own row kind, the NFT sale it saw, and who the row was with.
             // Display only; the phone still checks a sale against the transaction before it shows one.
-            if let kind = h["kind"] as? String, ["token_buy", "nft_sale"].contains(kind) { row["explorer_kind"] = kind }
+            if let kind = h["kind"] as? String, ["token_buy", "nft_sale", "nft_buy"].contains(kind) { row["explorer_kind"] = kind }
             if let paid = digits(h["paidMicro"]) { row["explorer_paid_micronoid"] = paid }
             if let sale = h["nftSale"] as? [String: Any], JSONSerialization.isValidJSONObject(sale) { row["explorer_nft_sale"] = sale }
             if let with = h["with"] as? String, AddressValidator.valid(with), with != address { row["explorer_with"] = with }
@@ -561,6 +561,7 @@ private struct ActivityTransactionRow:View {
             // or a status pill only when something is pending or failed. Swaps read "50 NOID → 558.89 ONE" with both logos.
             HStack(spacing:12) {
                 if case .nftSold(_,let art,_)? = insight {SoldNFTIcon(art:art,size:32).frame(width:32)}
+                else if case .nftBought(_,_,_,let art,_)? = insight {BoughtNFTIcon(art:art,size:32).frame(width:32)}
                 else if case .tokenBuy? = insight {Image("NOIDCoin").resizable().scaledToFit().frame(width:32,height:32)}
                 else if transaction["local_kind"] as? String == "Swap" {SwapPairIcon(row:transaction,size:30)}
                 else if let asset=headerAsset {HistoryAssetIcon(asset:asset,size:32).frame(width:32)}
@@ -586,7 +587,10 @@ private struct ActivityTransactionRow:View {
         .themedCard(14)
         .accessibilityHint(isExpanded ? "Collapse transaction details" : "Expand transaction details")
         .task(id:id) {
-            if HistoryRows.counterparty(transaction) == nil,HistoryRows.compact(transaction).incoming,transaction["coinbase"] as? Bool != true {
+            // Build 117: an NFT purchase shows who sold it (website kit 0112's `with`).
+            if HistoryRows.counterparty(transaction) == nil,HistoryInsights.buyCandidate(transaction),
+               let with=transaction["explorer_with"] as? String,AddressValidator.valid(with),with != rowWallet.address {sender=with}
+            else if HistoryRows.counterparty(transaction) == nil,HistoryRows.compact(transaction).incoming,transaction["coinbase"] as? Bool != true {
                 if let known=SenderBadge.found[id] {sender=known}
                 else if let with=transaction["explorer_with"] as? String,AddressValidator.valid(with),with != rowWallet.address {sender=with}
                 else if !rowWallet.locked,!rowWallet.offlineMode,let body=await ExplorerClient.shared.transactionBody(id),
@@ -597,7 +601,7 @@ private struct ActivityTransactionRow:View {
                let known=await CounterpartyBadge.resolve(shown,wallet:rowWallet) {knownName=CounterpartyBadge.name(known)}
             if let sender,knownName == nil,
                AddressSafety.lookalike(of:sender,known:await AddressSafety.knownAddresses(wallet:rowWallet)) != nil {lookalikeSender=true}
-            guard HistoryInsights.candidate(transaction) else {insight=nil;return}
+            guard HistoryInsights.anyCandidate(transaction) else {insight=nil;return}
             if let known=HistoryInsights.cached(id) {insight=known;return}
             guard !rowWallet.locked,!rowWallet.offlineMode else {return}
             insight=await HistoryInsights.insight(for:transaction,owner:rowWallet.address)

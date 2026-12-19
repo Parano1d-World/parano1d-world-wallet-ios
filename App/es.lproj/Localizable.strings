@@ -3963,3 +3963,25 @@
 "This phone needs a verified chain before it can check names. Use the address, or try again after it syncs." = "Este teléfono necesita una cadena verificada para comprobar nombres. Usa la dirección o inténtalo tras sincronizar.";
 "This name's holder couldn't be confirmed on the chain. Nothing was filled in." = "No se pudo confirmar en la cadena quién tiene este nombre. No se ha rellenado nada.";
 "This name isn't from the NOID Names collection. Nothing was filled in." = "Este nombre no es de la colección NOID Names. No se ha rellenado nada.";
+/* Build 117 */
+"Share matchup" = "Compartir duelo";
+"Share rank" = "Compartir puesto";
+"Share top influencers" = "Compartir los más influyentes";
+"NFT bought" = "NFT comprado";
+"You bought" = "Compraste";
+"Price paid" = "Precio pagado";
+"Total from your balance" = "Total de tu saldo";
+"NFT" = "NFT";
+"This wallet" = "Esta billetera";
+"Bought from " = "Comprado a ";
+"You bought %@ from a listing for %@ plus a %@ network fee. The NFT is now in your wallet and the seller was paid." = "Compraste %@ de un anuncio por %@ más una comisión de red de %@. El NFT ya está en tu billetera y el vendedor recibió el pago.";
+"A category with that name already exists." = "Ya existe una categoría con ese nombre.";
+"Rename category" = "Renombrar categoría";
+"Delete this category?" = "¿Eliminar esta categoría?";
+"Its contacts stay saved, without a category." = "Sus contactos se conservan, sin categoría.";
+"Tap Edit to change a category's icon, rename it or delete it." = "Toca Editar para cambiar el icono de una categoría, renombrarla o eliminarla.";
+"Enter a category name of 1–40 characters." = "Escribe un nombre de categoría de 1 a 40 caracteres.";
+"That category no longer exists." = "Esa categoría ya no existe.";
+"Open this key" = "Abrir esta clave";
+"Open at launch if the last wallet is gone" = "Abrir al iniciar si falta la última billetera";
+"Rename this master key" = "Renombrar esta clave maestra";

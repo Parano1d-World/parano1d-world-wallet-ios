@@ -344,7 +344,11 @@ struct SocialView: View {
         .task(id: window) { await feed.load(window: window, sort: "reposts") }
         .onChange(of: tabActive) { _, active in if !active { showTabBar() } }
         .onDisappear { showTabBar() }
-        .sheet(item: $profile) { voice in SocialProfileSheet(voice: voice) }
+        .sheet(item: $profile) { voice in
+            let ranked = byInfluence
+            let position = ranked.firstIndex(where: { $0.handle == voice.handle })
+            SocialProfileSheet(voice: voice, share: feed.sample ? nil : position.flatMap { SocialShare.rank(voice.handle, rank: $0 + 1, of: ranked.count, window: window) })
+        }
         .navigationTitle("Social").navigationBarTitleDisplayMode(.inline)
     }
 
@@ -415,6 +419,15 @@ struct SocialView: View {
         influencerList(limit: 5)
         topPosts(limit: 3)
         if !feed.accounts.isEmpty { officialAccounts }
+        // Like the website's Overview: share the top three in one post.
+        let leaders = byInfluence.prefix(3).filter { SocialShare.ok($0.handle) }
+        if !feed.sample, leaders.count == 3 {
+            ShareOnXButton(title: "Share top influencers",
+                           text: "Top $NOID influencers on X in \(SocialShare.windowPhrase(window)): " +
+                                 leaders.enumerated().map { "\($0.offset + 1). @\($0.element.handle)" }.joined(separator: " ") +
+                                 ". Ranked on Parano1d World.")
+                .frame(maxWidth: .infinity)
+        }
     }
 
     private var metaLine: String {
@@ -508,7 +521,10 @@ struct SocialView: View {
                 Text("interactions").font(Theme.subheadline).foregroundStyle(Theme.secondary)
             }
             tiles(likes: post.likes, reposts: post.reposts, replies: post.replies, quotes: post.quotes)
-            viewOnX(post.link)
+            HStack(spacing: 10) {
+                viewOnX(post.link)
+                ShareOnXButton(title: "Share", text: feed.sample ? nil : SocialShare.post(post.handle, interactions: post.interactions, window: window))
+            }
         }
     }
 
@@ -562,6 +578,7 @@ struct SocialView: View {
                         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Pulse.stroke))
                 }.buttonStyle(.plain)
                 viewOnX(voice.profile)
+                ShareOnXButton(title: "Share", text: feed.sample ? nil : SocialShare.influencer(voice.handle, pct: share.formatted(.number.precision(.fractionLength(1))), window: window))
             }
         }
     }
@@ -633,6 +650,9 @@ struct SocialView: View {
                 }.padding(.vertical, 6)
                 VStack(spacing: 10) {
                     ForEach(["posts", "likes", "reposts", "replies", "influence", "engagement"], id: \.self) { key in compareBar(key, a.value(key), b.value(key)) }
+                }
+                HStack { Spacer()
+                    ShareOnXButton(title: "Share matchup", text: feed.sample ? nil : SocialShare.matchup(a.handle, a.influence, b.handle, b.influence, window: window))
                 }
             }
         }
@@ -981,6 +1001,62 @@ struct SocialView: View {
     }
 }
 
+/// Share on X (owner, 18 Dec): opens X's own post box with the text filled in. The app never posts, sends nothing to X
+/// itself and loads nothing from X; the person edits and presses Post there.
+enum SocialShare {
+    static let link = "https://parano1dworld.com/#Social"
+    /// X counts any link as 23 characters; keep the text inside the rest of the 280.
+    static func clip(_ text: String) -> String {
+        let room = 280 - 24
+        guard text.count > room else { return text }
+        return String(text.prefix(room - 1)).trimmingCharacters(in: .whitespaces) + "…"
+    }
+    static func url(_ text: String) -> URL? {
+        var parts = URLComponents(string: "https://x.com/intent/post")
+        parts?.queryItems = [URLQueryItem(name: "text", value: clip(text)), URLQueryItem(name: "url", value: link)]
+        return parts?.url
+    }
+    static func windowPhrase(_ window: String) -> String {
+        switch window { case "1d": return "the last 24 hours"; case "30d": return "the last 30 days"; case "90d": return "the last 90 days"; case "all": return "all time"; default: return "the last 7 days" }
+    }
+    static func ok(_ handle: String) -> Bool { handle.range(of: "^[A-Za-z0-9_]{1,15}$", options: .regularExpression) != nil }
+    static func influencer(_ handle: String, pct: String, window: String) -> String? {
+        ok(handle) ? "Top $NOID influencer on X in \(windowPhrase(window)): @\(handle), \(pct)% of all influence. Ranked on Parano1d World." : nil
+    }
+    static func post(_ handle: String, interactions: Int, window: String) -> String? {
+        ok(handle) ? "Top $NOID post on X in \(windowPhrase(window)): by @\(handle), \(interactions) interactions. On Parano1d World Social Pulse." : nil
+    }
+    static func rank(_ handle: String, rank: Int, of count: Int, window: String) -> String? {
+        ok(handle) ? "@\(handle) is #\(rank) of \(count) $NOID voices on X in \(windowPhrase(window)). Ranked on Parano1d World." : nil
+    }
+    static func matchup(_ a: String, _ x: Int, _ b: String, _ y: Int, window: String) -> String? {
+        ok(a) && ok(b) ? "$NOID head to head on X in \(windowPhrase(window)): @\(a) \(x) vs @\(b) \(y) influence. On Parano1d World." : nil
+    }
+    @MainActor static func open(_ text: String?) {
+        guard let text, let url = url(text) else { return }
+        UIApplication.shared.open(url)   // the system: the X app or Safari, never an in-app web view
+    }
+}
+
+/// The small X-logo share button used on Social cards.
+struct ShareOnXButton: View {
+    let title: String
+    let text: String?
+    var body: some View {
+        if text != nil {
+            Button { SocialShare.open(text) } label: {
+                HStack(spacing: 5) {
+                    Text("𝕏").font(.system(size: 15, weight: .heavy))
+                    Text(L10n.t(title)).font(Theme.subheadline.weight(.semibold))
+                }
+                .padding(.horizontal, 14).frame(height: 42)
+                .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Color.white.opacity(0.14)))
+            }.buttonStyle(.plain).accessibilityLabel(Text(L10n.t(title) + " on X"))
+        }
+    }
+}
+
 /// Shared with the root view: the bottom tab bar hides while Social is scrolled down.
 @MainActor final class TabBarAutoHide: ObservableObject {
     static let shared = TabBarAutoHide()
@@ -995,6 +1071,7 @@ private struct SocialScrollOffset: PreferenceKey {
 /// A voice's profile: their numbers in the selected range, posting days, and a link to X.
 struct SocialProfileSheet: View {
     let voice: SocialVoice
+    var share: String? = nil
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
     var body: some View {
@@ -1027,6 +1104,7 @@ struct SocialProfileSheet: View {
                         Button { openURL(url) } label: { Label("Open on X", systemImage: "arrow.up.right").frame(maxWidth: .infinity) }
                             .buttonStyle(.borderedProminent).tint(Theme.mint)
                     }
+                    ShareOnXButton(title: "Share rank", text: share)
                 }.padding(16)
             }
             .navigationTitle("Profile").navigationBarTitleDisplayMode(.inline)

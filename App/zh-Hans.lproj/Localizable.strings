@@ -3963,3 +3963,25 @@
 "This phone needs a verified chain before it can check names. Use the address, or try again after it syncs." = "本手机需要已验证的链才能核对名称。请改用地址，或同步后再试。";
 "This name's holder couldn't be confirmed on the chain. Nothing was filled in." = "无法在链上确认此名称的持有人。未填入任何内容。";
 "This name isn't from the NOID Names collection. Nothing was filled in." = "此名称不属于 NOID Names 系列。未填入任何内容。";
+/* Build 117 */
+"Share matchup" = "分享对比";
+"Share rank" = "分享排名";
+"Share top influencers" = "分享热门影响者";
+"NFT bought" = "已买入 NFT";
+"You bought" = "你买入了";
+"Price paid" = "支付价格";
+"Total from your balance" = "从余额扣除合计";
+"NFT" = "NFT";
+"This wallet" = "此钱包";
+"Bought from " = "买自 ";
+"You bought %@ from a listing for %@ plus a %@ network fee. The NFT is now in your wallet and the seller was paid." = "你从挂单买入了 %@，价格 %@，另付 %@ 网络费。NFT 已在你的钱包中，卖家已收款。";
+"A category with that name already exists." = "已有同名类别。";
+"Rename category" = "重命名类别";
+"Delete this category?" = "删除此类别？";
+"Its contacts stay saved, without a category." = "其中的联系人会保留，但不再属于类别。";
+"Tap Edit to change a category's icon, rename it or delete it." = "轻点“编辑”可更改类别图标、重命名或删除。";
+"Enter a category name of 1–40 characters." = "请输入 1–40 个字符的类别名称。";
+"That category no longer exists." = "该类别已不存在。";
+"Open this key" = "打开此密钥";
+"Open at launch if the last wallet is gone" = "上次钱包不在时启动打开";
+"Rename this master key" = "重命名此主密钥";

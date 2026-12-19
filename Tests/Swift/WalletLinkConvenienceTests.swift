@@ -397,6 +397,32 @@ final class WalletLinkConvenienceTests: XCTestCase {
     /// Build 115: history candidates after the explorer's spend fix, small deposits, and the transaction explainer.
     /// NOID Names: name rules and look-alike folding match the website's names-rules.js; the resolver's answer
     /// is accepted only with every field well formed and the exact name asked.
+    @MainActor func testNFTBuyRowCandidate() {
+        let id = String(repeating: "ab", count: 32)
+        var row: [String: Any] = ["txid": id, "address_received_micronoid": "0", "address_spent_micronoid": "33100000", "explorer_kind": "nft_buy"]
+        XCTAssertTrue(HistoryInsights.buyCandidate(row))
+        XCTAssertFalse(HistoryInsights.candidate(row))
+        row["address_received_micronoid"] = "40000000"
+        XCTAssertFalse(HistoryInsights.buyCandidate(row))
+        row["address_received_micronoid"] = "0"; row["explorer_kind"] = "nft_sale"
+        XCTAssertFalse(HistoryInsights.buyCandidate(row))
+        row["explorer_kind"] = "nft_buy"; row["local_kind"] = "Swap"
+        XCTAssertFalse(HistoryInsights.buyCandidate(row))
+    }
+
+    @MainActor func testSocialShareOnXText() {
+        XCTAssertNil(SocialShare.influencer("bad handle!", pct: "1.0", window: "7d"))
+        XCTAssertNil(SocialShare.matchup("ok_name", 1, "way_too_long_handle_x", 2, window: "7d"))
+        let text = SocialShare.influencer("noid_fan", pct: "12.5", window: "30d")
+        XCTAssertEqual(text, "Top $NOID influencer on X in the last 30 days: @noid_fan, 12.5% of all influence. Ranked on Parano1d World.")
+        let clipped = SocialShare.clip(String(repeating: "a", count: 400))
+        XCTAssertEqual(clipped.count, 256)
+        XCTAssertTrue(clipped.hasSuffix("…"))
+        let url = SocialShare.url("hello")?.absoluteString ?? ""
+        XCTAssertTrue(url.hasPrefix("https://x.com/intent/post?"))
+        XCTAssertTrue(url.contains("parano1dworld.com"))
+    }
+
     @MainActor func testNoidNameRulesAndRecord() {
         XCTAssertEqual(NameRules.normalize("@Neo"), "neo")
         XCTAssertEqual(NameRules.normalize("noid_fan"), "noid_fan")
