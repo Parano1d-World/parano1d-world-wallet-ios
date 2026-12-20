@@ -395,7 +395,7 @@ final class WalletLinkConvenienceTests: XCTestCase {
     }
 
     /// Build 115: history candidates after the explorer's spend fix, small deposits, and the transaction explainer.
-    /// NOID Names: name rules and look-alike folding match the website's names-rules.js; the resolver's answer
+    /// Parano1d Names: name rules and look-alike folding match the website's names-rules.js; the resolver's answer
     /// is accepted only with every field well formed and the exact name asked.
     func testNamesMediaFallbackOnlyForNamesHashes() {
         let h = String(repeating: "ab", count: 32)
@@ -407,6 +407,40 @@ final class WalletLinkConvenienceTests: XCTestCase {
         NamesMediaHashes.shared.note([other, named])
         XCTAssertTrue(NamesMediaHashes.shared.contains(h))
         XCTAssertFalse(NamesMediaHashes.shared.contains(String(repeating: "cd", count: 32)))
+    }
+
+    @MainActor func testParano1dNamesCollectionRetiredIDsAndBurn() {
+        XCTAssertEqual(NameCheck.officialCollectionID, "abf6b83f460d38388ebb04499c82d081aba79f6d6aa97d089eb0ff569449ec23")
+        XCTAssertEqual(NameCheck.officialCollection, NameCheck.officialCollectionID)
+        let old = "9226462e7c871481368f5679458d437514fe67b369ce7f76ab3a2cdec2a5d73c"
+        let mistake = "212640a5fa1d36102074c4410cbb70017d411ac8337a3fdb06cf84655091849b"
+        XCTAssertTrue(NameCheck.retiredCollectionIDs.contains(old))
+        XCTAssertTrue(NameCheck.retiredCollectionIDs.contains(mistake))
+        XCTAssertFalse(NameCheck.retiredCollectionIDs.contains(NameCheck.officialCollectionID))
+        // An item from a retired collection is not a name: no media fallback.
+        let h = String(repeating: "ef", count: 32)
+        NamesMediaHashes.shared.note([NativeItem(fields: ["type": "nft", "collection_id": old, "metadata_hash": h])])
+        XCTAssertFalse(NamesMediaHashes.shared.contains(h))
+        // Burn: only names collections, digits-only serial, exact request shape.
+        XCTAssertEqual(NameBurn.request(collection: NameCheck.officialCollectionID, serial: "3")?["action"] as? String, "burn_nft")
+        XCTAssertNotNil(NameBurn.request(collection: old, serial: "1"))
+        XCTAssertNil(NameBurn.request(collection: String(repeating: "01", count: 32), serial: "1"))
+        XCTAssertNil(NameBurn.request(collection: NameCheck.officialCollectionID, serial: "1x"))
+        // A website may ask to burn only a names NFT.
+        XCTAssertNotNil(SiteTrades.clean(["action": "burn_nft", "collection_id": NameCheck.officialCollectionID, "serial": "4"]))
+        XCTAssertNil(SiteTrades.clean(["action": "burn_nft", "collection_id": String(repeating: "01", count: 32), "serial": "4"]))
+        XCTAssertNil(SiteTrades.clean(["action": "burn_nft", "collection_id": NameCheck.officialCollectionID, "serial": "4", "recipient": "x"]))
+        // History card for a burn this wallet made.
+        let tx = String(repeating: "9a", count: 32)
+        NameBurn.remember(txid: tx, name: "noid_fan", serial: "7")
+        let row: [String: Any] = ["txid": tx, "address_spent_micronoid": "1000", "address_received_micronoid": "0"]
+        XCTAssertEqual(HistoryInsights.labeled(row), .nameBurned(name: "noid_fan", serial: "7", fee: 1000))
+        XCTAssertEqual(HistoryInsightTitle.title(.nameBurned(name: "noid_fan", serial: "7", fee: nil), collectionName: { $0 }), "Burned @noid_fan")
+        // Names confirmed in the old collection are forgotten once.
+        UserDefaults.standard.removeObject(forKey: NameCheck.migrationKey)
+        UserDefaults.standard.set(["o1x": "alex"], forKey: NameCheck.verifiedKey)
+        NameCheck.migrateIfNeeded()
+        XCTAssertNil(NameCheck.name(for: "o1x"))
     }
 
     func testNameRecordsChainChecksAndSubnames() {

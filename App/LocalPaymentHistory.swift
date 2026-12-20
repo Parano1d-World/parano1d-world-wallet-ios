@@ -170,6 +170,7 @@ enum HistoryRows {
             row["local_kind"]="Token sent"
             if let units,UInt64(units) != nil {row["local_amount"]=units}
         case "transfer_nft": row["local_kind"]="NFT sent"
+        case "burn_nft": row["local_kind"]="Name burned"
         case "trade":
             row["local_kind"]="Swap"
             if row["swap_side"] == nil {row["swap_side"]=(request["buy"] as? Bool) == true ? "buy" : "sell"}

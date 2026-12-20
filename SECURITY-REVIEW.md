@@ -1,4 +1,4 @@
-# Security review: Parano1d World Wallet 1.0.0 (build 121)
+# Security review: Parano1d World Wallet 1.0.0 (build 122)
 
 **Date:** 20 December 2026 · **Scope:** the source in this repository (App Store edition) and the Parano1d World alert service it can optionally use.
 
@@ -8,7 +8,7 @@
 
 | Area | How it was checked | Result |
 | --- | --- | --- |
-| App behaviour | The full XCTest suite (`Scripts/test-public.sh`) | 333 tests, 0 failures |
+| App behaviour | The full XCTest suite (`Scripts/test-public.sh`) | 334 tests, 0 failures |
 | Wallet core and on-device node | `cargo test --locked` for `Node/` and `Native/` | Node: 62 tests, 0 failures, run on the same planner files in the publisher's test edition for this build (the stake planning change below). Wallet core: 69 tests, 0 failures, including the stake lock checks and the trade receipt checks (shared test vectors). A dependency advisory gate (`Scripts/audit-deps.sh`) runs first and passed. The wallet core's tests run as part of every build |
 | Verifier additions | Verifier tests for the sealed verification record and the asset State guard | passed |
 | Live chain | A fresh sync from an empty folder, a second sync on saved data, and a peer-only balance check, all against mainnet | passed (see "What went wrong during this review") |
@@ -39,7 +39,7 @@ All of these are off, or do nothing, in Offline mode. None of them receives keys
 | Public node, mainnet peers | Fallback, cross-check, and Parano1d mode | The same, for the requests sent to them |
 | Chat relay | Private chat and the public room | Encrypted private messages it cannot read; which chat identities exchange messages, and when |
 | Instant message alerts | Only if you turn them on | Your device's push address and chat identity; which identities message each other |
-| NOID Names lookups | Only when you type an @name in Send and tap Look up (not in Parano1d mode) | The name you looked up and your IP address. Your wallet address is not sent. The answer is used only after this device checks on its own verified chain that the holder really holds that name; the picture is shown only if its bytes match the name's hash |
+| Parano1d Names lookups | Only when you type an @name in Send and tap Look up (not in Parano1d mode) | The name you looked up and your IP address. Your wallet address is not sent. The answer is used only after this device checks on its own verified chain that the holder really holds that name; the picture is shown only if its bytes match the name's hash |
 | Trading rules file | When a linked site asks for a trade, and every few hours while the app is open (not in Parano1d mode) | A request for one public, signed file; nothing about you or your wallets is sent |
 | Instant wallet alerts | Only if you turn them on, after a prompt that explains the difference | Your device's push address and up to 8 wallet addresses, so the service can tell that those wallets belong to one device. The alert itself carries no address or amount. Turning the setting off removes them |
 
@@ -47,17 +47,19 @@ Without instant wallet alerts, nothing about your wallets is sent to the alert s
 
 ## What went wrong during this review, and what was done
 
-Problems found while preparing builds 36 to 121. Each was fixed before the build that carries it was released.
+Problems found while preparing builds 36 to 122. Each was fixed before the build that carries it was released.
 
 | Finding | Fix |
 | --- | --- |
-| NFT pictures from a second source could have been trusted without checks | Only files of the official NOID Names collection may come from our names service when the main art server has none, and they get exactly the same hash, format and size checks |
+| NFT pictures from a second source could have been trusted without checks | Only files of the official Parano1d Names collection may come from our names service when the main art server has none, and they get exactly the same hash, format and size checks |
 | Records on a name could have been shown or used without proof that its holder set them | Records show only when the name's holder is checked on this phone's node and the records' proof payment came from that holder and is in a verified block; other-chain addresses are re-checked for their chain's format and labelled as not checked on that chain |
 | A subname could have sent money to an address its parent never set | A subname is used only when its parent is checked on this phone's node and the subname was set by that parent's holder with a proved records payment |
 | Editing records could have paid the wrong amount or address | The proof request must name this wallet as the payer, a valid address that isn't this wallet, and 0.01 to 0.019999 NOID; the payment goes through the normal locked Send review with the amount and recipient fixed |
 | A payment request from a site with payments switched off could have been allowed without the person seeing what it was for | The wallet asks in the moment and shows the amount and the full recipient first; allowing only turns the switch on, and the payment still opens the normal locked Send review with Face ID or the app code |
 | A history row could have been labelled from the explorer's word alone | Names rows are shown only when the money moved the way the kind says (an order out, a refund or fee in); site payments are only payments this phone sent because a site asked, never money coming in |
-| A name from another collection could have been accepted before the official one existed | The official NOID Names collection id is fixed in the app; names from any other collection are refused |
+| A wallet could burn an NFT by mistake | The app has no burn button. Only the names website can ask for a burn, only for name NFTs (the current Parano1d Names collection and the two retired names collections), and the app shows a warning, a tick box and the normal review with Face ID first. A burned name is released by the names service only after its own node sees the burn on chain |
+| Names from a retired collection could still have shown or been paid | The two retired collection ids are refused by name checks, the picture fallback and payments; names this device confirmed in the old collection are forgotten once on update |
+| A name from another collection could have been accepted before the official one existed | The official Parano1d Names collection id is fixed in the app; names from any other collection are refused |
 | During a website outage, a name lookup could have said nobody holds a name | A 404 counts as "not registered" only when the resolver answers in JSON; any other error page shows as offline |
 | A new key whose backup was not confirmed could have reopened by itself as the last active wallet | The phone reopens the last active wallet only when it is still stored, visible and backed up; otherwise it opens the default |
 | An NFT purchase row could have been shown from the explorer's word alone | The row is shown only when this wallet paid more than it received, the seller is another valid address, the NFT came to this wallet, and the listing's own output is an older input of the same transaction. Display only; balances are untouched |

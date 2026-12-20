@@ -1,7 +1,7 @@
 import SwiftUI
 import CryptoKit
 
-// Build 120 (website handoff 19 Dec, kit 0116; owner: "maximize this functionality"): NOID Names records, profiles,
+// Build 120 (website handoff 19 Dec, kit 0116; owner: "maximize this functionality"): Parano1d Names records, profiles,
 // subnames and badges. Display first: a record is shown as proved, or used for a payment, only after this phone has
 // checked the name's holder on its own node and the records' proof payment came from that holder and is in a block.
 // This edition shows names, profiles and records and lets holders edit records; it never sells names or shows prices.
@@ -363,7 +363,7 @@ struct NameProfileView: View {
                                 Text("@" + v.record.name).font(.title2.bold())
                                 Image(systemName: "checkmark.seal.fill").foregroundStyle(Theme.mint).accessibilityLabel("Checked on the chain")
                             }
-                            Text(L10n.t(NameRules.tier(v.record.name)) + " · NOID Names #" + v.record.serial).font(Theme.subheadline).foregroundStyle(Theme.secondary)
+                            Text(L10n.t(NameRules.tier(v.record.name)) + " · Parano1d Names #" + v.record.serial).font(Theme.subheadline).foregroundStyle(Theme.secondary)
                             Text(short(v.address)).font(.caption.monospaced()).foregroundStyle(Theme.secondary).textSelection(.enabled)
                         }
                     }

@@ -1,7 +1,7 @@
 import SwiftUI
 import CryptoKit
 
-/// NOID Names (@name): a username held as an NFT. This edition only shows names and sends to them; it never sells them.
+/// Parano1d Names (@name): a username held as an NFT. This edition only shows names and sends to them; it never sells them.
 /// The website's resolver is only a pointer. A name is used only after this phone's own node confirms that the holder
 /// really holds that collection, serial and metadata hash at the verified block.
 enum NameRules {
@@ -120,9 +120,23 @@ struct VerifiedName: Equatable {
 
 @MainActor
 enum NameCheck {
-    /// The official NOID Names collection (website handoff, 19 Dec). A name from any other collection is refused.
-    static let officialCollection: String? = "9226462e7c871481368f5679458d437514fe67b369ce7f76ab3a2cdec2a5d73c"
-    nonisolated static let officialCollectionID = "9226462e7c871481368f5679458d437514fe67b369ce7f76ab3a2cdec2a5d73c"
+    /// The official Parano1d Names collection (website handoff, 19 Dec). A name from any other collection is refused.
+    /// Build 122 (website handoff 20 Dec, "Parano1d Names live"): the new collection. It replaces every earlier ID.
+    static let officialCollection: String? = "abf6b83f460d38388ebb04499c82d081aba79f6d6aa97d089eb0ff569449ec23"
+    nonisolated static let officialCollectionID = "abf6b83f460d38388ebb04499c82d081aba79f6d6aa97d089eb0ff569449ec23"
+    /// Retired collections: never read, shown or paid as names. An NFT from one is a normal NFT, which its holder may burn.
+    nonisolated static let retiredCollectionIDs: Set<String> = [
+        "9226462e7c871481368f5679458d437514fe67b369ce7f76ab3a2cdec2a5d73c",   // old NOID Names; its names were released
+        "212640a5fa1d36102074c4410cbb70017d411ac8337a3fdb06cf84655091849b",   // created by mistake, no names
+    ]
+    static let migrationKey = "names.collection.migrated.v122"
+    /// Once per install: forget names this phone confirmed in the retired collection, so none shows or fills in.
+    static func migrateIfNeeded() {
+        guard !UserDefaults.standard.bool(forKey: migrationKey) else { return }
+        UserDefaults.standard.removeObject(forKey: verifiedKey)
+        UserDefaults.standard.removeObject(forKey: collectionKey)
+        UserDefaults.standard.set(true, forKey: migrationKey)
+    }
     static let collectionKey = "names.collection.v1"
     static let paidKey = "names.paid.v1"          // name → holder this phone last paid
     static let verifiedKey = "names.verified.v1"  // address → name, only names this phone checked itself
@@ -136,7 +150,7 @@ enum NameCheck {
             case .blocked: return L10n.t("Name lookups are off in Parano1d mode. Use the address instead.")
             case .noNode: return L10n.t("This phone needs a verified chain before it can check names. Use the address, or try again after it syncs.")
             case .notHeld: return L10n.t("This name's holder couldn't be confirmed on the chain. Nothing was filled in.")
-            case .otherCollection: return L10n.t("This name isn't from the NOID Names collection. Nothing was filled in.")
+            case .otherCollection: return L10n.t("This name isn't from the Parano1d Names collection. Nothing was filled in.")
             }
         }
     }
@@ -147,7 +161,9 @@ enum NameCheck {
         catch NameResolver.Failure.notFound { throw Problem.notFound }
         catch NameResolver.Failure.blocked { throw Problem.blocked }
         catch { throw Problem.unavailable }
+        migrateIfNeeded()
         let pinned = officialCollection ?? UserDefaults.standard.string(forKey: collectionKey)
+        if retiredCollectionIDs.contains(record.collectionID) { throw Problem.otherCollection }
         if let pinned, pinned != record.collectionID { throw Problem.otherCollection }
         let holdings: (items: [NativeItem], collections: [NativeItem], height: UInt64, hash: String)
         do { holdings = try await live.localHoldings(owner: record.holder) } catch { throw Problem.noNode }
@@ -170,7 +186,13 @@ enum NameCheck {
         UserDefaults.standard.set(names, forKey: verifiedKey)
     }
     /// A name this phone itself confirmed for this address. Display only.
-    static func name(for address: String) -> String? { map(verifiedKey)[address] }
+    static func name(for address: String) -> String? { migrateIfNeeded(); return map(verifiedKey)[address] }
+    /// After this wallet burns a name: it no longer points anywhere.
+    static func forget(name: String) {
+        var names = map(verifiedKey)
+        for (k, v) in names where v == name { names[k] = nil }
+        UserDefaults.standard.set(names, forKey: verifiedKey)
+    }
     static func rememberPaid(_ name: String, holder: String) {
         var paid = map(paidKey); paid[name] = holder
         UserDefaults.standard.set(paid, forKey: paidKey)

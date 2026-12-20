@@ -11,7 +11,7 @@ enum HistoryInsight: Equatable {
     case tokenBuy(paid: UInt64, fee: UInt64, change: UInt64)
     /// Build 117 (website kit 0112): you bought an NFT from a listing. `total` is what left your balance (price plus fee).
     case nftBought(ask: UInt64, fee: UInt64, total: UInt64, art: NFTListingMemo, seller: String)
-    /// Build 119 (website handoff 19 Dec, kit 0115): NOID Names rows the explorer marks, and payments a site or app
+    /// Build 119 (website handoff 19 Dec, kit 0115): Parano1d Names rows the explorer marks, and payments a site or app
     /// asked this wallet for. Display only, from the row's own amounts.
     case nameOrder(name: String?, paid: UInt64, fee: UInt64?, total: UInt64)
     case nameRefund(name: String?, amount: UInt64)
@@ -20,6 +20,8 @@ enum HistoryInsight: Equatable {
     case sitePaid(origin: String, paid: UInt64?, fee: UInt64?, total: UInt64)
     /// Build 120: the proof payment that saved a name's records (kind `name_records`).
     case nameRecords(name: String?, changed: [String], total: UInt64, txid: String)
+    /// Build 122: this wallet burned a name NFT (its own review). `name` is nil for a retired-collection NFT.
+    case nameBurned(name: String?, serial: String, fee: UInt64?)
 }
 
 /// An NFT this wallet listed for sale, as the phone's verified listings showed it. Kept on this device so the NFT
@@ -119,7 +121,7 @@ struct NFTListingMemo: Codable, Equatable {
     static func labeled(_ row: [String: Any]) -> HistoryInsight? {
         guard row["coinbase"] as? Bool != true, let id = row["txid"] as? String, hex64(id) else { return nil }
         if let hit = found[id] {
-            switch hit { case .nameOrder, .nameRefund, .nameFee, .nameReceived, .sitePaid, .nameRecords: return hit; default: break }
+            switch hit { case .nameOrder, .nameRefund, .nameFee, .nameReceived, .sitePaid, .nameRecords, .nameBurned: return hit; default: break }
         }
         let received = UInt64(row["address_received_micronoid"] as? String ?? "") ?? 0
         let spent = UInt64(row["address_spent_micronoid"] as? String ?? "") ?? 0
@@ -127,6 +129,11 @@ struct NFTListingMemo: Codable, Equatable {
         let tx = row["explorer_name_tx"] as? [String: Any]
         let name = (tx?["name"] as? String).flatMap(NameRules.normalize)
         var result: HistoryInsight?
+        if let burn = NameBurn.burned(id), received <= spent {
+            result = .nameBurned(name: burn.name, serial: burn.serial, fee: spent > received ? spent - received : nil)
+            found[id] = result
+            return result
+        }
         switch row["explorer_kind"] as? String {
         case "name_order" where spent > received:
             let total = spent - received
@@ -301,6 +308,7 @@ struct HistoryInsightTitle {
             return party == "miners" ? L10n.t("Miners' bonus from name fees") : party == "team" ? L10n.t("Team share of name fees") : L10n.t("Name fees")
         case .nameReceived(let name, _): return L10n.f("%@ received", "@" + name)
         case .nameRecords(let name, _, _, _): return name.map { L10n.f("Records saved for %@", "@" + $0) } ?? L10n.t("Records saved")
+        case .nameBurned(let name, _, _): return name.map { L10n.f("Burned %@", "@" + $0) } ?? L10n.t("Burned a name NFT")
         case .sitePaid(let origin, _, _, _):
             return SitePaymentLabel.isSwap(origin) ? L10n.f("%@ · NOID locked for a swap", SitePaymentLabel.name(origin)) : L10n.f("Paid %@", SitePaymentLabel.name(origin))
         }
@@ -313,6 +321,7 @@ struct HistoryInsightTitle {
         case .nameOrder(_, _, _, let total), .sitePaid(_, _, _, let total), .nameRecords(_, _, let total, _): return Amounts.format(String(total)).map { ("−" + $0 + " NOID", false) }
         case .nameRefund(_, let amount), .nameFee(_, let amount): return Amounts.format(String(amount)).map { ("+" + $0 + " NOID", true) }
         case .nameReceived(_, let serial): return ("#" + serial, true)
+        case .nameBurned(_, _, let fee): return fee.flatMap { Amounts.format(String($0)) }.map { ("−" + $0 + " NOID", false) }
         }
     }
 }
@@ -412,22 +421,22 @@ struct HistoryInsightCard: View {
             case .nameFee(let party, let amount):
                 VStack(spacing: 6) {
                     LabeledContent("Received", value: noid(amount)).fontWeight(.semibold)
-                    LabeledContent("From", value: party == "miners" ? L10n.t("NOID Names fees · miners' bonus") : party == "team" ? L10n.t("NOID Names fees · team share") : L10n.t("NOID Names fees"))
+                    LabeledContent("From", value: party == "miners" ? L10n.t("Parano1d Names fees · miners' bonus") : party == "team" ? L10n.t("Parano1d Names fees · team share") : L10n.t("Parano1d Names fees"))
                 }.font(Theme.caption).padding(10).background(Theme.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
             case .nameReceived(let name, let serial):
                 HStack(spacing: 12) {
                     NamePictureIcon(name: name, size: 72)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Your NOID name").font(Theme.caption2).foregroundStyle(Theme.secondary)
+                        Text("Your Parano1d name").font(Theme.caption2).foregroundStyle(Theme.secondary)
                         Text("@" + name).font(Theme.headline)
-                        Text("NOID Names #" + serial).font(Theme.subheadline).foregroundStyle(Theme.mint)
+                        Text("Parano1d Names #" + serial).font(Theme.subheadline).foregroundStyle(Theme.mint)
                     }
                     Spacer(minLength: 0)
                 }.padding(10).frame(maxWidth: .infinity, alignment: .leading)
                     .background(Theme.mint.opacity(0.10), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 VStack(spacing: 6) {
                     LabeledContent("Name", value: "@" + name)
-                    LabeledContent("NFT", value: "NOID Names #" + serial)
+                    LabeledContent("NFT", value: "Parano1d Names #" + serial)
                     LabeledContent("Points to", value: L10n.t("This wallet, while it holds the NFT"))
                 }.font(Theme.caption).padding(10).background(Theme.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 NavigationLink { NameProfileView(name: name) } label: { Label(L10n.f("View @%@'s profile", name), systemImage: "person.crop.circle") }.font(Theme.caption)
@@ -442,6 +451,15 @@ struct HistoryInsightCard: View {
                     Label(L10n.f("Proves you hold %@", "@" + name), systemImage: "checkmark.shield").font(Theme.caption).foregroundStyle(Theme.secondary)
                     NavigationLink { NameProfileView(name: name) } label: { Label(L10n.f("View @%@'s profile", name), systemImage: "person.crop.circle") }.font(Theme.caption)
                 }
+            case .nameBurned(let name, let serial, let fee):
+                NameHistoryHeader(name: nil, title: name.map { L10n.f("Burned %@", "@" + $0) } ?? L10n.t("Burned a name NFT"))
+                VStack(spacing: 6) {
+                    if let name { LabeledContent("Name", value: "@" + name) }
+                    LabeledContent("NFT", value: "#" + serial)
+                    if let fee { LabeledContent("Network fee", value: noid(fee)) }
+                }.font(Theme.caption).padding(10).background(Theme.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                Label(name == nil ? L10n.t("The NFT was destroyed and left this wallet.") : L10n.t("The NFT was destroyed. The name is released once the network confirms it, and anyone can register it again."),
+                      systemImage: "flame").font(Theme.caption).foregroundStyle(Theme.secondary)
             case .sitePaid(let origin, let paid, let fee, let total):
                 VStack(spacing: 6) {
                     if let paid { LabeledContent("Paid", value: noid(paid)) }
@@ -508,17 +526,20 @@ enum HistoryExplain {
                 let what = art.map { "#" + $0.serial } ?? L10n.t("an NFT you listed")
                 return L10n.f("A buyer bought %@. The NFT went to them and %@ arrived in your wallet.", what, noid(net ?? price) ?? "")
             case .nameOrder(let name, let paid, let fee, _):
-                let what = name.map { "@" + $0 } ?? L10n.t("a NOID name")
+                let what = name.map { "@" + $0 } ?? L10n.t("a Parano1d name")
                 if let fee { return L10n.f("You paid %@ for %@ and a %@ network fee.", noid(paid) ?? "", what, noid(fee) ?? "") }
                 return L10n.f("You paid %@ for %@.", noid(paid) ?? "", what)
             case .nameRefund(_, let amount):
-                return L10n.f("A NOID Names order was refunded: %@ came back (the network fee was taken from it).", noid(amount) ?? "")
+                return L10n.f("A Parano1d Names order was refunded: %@ came back (the network fee was taken from it).", noid(amount) ?? "")
             case .nameFee(_, let amount):
-                return L10n.f("%@ from NOID Names fees arrived in this wallet.", noid(amount) ?? "")
+                return L10n.f("%@ from Parano1d Names fees arrived in this wallet.", noid(amount) ?? "")
             case .nameReceived(let name, let serial):
-                return L10n.f("Your NOID name %@ arrived as NOID Names #%@. Payments to that name now come to this wallet while it holds the NFT.", "@" + name, serial)
+                return L10n.f("Your Parano1d name %@ arrived as Parano1d Names #%@. Payments to that name now come to this wallet while it holds the NFT.", "@" + name, serial)
             case .nameRecords(let name, _, let total, _):
-                return L10n.f("You saved records for %@ with a %@ proof payment from this wallet. It proves you hold the name.", name.map { "@" + $0 } ?? L10n.t("a NOID name"), noid(total) ?? "")
+                return L10n.f("You saved records for %@ with a %@ proof payment from this wallet. It proves you hold the name.", name.map { "@" + $0 } ?? L10n.t("a Parano1d name"), noid(total) ?? "")
+            case .nameBurned(let name, _, _):
+                return name.map { L10n.f("You burned %@. The NFT is destroyed and the name is released, so anyone can register it again.", "@" + $0) }
+                    ?? L10n.t("You burned a name NFT. It is destroyed and no longer in this wallet.")
             case .sitePaid(let origin, let paid, _, let total):
                 if SitePaymentLabel.isSwap(origin) {
                     return L10n.f("%@ asked this wallet for %@ for an atomic swap. It waits in the swap's lock until the other side completes, or comes back to this wallet after the swap's deadline.",
@@ -626,7 +647,7 @@ enum SitePaymentLabel {
     static func name(_ origin: String) -> String { WalletLinkProtocol.displayName(origin) }
 }
 
-/// A NOID name's own picture: `/api/names/<name>` gives the metadata hash, and the bytes are shown only if they
+/// A Parano1d name's own picture: `/api/names/<name>` gives the metadata hash, and the bytes are shown only if they
 /// hash to it. Nothing loads in Parano1d mode or with pictures off; the @ mark shows instead.
 struct NamePictureIcon: View {
     let name: String
@@ -660,7 +681,7 @@ struct NameHistoryHeader: View {
             else { Image(systemName: "at").font(.title3.weight(.semibold)).foregroundStyle(Theme.mint).frame(width: 48, height: 48).background(Circle().fill(Theme.soft)) }
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(Theme.caption2).foregroundStyle(Theme.secondary)
-                Text(name.map { "@" + $0 } ?? L10n.t("NOID name")).font(Theme.headline)
+                Text(name.map { "@" + $0 } ?? L10n.t("Parano1d name")).font(Theme.headline)
             }
             Spacer(minLength: 0)
         }

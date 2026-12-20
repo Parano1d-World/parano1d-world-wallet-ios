@@ -56,6 +56,9 @@ import SwiftUI
             return ["asset_id": h64, "buy": bool, "gross_input": uint, "slippage_bps": protection]
         case "transfer_token": return ["asset_id": h64, "units": uint, "recipient": address]
         case "transfer_nft": return ["collection_id": h64, "serial": serial, "recipient": address]
+        // Build 122 (website handoff 20 Dec): the names page may ask to burn a name NFT the wallet holds. Only the
+        // current Parano1d Names collection and the two retired names collections; every other burn is refused.
+        case "burn_nft": return ["collection_id": { h64($0) && NameBurn.burnable(collection: $0 as? String ?? "") }, "serial": serial]
         default: return nil
         }
     }
@@ -176,7 +179,13 @@ struct SiteNativeReview: View {
                              fixedAmount: true, onSent: { txid in item.finish(txid) }, fixedRecipient: true)
                 }
             } else {
-                OperationReview(request: item.request, onSubmitted: { txid in item.finish(txid) }, siteOrigin: item.origin)
+                OperationReview(request: item.request, onSubmitted: { txid in
+                    if item.request["action"] as? String == "burn_nft" {
+                        let serial = item.request["serial"] as? String ?? ""
+                        Task { @MainActor in NameBurn.remember(txid: txid, name: nil, serial: serial) }
+                    }
+                    item.finish(txid)
+                }, siteOrigin: item.origin)
             }
         }
         .onDisappear { item.finish(nil) }

@@ -3942,7 +3942,7 @@
 "Under 1 NOID from unknown senders · tap to show" = "Menos de 1 NOID de remitentes desconocidos · toca para mostrar";
 "Look-alike address" = "Dirección parecida";
 
-/* NOID Names */
+/* Parano1d Names */
 "Enter a receiving address or @name" = "Introduce una dirección de recepción o @nombre";
 "Enter a valid o1… address or @name." = "Introduce una dirección o1… o un @nombre válidos.";
 "Enter or scan a valid o1… address or @name." = "Introduce o escanea una dirección o1… o un @nombre válidos.";
@@ -3962,7 +3962,7 @@
 "Name lookups are off in Parano1d mode. Use the address instead." = "La búsqueda de nombres está desactivada en el modo Parano1d. Usa la dirección.";
 "This phone needs a verified chain before it can check names. Use the address, or try again after it syncs." = "Este teléfono necesita una cadena verificada para comprobar nombres. Usa la dirección o inténtalo tras sincronizar.";
 "This name's holder couldn't be confirmed on the chain. Nothing was filled in." = "No se pudo confirmar en la cadena quién tiene este nombre. No se ha rellenado nada.";
-"This name isn't from the NOID Names collection. Nothing was filled in." = "Este nombre no es de la colección NOID Names. No se ha rellenado nada.";
+"This name isn't from the Parano1d Names collection. Nothing was filled in." = "Este nombre no es de la colección Parano1d Names. No se ha rellenado nada.";
 /* Build 117 */
 "Share matchup" = "Compartir duelo";
 "Share rank" = "Compartir puesto";
@@ -3998,24 +3998,24 @@
 "Paid" = "Pagado";
 "Next: the name is made and sent to the address you chose." = "Siguiente: el nombre se crea y se envía a la dirección que elegiste.";
 "Refunded" = "Reembolsado";
-"NOID Names fees · miners' bonus" = "Tarifas de NOID Names · bono para mineros";
-"NOID Names fees · team share" = "Tarifas de NOID Names · parte del equipo";
-"NOID Names fees" = "Tarifas de NOID Names";
-"Your NOID name" = "Tu nombre NOID";
+"Parano1d Names fees · miners' bonus" = "Tarifas de Parano1d Names · bono para mineros";
+"Parano1d Names fees · team share" = "Tarifas de Parano1d Names · parte del equipo";
+"Parano1d Names fees" = "Tarifas de Parano1d Names";
+"Your Parano1d name" = "Tu nombre Parano1d";
 "Points to" = "Apunta a";
 "This wallet, while it holds the NFT" = "Esta billetera, mientras tenga el NFT";
 "Asked by" = "Solicitado por";
 "Atomic swap with another person: no middleman holds the NOID." = "Intercambio atómico con otra persona: ningún intermediario guarda los NOID.";
 "A desktop app names itself; this wallet can't check that name." = "Una app de escritorio elige su propio nombre; esta billetera no puede comprobarlo.";
-"a NOID name" = "un nombre NOID";
+"a Parano1d name" = "un nombre Parano1d";
 "You paid %@ for %@ and a %@ network fee." = "Pagaste %@ por %@ y una comisión de red de %@.";
 "You paid %@ for %@." = "Pagaste %@ por %@.";
-"A NOID Names order was refunded: %@ came back (the network fee was taken from it)." = "Se reembolsó un pedido de NOID Names: volvieron %@ (se descontó la comisión de red).";
-"%@ from NOID Names fees arrived in this wallet." = "Llegaron %@ de tarifas de NOID Names a esta billetera.";
-"Your NOID name %@ arrived as NOID Names #%@. Payments to that name now come to this wallet while it holds the NFT." = "Tu nombre NOID %@ llegó como NOID Names #%@. Los pagos a ese nombre llegan ahora a esta billetera mientras tenga el NFT.";
+"A Parano1d Names order was refunded: %@ came back (the network fee was taken from it)." = "Se reembolsó un pedido de Parano1d Names: volvieron %@ (se descontó la comisión de red).";
+"%@ from Parano1d Names fees arrived in this wallet." = "Llegaron %@ de tarifas de Parano1d Names a esta billetera.";
+"Your Parano1d name %@ arrived as Parano1d Names #%@. Payments to that name now come to this wallet while it holds the NFT." = "Tu nombre Parano1d %@ llegó como Parano1d Names #%@. Los pagos a ese nombre llegan ahora a esta billetera mientras tenga el NFT.";
 "%@ asked this wallet for %@ for an atomic swap. It waits in the swap's lock until the other side completes, or comes back to this wallet after the swap's deadline." = "%@ pidió a esta billetera %@ para un intercambio atómico. Espera en el bloqueo del intercambio hasta que la otra parte lo complete, o vuelve a esta billetera tras el plazo.";
 "%@ asked this wallet for a payment of %@, and you approved it." = "%@ pidió a esta billetera un pago de %@ y lo aprobaste.";
-"NOID name" = "Nombre NOID";
+"Parano1d name" = "Nombre Parano1d";
 "Allowing lets this site ask for payments. Each one still opens this app's own Send review, and nothing is sent without Face ID or your app code. You can turn it off under Connected sites." = "Si lo permites, este sitio podrá pedir pagos. Cada uno abre igualmente la revisión de envío de esta app y nada se envía sin Face ID o tu código de la app. Puedes desactivarlo en Sitios conectados.";
 "Allow and review" = "Permitir y revisar";
 "Off until you allow it here or when the site first asks. When on, the site can ask this wallet to send NOID. You see the full address, amount and fee in the app and approve with Face ID or your app code." = "Desactivado hasta que lo permitas aquí o cuando el sitio lo pida por primera vez. Si está activado, el sitio puede pedir a esta billetera que envíe NOID. Verás la dirección completa, el importe y la comisión en la app y lo aprobarás con Face ID o tu código de la app.";
@@ -4086,3 +4086,25 @@
 "Proof payment" = "Pago de prueba";
 "Proves you hold %@" = "Prueba que tienes %@";
 "You saved records for %@ with a %@ proof payment from this wallet. It proves you hold the name." = "Guardaste registros para %@ con un pago de prueba de %@ desde esta billetera. Prueba que tienes el nombre.";
+
+/* Build 122: Parano1d Names burn */
+"Burn %@" = "Quemar %@";
+"Burn this old name NFT" = "Quemar este NFT de nombre antiguo";
+"this name" = "este nombre";
+"Burn %@?" = "¿Quemar %@?";
+"Burn this NFT?" = "¿Quemar este NFT?";
+"Burn permanently" = "Quemar para siempre";
+"This permanently destroys %@. Anyone can register it after this." = "Esto destruye %@ para siempre. Después, cualquiera puede registrarlo.";
+"This NFT is from a retired names collection and no longer works as a name. Burning permanently destroys it so it leaves your wallet." = "Este NFT es de una colección de nombres retirada y ya no funciona como nombre. Quemarlo lo destruye para siempre y sale de tu billetera.";
+"This permanently destroys this Parano1d name NFT. The name is released and anyone can register it after this." = "Esto destruye para siempre este NFT de nombre Parano1d. El nombre queda libre y cualquiera puede registrarlo después.";
+"This permanently destroys this NFT. It can't be undone." = "Esto destruye este NFT para siempre. No se puede deshacer.";
+"I understand this can't be undone" = "Entiendo que no se puede deshacer";
+"Burned %@" = "%@ quemado";
+"Burned a name NFT" = "NFT de nombre quemado";
+"The NFT was destroyed and left this wallet." = "El NFT se destruyó y salió de esta billetera.";
+"The NFT was destroyed. The name is released once the network confirms it, and anyone can register it again." = "El NFT se destruyó. El nombre queda libre cuando la red lo confirme y cualquiera puede registrarlo de nuevo.";
+"You burned %@. The NFT is destroyed and the name is released, so anyone can register it again." = "Quemaste %@. El NFT está destruido y el nombre queda libre, así que cualquiera puede registrarlo de nuevo.";
+"You burned a name NFT. It is destroyed and no longer in this wallet." = "Quemaste un NFT de nombre. Está destruido y ya no está en esta billetera.";
+"Name burned" = "Nombre quemado";
+"Burn sent" = "Quema enviada";
+"Burn confirmed" = "Quema confirmada";

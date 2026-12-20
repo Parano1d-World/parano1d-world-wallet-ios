@@ -305,7 +305,7 @@ import UIKit
             amountMicronoid:native == nil ? entry["local_amount"] as? String : nil,
             fee:entry["local_fee"] as? String,
             recipient:(entry["recipient"] as? String) ?? (native?["recipient"] as? String),
-            title:action == "transfer_nft" ? "NFT transfer confirmed" : action == "transfer_token" ? "Token transfer confirmed" : native != nil ? "Asset transaction confirmed" : "Payment confirmed")
+            title:action == "burn_nft" ? "Burn confirmed" : action == "transfer_nft" ? "NFT transfer confirmed" : action == "transfer_token" ? "Token transfer confirmed" : native != nil ? "Asset transaction confirmed" : "Payment confirmed")
         }
         NotificationCenter.default.post(name:changed,object:nil)
         NotificationCenter.default.post(name:LocalPaymentHistory.changed,object:nil)

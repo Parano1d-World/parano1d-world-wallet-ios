@@ -158,6 +158,9 @@ struct OperationReview:View {
     /// Build 89/287 (ONE staking): a website's lock, planned as a transfer to this wallet's own address.
     private var stake:SiteStake? {SiteStake.from(request)}
     @State private var stakeUnderstood=false
+    /// Build 122: a burn destroys the NFT for good, so the person ticks that they understand first.
+    private var isBurn:Bool {request["action"] as? String=="burn_nft"}
+    @State private var burnUnderstood=false
     /// What the planner and verifier see: the transfer itself, without the lock marker.
     private var plannerRequest:[String:Any] {var r=request;r.removeValue(forKey:SiteStake.marker);return r}
     private var lockTerms:[String:Any] {stake.map {["expected_lock":$0.terms]} ?? [:]}
@@ -222,6 +225,13 @@ struct OperationReview:View {
                 if isTrade,let siteOrigin {
                     TradeLimitReviewRow(origin:siteOrigin,value:TradeLimits.value(request:request,review:checked))
                 }
+                if isBurn {
+                    Label(L10n.t(NameBurn.isCurrent(collection:request["collection_id"] as? String ?? "")
+                          ? "This permanently destroys this Parano1d name NFT. The name is released and anyone can register it after this."
+                          : "This permanently destroys this NFT. It can't be undone."),systemImage:"flame.fill")
+                        .font(Theme.caption.weight(.semibold)).foregroundStyle(.red)
+                    Toggle("I understand this can't be undone",isOn:$burnUnderstood).font(Theme.caption).tint(.red)
+                }
                 if siteOrigin != nil,stake == nil,SiteTransferCheck.applies(request),!SiteTransferCheck.toSelf(request,owner:wallet.address) {
                     Label("A website asked for this. It sends your tokens or NFT to another wallet and can't be undone. Check the recipient.",systemImage:"exclamationmark.octagon.fill")
                         .font(Theme.caption.weight(.semibold)).foregroundStyle(.red)
@@ -237,7 +247,7 @@ struct OperationReview:View {
                         Text("This review expired. Refresh the terms and review them again before approving.").font(.callout).foregroundStyle(Theme.secondary)
                         Button("Refresh terms"){Task{await prepare()}}.buttonStyle(MintButtonStyle()).disabled(working || wallet.locked || wallet.offlineMode)
                     } else {
-                        Button("Authenticate and submit"){submit()}.buttonStyle(MintButtonStyle()).disabled(working || wallet.locked || wallet.offlineMode || operation==nil || !reviewFresh || (stake != nil && !stakeUnderstood))
+                        Button("Authenticate and submit"){submit()}.buttonStyle(MintButtonStyle()).disabled(working || wallet.locked || wallet.offlineMode || operation==nil || !reviewFresh || (stake != nil && !stakeUnderstood) || (isBurn && !burnUnderstood))
                     }
                 }
             }
@@ -436,7 +446,7 @@ struct OperationReview:View {
                 guard submitted["txid"] as? String==signID else{throw AppFailure("Submission identity mismatch. Saved authorization retained; check settlement before retrying.")}
                 if let root=wallet.accounts.first(where:{$0.index==0})?.address {
                     let action=request["action"] as? String ?? ""
-                    let kind=stake != nil ? "Stake" : action == "transfer_nft" ? "NFT sent" : action == "transfer_token" ? "Token sent" : action == "trade" ? "Swap" : "Native asset transaction"
+                    let kind=stake != nil ? "Stake" : action == "burn_nft" ? "Name burned" : action == "transfer_nft" ? "NFT sent" : action == "transfer_token" ? "Token sent" : action == "trade" ? "Swap" : "Native asset transaction"
                     // Build 101/298 (owner 14 Dec: "with qty"): a token send keeps how many went.
                     let tokenUnits=action == "transfer_token" ? ((request["units"] as? String) ?? (request["units"] as? NSNumber)?.stringValue).flatMap {UInt64($0) != nil ? $0 : nil} : nil
                     try? await LocalPaymentHistory.shared.record(root:root,owner:wallet.address,id:signID,kind:kind,amount:tokenUnits,
@@ -451,7 +461,7 @@ struct OperationReview:View {
                 let item=WalletActivityNotifications.itemLabel(request)
                 let action=request["action"] as? String
                 WalletActivityNotifications.sent(txid:signID,fee:checked?["fee_micronoid"] as? String,recipient:request["recipient"] as? String,item:item,
-                    title:stake != nil ? "Stake sent" : action == "transfer_nft" ? "NFT sent" : action == "transfer_token" ? "Tokens sent" : action == "trade" ? "Swap sent" : "Transaction sent")
+                    title:stake != nil ? "Stake sent" : action == "burn_nft" ? "Burn sent" : action == "transfer_nft" ? "NFT sent" : action == "transfer_token" ? "Tokens sent" : action == "trade" ? "Swap sent" : "Transaction sent")
                 // Build 98/295 (owner 14 Dec): a stake says what it did ("Locked 230 ONE"), not "Sent 230 Token".
                 if let stake {SendOutcome.finish(L10n.f("Staked %@ · confirming",stake.amountLabel(name:TokenNames.name(stake.asset))));dismiss()}
                 else if ["transfer_nft","transfer_token"].contains(action ?? "") {SendOutcome.finish("Sent "+(item ?? "item")+" · confirming");dismiss()}

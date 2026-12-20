@@ -17,8 +17,8 @@ private actor ArtworkLoadGate {
         else { waiting.removeFirst().resume() }
     }
 }
-/// Build 121 (website handoff 20 Dec): metadata and image hashes of the official NOID Names collection. Only these
-/// may also be read from our names service when tradedata has no file, because NOID Names files can't be published
+/// Build 121 (website handoff 20 Dec): metadata and image hashes of the official Parano1d Names collection. Only these
+/// may also be read from our names service when tradedata has no file, because Parano1d Names files can't be published
 /// there. The bytes get exactly the same checks either way, so the source doesn't need to be trusted.
 final class NamesMediaHashes: @unchecked Sendable {
     static let shared = NamesMediaHashes()
@@ -65,7 +65,7 @@ actor AssetMedia {
         var (file,response) = try await session.download(for: request)
         defer { try? FileManager.default.removeItem(at:file) }
         try Task.checkCancellation()
-        // Build 121: NOID Names files come from our names service when tradedata has none (same hash, same checks).
+        // Build 121: Parano1d Names files come from our names service when tradedata has none (same hash, same checks).
         if (response as? HTTPURLResponse)?.statusCode != 200, let hash = Self.hashIn(path), NamesMediaHashes.shared.contains(hash),
            let names = URL(string: "https://parano1dworld.com/api/names/media/" + hash), !ParanoidNetwork.blocked(names) {
             try? FileManager.default.removeItem(at:file)

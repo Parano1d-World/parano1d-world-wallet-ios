@@ -10,6 +10,7 @@ enum ReviewDisplay {
         case "trade": return ["gross_input","quoted_output","minimum_output","fee_micronoid"]
         case "transfer_token": return ["recipient","units","fee_micronoid"]
         case "transfer_nft": return ["recipient","serial","fee_micronoid"]
+        case "burn_nft": return ["collection_id","serial","fee_micronoid"]
         case "buy_nft","list_nft": return ["serial","seller","ask_micronoid","noid_debit_micronoid","fee_micronoid"]
         default: return ["noid_debit_micronoid","fee_micronoid"]
         }

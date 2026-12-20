@@ -147,7 +147,7 @@ actor ExplorerClient {
             // Build 115 (website kit 0108): the explorer's own row kind, the NFT sale it saw, and who the row was with.
             // Display only; the phone still checks a sale against the transaction before it shows one.
             if let kind = h["kind"] as? String, ["token_buy", "nft_sale", "nft_buy", "name_order", "name_refund", "name_fee", "name_received", "name_records"].contains(kind) { row["explorer_kind"] = kind }
-            // Build 119 (website kit 0115): the NOID Names details for those kinds; anything malformed is dropped.
+            // Build 119 (website kit 0115): the Parano1d Names details for those kinds; anything malformed is dropped.
             if let tx = h["nameTx"] as? [String: Any], (h["kind"] as? String)?.hasPrefix("name_") == true {
                 var clean: [String: Any] = [:]
                 if let n = tx["name"] as? String, let name = NameRules.normalize(n) { clean["name"] = name }
@@ -574,6 +574,7 @@ private struct ActivityTransactionRow:View {
                 else if case .nameRefund(let name,_)? = insight {NameRowIcon(name:name,badge:"arrow.uturn.backward")}
                 else if case .nameFee? = insight {NameRowIcon(name:nil,badge:"arrow.down.left")}
                 else if case .nameRecords(let name,_,_,_)? = insight {NameRowIcon(name:name,badge:"checkmark")}
+                else if case .nameBurned? = insight {NameRowIcon(name:nil,badge:"flame")}
                 else if case .sitePaid(let origin,_,_,_)? = insight {Image(systemName:SitePaymentLabel.isSwap(origin) ? "arrow.triangle.2.circlepath" : (WalletLinkProtocol.appName(origin) == nil ? "globe" : "desktopcomputer"))
                     .font(.system(size:15,weight:.semibold)).foregroundStyle(Theme.mint).frame(width:32,height:32).background(Circle().fill(Theme.soft))}
                 else if case .nftSold(_,let art,_)? = insight {SoldNFTIcon(art:art,size:32).frame(width:32)}

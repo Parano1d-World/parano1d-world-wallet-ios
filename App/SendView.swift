@@ -70,7 +70,7 @@ struct SendView:View {
     @Environment(\.walletTabActive) private var tabActive
     @FocusState private var inputFocused: Bool
     @State private var recipient=""
-    /// NOID Names: the @name this phone checked and filled in as the recipient.
+    /// Parano1d Names: the @name this phone checked and filled in as the recipient.
     @State private var sentName:VerifiedName?
     @State private var amount=""
     @State private var assetSelection="NOID"

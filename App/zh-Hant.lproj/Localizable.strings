@@ -3942,7 +3942,7 @@
 "Under 1 NOID from unknown senders · tap to show" = "來自未知傳送方、少於 1 NOID · 點按顯示";
 "Look-alike address" = "相似地址";
 
-/* NOID Names */
+/* Parano1d Names */
 "Enter a receiving address or @name" = "輸入收款地址或 @名稱";
 "Enter a valid o1… address or @name." = "請輸入有效的 o1… 地址或 @名稱。";
 "Enter or scan a valid o1… address or @name." = "請輸入或掃描有效的 o1… 地址或 @名稱。";
@@ -3962,7 +3962,7 @@
 "Name lookups are off in Parano1d mode. Use the address instead." = "Parano1d 模式下名稱查詢已關閉，請改用地址。";
 "This phone needs a verified chain before it can check names. Use the address, or try again after it syncs." = "本手機需要已驗證的鏈才能核對名稱。請改用地址，或同步後再試。";
 "This name's holder couldn't be confirmed on the chain. Nothing was filled in." = "無法在鏈上確認此名稱的持有人。未填入任何內容。";
-"This name isn't from the NOID Names collection. Nothing was filled in." = "此名稱不屬於 NOID Names 系列。未填入任何內容。";
+"This name isn't from the Parano1d Names collection. Nothing was filled in." = "此名稱不屬於 Parano1d Names 系列。未填入任何內容。";
 /* Build 117 */
 "Share matchup" = "分享對比";
 "Share rank" = "分享排名";
@@ -3998,24 +3998,24 @@
 "Paid" = "已支付";
 "Next: the name is made and sent to the address you chose." = "下一步：名稱將被建立並傳送到你選擇的地址。";
 "Refunded" = "已退款";
-"NOID Names fees · miners' bonus" = "NOID Names 費用 · 礦工獎勵";
-"NOID Names fees · team share" = "NOID Names 費用 · 團隊份額";
-"NOID Names fees" = "NOID Names 費用";
-"Your NOID name" = "你的 NOID 名稱";
+"Parano1d Names fees · miners' bonus" = "Parano1d Names 費用 · 礦工獎勵";
+"Parano1d Names fees · team share" = "Parano1d Names 費用 · 團隊份額";
+"Parano1d Names fees" = "Parano1d Names 費用";
+"Your Parano1d name" = "你的 Parano1d 名稱";
 "Points to" = "指向";
 "This wallet, while it holds the NFT" = "此錢包（持有該 NFT 期間）";
 "Asked by" = "請求方";
 "Atomic swap with another person: no middleman holds the NOID." = "與他人的原子兌換：沒有中間人持有 NOID。";
 "A desktop app names itself; this wallet can't check that name." = "桌面應用程式自行命名；此錢包無法核實該名稱。";
-"a NOID name" = "一個 NOID 名稱";
+"a Parano1d name" = "一個 Parano1d 名稱";
 "You paid %@ for %@ and a %@ network fee." = "你支付了 %@ 購買 %@，並支付 %@ 網路手續費。";
 "You paid %@ for %@." = "你支付了 %@ 購買 %@。";
-"A NOID Names order was refunded: %@ came back (the network fee was taken from it)." = "一筆 NOID Names 訂單已退款：退回 %@（已扣除網路手續費）。";
-"%@ from NOID Names fees arrived in this wallet." = "來自 NOID Names 費用的 %@ 已到帳此錢包。";
-"Your NOID name %@ arrived as NOID Names #%@. Payments to that name now come to this wallet while it holds the NFT." = "你的 NOID 名稱 %@ 已作為 NOID Names #%@ 到帳。持有該 NFT 期間，付給該名稱的款項會進入此錢包。";
+"A Parano1d Names order was refunded: %@ came back (the network fee was taken from it)." = "一筆 Parano1d Names 訂單已退款：退回 %@（已扣除網路手續費）。";
+"%@ from Parano1d Names fees arrived in this wallet." = "來自 Parano1d Names 費用的 %@ 已到帳此錢包。";
+"Your Parano1d name %@ arrived as Parano1d Names #%@. Payments to that name now come to this wallet while it holds the NFT." = "你的 Parano1d 名稱 %@ 已作為 Parano1d Names #%@ 到帳。持有該 NFT 期間，付給該名稱的款項會進入此錢包。";
 "%@ asked this wallet for %@ for an atomic swap. It waits in the swap's lock until the other side completes, or comes back to this wallet after the swap's deadline." = "%@ 向此錢包請求 %@ 用於原子兌換。資金在兌換鎖中等待對方完成，或在兌換期限後退回此錢包。";
 "%@ asked this wallet for a payment of %@, and you approved it." = "%@ 向此錢包請求支付 %@，你已批准。";
-"NOID name" = "NOID 名稱";
+"Parano1d name" = "Parano1d 名稱";
 "Allowing lets this site ask for payments. Each one still opens this app's own Send review, and nothing is sent without Face ID or your app code. You can turn it off under Connected sites." = "允許後，此網站可以請求付款。每筆請求仍會開啟本 App 自己的傳送審核，沒有 Face ID 或 App 密碼不會傳送任何內容。你可以在「已連線的網站」中關閉。";
 "Allow and review" = "允許並審核";
 "Off until you allow it here or when the site first asks. When on, the site can ask this wallet to send NOID. You see the full address, amount and fee in the app and approve with Face ID or your app code." = "在你於此處允許或網站首次請求前保持關閉。開啟後，網站可以請求此錢包傳送 NOID。你會在 App 中看到完整地址、金額和手續費，並用 Face ID 或 App 密碼批准。";
@@ -4086,3 +4086,25 @@
 "Proof payment" = "證明付款";
 "Proves you hold %@" = "證明你持有 %@";
 "You saved records for %@ with a %@ proof payment from this wallet. It proves you hold the name." = "你為 %@ 儲存了記錄，並從此錢包支付了 %@ 證明付款。這證明你持有該名稱。";
+
+/* Build 122: Parano1d Names burn */
+"Burn %@" = "銷毀 %@";
+"Burn this old name NFT" = "銷毀這個舊名稱 NFT";
+"this name" = "此名稱";
+"Burn %@?" = "銷毀 %@？";
+"Burn this NFT?" = "銷毀此 NFT？";
+"Burn permanently" = "永久銷毀";
+"This permanently destroys %@. Anyone can register it after this." = "這會永久銷毀 %@。之後任何人都可以註冊它。";
+"This NFT is from a retired names collection and no longer works as a name. Burning permanently destroys it so it leaves your wallet." = "此 NFT 來自已停用的名稱系列，不再作為名稱使用。銷毀會永久刪除它，使其離開你的錢包。";
+"This permanently destroys this Parano1d name NFT. The name is released and anyone can register it after this." = "這會永久銷毀此 Parano1d 名稱 NFT。名稱將被釋放，之後任何人都可以註冊。";
+"This permanently destroys this NFT. It can't be undone." = "這會永久銷毀此 NFT，無法復原。";
+"I understand this can't be undone" = "我了解此操作無法復原";
+"Burned %@" = "已銷毀 %@";
+"Burned a name NFT" = "已銷毀名稱 NFT";
+"The NFT was destroyed and left this wallet." = "此 NFT 已被銷毀並離開此錢包。";
+"The NFT was destroyed. The name is released once the network confirms it, and anyone can register it again." = "此 NFT 已被銷毀。網路確認後名稱將被釋放，任何人都可以重新註冊。";
+"You burned %@. The NFT is destroyed and the name is released, so anyone can register it again." = "你銷毀了 %@。NFT 已被銷毀，名稱已釋放，任何人都可以重新註冊。";
+"You burned a name NFT. It is destroyed and no longer in this wallet." = "你銷毀了一個名稱 NFT。它已被銷毀，不再在此錢包中。";
+"Name burned" = "名稱已銷毀";
+"Burn sent" = "銷毀已送出";
+"Burn confirmed" = "銷毀已確認";
