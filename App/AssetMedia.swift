@@ -17,6 +17,22 @@ private actor ArtworkLoadGate {
         else { waiting.removeFirst().resume() }
     }
 }
+/// Build 121 (website handoff 20 Dec): metadata and image hashes of the official NOID Names collection. Only these
+/// may also be read from our names service when tradedata has no file, because NOID Names files can't be published
+/// there. The bytes get exactly the same checks either way, so the source doesn't need to be trusted.
+final class NamesMediaHashes: @unchecked Sendable {
+    static let shared = NamesMediaHashes()
+    private let lock = NSLock()
+    private var hashes: Set<String> = []
+    func note(_ items: [NativeItem]) {
+        let wanted = items.filter { $0.collection.lowercased() == NameCheck.officialCollectionID }.map { $0.text("metadata_hash").lowercased() }
+            .filter { $0.count == 64 && $0.allSatisfy(\.isHexDigit) }
+        guard !wanted.isEmpty else { return }
+        lock.lock(); hashes.formUnion(wanted); if hashes.count > 4_000 { hashes = Set(wanted) }; lock.unlock()
+    }
+    func add(_ hash: String) { lock.lock(); hashes.insert(hash); lock.unlock() }
+    func contains(_ hash: String) -> Bool { lock.lock(); defer { lock.unlock() }; return hashes.contains(hash) }
+}
 actor AssetMedia {
     static let shared = AssetMedia()
     /// Lower-case hex in one pass. String(format:) per byte took seconds for a 4 MB image.
@@ -46,9 +62,17 @@ actor AssetMedia {
         var request = URLRequest(url: url); request.timeoutInterval = 15
         // Downloads to a temporary file in one transfer (the old byte-by-byte stream was
         // the main cause of slow NFT artwork), then checks the size before reading it.
-        let (file,response) = try await session.download(for: request)
+        var (file,response) = try await session.download(for: request)
         defer { try? FileManager.default.removeItem(at:file) }
         try Task.checkCancellation()
+        // Build 121: NOID Names files come from our names service when tradedata has none (same hash, same checks).
+        if (response as? HTTPURLResponse)?.statusCode != 200, let hash = Self.hashIn(path), NamesMediaHashes.shared.contains(hash),
+           let names = URL(string: "https://parano1dworld.com/api/names/media/" + hash), !ParanoidNetwork.blocked(names) {
+            try? FileManager.default.removeItem(at:file)
+            var fallback = URLRequest(url: names); fallback.timeoutInterval = 15
+            (file,response) = try await session.download(for: fallback)
+            try Task.checkCancellation()
+        }
         guard let http=response as? HTTPURLResponse, http.statusCode == 200 else { throw AppFailure("Asset media unavailable.") }
         guard http.expectedContentLength <= Int64(limit) else { throw AppFailure("Asset media exceeds size limit.") }
         let size=(try? file.resourceValues(forKeys:[.fileSizeKey]).fileSize) ?? Int.max
@@ -56,6 +80,12 @@ actor AssetMedia {
         let result = try Data(contentsOf:file)
         try? await ArtworkDiskCache.shared.save(result,resource:path)
         return result
+    }
+    /// The 64-hex hash in `metadata/<hash>.json` or `images/<hash>.png`.
+    nonisolated static func hashIn(_ path: String) -> String? {
+        let name = (path as NSString).lastPathComponent
+        let hash = String(name.prefix { $0 != "." })
+        return hash.count == 64 && hash.allSatisfy({ $0.isHexDigit && !$0.isUppercase }) ? hash : nil
     }
     func loadName(hash: String) async throws -> String {
         guard hash.count == 64, hash.range(of: "^[a-f0-9]+$", options: .regularExpression) != nil else { throw AppFailure("Invalid metadata identity.") }
@@ -115,6 +145,7 @@ actor AssetMedia {
         if let spec = checked["image"] as? [String: Any], let imageHash = spec["hash"] as? String,
            let size = spec["bytes"] as? Int, let width = spec["width"] as? Int, let height = spec["height"] as? Int {
             imageResource="images/\(imageHash).png"
+            if NamesMediaHashes.shared.contains(hash) { NamesMediaHashes.shared.add(imageHash.lowercased()) }
             let png = try await fetch("images/\(imageHash).png",limit: 4 * 1024 * 1024,allowNetwork:allowNetwork)
             guard png.count == size, png.starts(with: [137,80,78,71,13,10,26,10]) else { throw AppFailure("Image size or format mismatch.") }
             _ = try await NativeCore.shared.call(["op": "inspect_image", "bytes_hex": AssetMedia.hex(png), "expected_hash": imageHash])

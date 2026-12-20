@@ -175,13 +175,13 @@ enum Amounts {
     /// Prices are public and display only; spending never uses them.
     private(set) var knownMarkets: [String: NativeItem] = [:]
     func market(for asset: String) -> NativeItem? { markets.first(where: { $0.asset == asset && $0.price != nil }) ?? knownMarkets[asset] }
-    @Published var collections: [NativeItem] = []
+    @Published var collections: [NativeItem] = [] { didSet { NamesMediaHashes.shared.note(collections) } }
     @Published var listings: [NativeItem] = [] { didSet { HistoryInsights.remember(listings, owner: listingOwner) } }
     /// The wallet whose listings are being read, so the ones it sells are remembered for its history.
     private var listingOwner = ""
     @Published var listingsHeight:UInt64?
     @Published var listingsError:String?
-    @Published var holdings: [NativeItem] = []
+    @Published var holdings: [NativeItem] = [] { didSet { NamesMediaHashes.shared.note(holdings) } }
     @Published var samples: [String: [PriceSample]] = [:]
     @Published var updated: Date?
     @Published private(set) var savedSnapshotDate: Date?

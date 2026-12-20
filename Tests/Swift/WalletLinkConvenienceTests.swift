@@ -397,6 +397,18 @@ final class WalletLinkConvenienceTests: XCTestCase {
     /// Build 115: history candidates after the explorer's spend fix, small deposits, and the transaction explainer.
     /// NOID Names: name rules and look-alike folding match the website's names-rules.js; the resolver's answer
     /// is accepted only with every field well formed and the exact name asked.
+    func testNamesMediaFallbackOnlyForNamesHashes() {
+        let h = String(repeating: "ab", count: 32)
+        XCTAssertEqual(AssetMedia.hashIn("metadata/\(h).json"), h)
+        XCTAssertEqual(AssetMedia.hashIn("images/\(h).png"), h)
+        XCTAssertNil(AssetMedia.hashIn("images/xyz.png"))
+        let other = NativeItem(fields: ["type": "nft", "collection_id": String(repeating: "01", count: 32), "metadata_hash": String(repeating: "cd", count: 32)])
+        let named = NativeItem(fields: ["type": "nft", "collection_id": NameCheck.officialCollectionID, "metadata_hash": h])
+        NamesMediaHashes.shared.note([other, named])
+        XCTAssertTrue(NamesMediaHashes.shared.contains(h))
+        XCTAssertFalse(NamesMediaHashes.shared.contains(String(repeating: "cd", count: 32)))
+    }
+
     func testNameRecordsChainChecksAndSubnames() {
         let empty = ChainAddress.keccak256([]).map { String(format: "%02x", $0) }.joined()
         XCTAssertEqual(empty, "c5d2460186f7233c927e7db2dcc703c0e500b653ca82273b7bfad8045d85a470")
