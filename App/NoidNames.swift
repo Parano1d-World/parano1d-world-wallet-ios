@@ -39,7 +39,7 @@ enum NameRules {
         case 3: return "Legendary"
         case 4: return "Epic"
         case 5...6: return "Rare"
-        default: return "Standard"
+        default: return "Common"
         }
     }
 }
@@ -118,9 +118,8 @@ struct VerifiedName: Equatable {
 
 @MainActor
 enum NameCheck {
-    /// Set once the official NOID Names collection exists. Until then the first collection this phone verifies is
-    /// kept, and a name from any other collection is refused.
-    static let officialCollection: String? = nil
+    /// The official NOID Names collection (website handoff, 19 Dec). A name from any other collection is refused.
+    static let officialCollection: String? = "9226462e7c871481368f5679458d437514fe67b369ce7f76ab3a2cdec2a5d73c"
     static let collectionKey = "names.collection.v1"
     static let paidKey = "names.paid.v1"          // name → holder this phone last paid
     static let verifiedKey = "names.verified.v1"  // address → name, only names this phone checked itself

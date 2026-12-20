@@ -32,6 +32,12 @@ enum StakingRewards {
 
     /// A received payment this phone knows came from the fund.
     static func isReward(_ txid: String) -> Bool { (UserDefaults.standard.stringArray(forKey: rewardKey) ?? []).contains(txid) }
+    /// Build 119 (owner, 19 Dec: "You dont think its the staking reward"): a received row is also a reward when the
+    /// explorer says it came from the fund, even if the Staking screen hasn't loaded its payout list on this phone yet.
+    static func isReward(row: [String: Any]) -> Bool {
+        if let id = row["txid"] as? String, isReward(id) { return true }
+        return row["explorer_with"] as? String == fund
+    }
 
     static func decimal(_ value: Any?) -> Decimal? {
         if let text = value as? String { return Decimal(string: text, locale: Locale(identifier: "en_US_POSIX")) }

@@ -146,7 +146,15 @@ actor ExplorerClient {
             if let fee = digits(h["feeMicro"]), let value = UInt64(fee) { row["fee_micronoid"] = NSNumber(value: value) }
             // Build 115 (website kit 0108): the explorer's own row kind, the NFT sale it saw, and who the row was with.
             // Display only; the phone still checks a sale against the transaction before it shows one.
-            if let kind = h["kind"] as? String, ["token_buy", "nft_sale", "nft_buy"].contains(kind) { row["explorer_kind"] = kind }
+            if let kind = h["kind"] as? String, ["token_buy", "nft_sale", "nft_buy", "name_order", "name_refund", "name_fee", "name_received"].contains(kind) { row["explorer_kind"] = kind }
+            // Build 119 (website kit 0115): the NOID Names details for those kinds; anything malformed is dropped.
+            if let tx = h["nameTx"] as? [String: Any], (h["kind"] as? String)?.hasPrefix("name_") == true {
+                var clean: [String: Any] = [:]
+                if let n = tx["name"] as? String, let name = NameRules.normalize(n) { clean["name"] = name }
+                if let serial = digits(tx["serial"]) { clean["serial"] = serial }
+                if let party = tx["party"] as? String, ["koajent", "team", "miners"].contains(party) { clean["party"] = party }
+                if !clean.isEmpty { row["explorer_name_tx"] = clean }
+            }
             if let paid = digits(h["paidMicro"]) { row["explorer_paid_micronoid"] = paid }
             if let sale = h["nftSale"] as? [String: Any], JSONSerialization.isValidJSONObject(sale) { row["explorer_nft_sale"] = sale }
             if let with = h["with"] as? String, AddressValidator.valid(with), with != address { row["explorer_with"] = with }
@@ -560,7 +568,13 @@ private struct ActivityTransactionRow:View {
             // Build 99/296 (owner 14 Dec, approved mockup): one line: icon, what happened, time; the amount on the right,
             // or a status pill only when something is pending or failed. Swaps read "50 NOID → 558.89 ONE" with both logos.
             HStack(spacing:12) {
-                if case .nftSold(_,let art,_)? = insight {SoldNFTIcon(art:art,size:32).frame(width:32)}
+                if case .nameReceived(let name,_)? = insight {NamePictureIcon(name:name,size:32)}
+                else if case .nameOrder(let name,_,_,_)? = insight {NameRowIcon(name:name,badge:"arrow.up.right")}
+                else if case .nameRefund(let name,_)? = insight {NameRowIcon(name:name,badge:"arrow.uturn.backward")}
+                else if case .nameFee? = insight {NameRowIcon(name:nil,badge:"arrow.down.left")}
+                else if case .sitePaid(let origin,_,_,_)? = insight {Image(systemName:SitePaymentLabel.isSwap(origin) ? "arrow.triangle.2.circlepath" : (WalletLinkProtocol.appName(origin) == nil ? "globe" : "desktopcomputer"))
+                    .font(.system(size:15,weight:.semibold)).foregroundStyle(Theme.mint).frame(width:32,height:32).background(Circle().fill(Theme.soft))}
+                else if case .nftSold(_,let art,_)? = insight {SoldNFTIcon(art:art,size:32).frame(width:32)}
                 else if case .nftBought(_,_,_,let art,_)? = insight {BoughtNFTIcon(art:art,size:32).frame(width:32)}
                 else if case .tokenBuy? = insight {Image("NOIDCoin").resizable().scaledToFit().frame(width:32,height:32)}
                 else if transaction["local_kind"] as? String == "Swap" {SwapPairIcon(row:transaction,size:30)}

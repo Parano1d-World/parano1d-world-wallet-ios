@@ -61,7 +61,7 @@ import UIKit
     }
 
     private func style(_ controller: UIViewController, _ kind: WalletLinkCenter.PanelKind) {
-        let small = kind == .address || kind == .message || kind == .back
+        let small = kind == .address || kind == .message || kind == .back || kind == .payAsk
         // The link review and the address question are answered with a button, never by swiping the panel away.
         controller.isModalInPresentation = kind == .link || kind == .address
         guard let sheet = controller.sheetPresentationController else { return }
@@ -92,6 +92,8 @@ struct WalletLinkPanel: View {
         switch center.panelKind {
         case .request:
             if let item = center.pending { SiteNativeReview(item: item).id(item.id) }
+        case .payAsk:
+            if let ask = center.paymentAsk { PaymentAskView(ask: ask).padding(28).id(ask.id) }
         case .link:
             if let offer = center.offer { NavigationStack { WalletLinkOfferView(offer: offer) }.id(offer.id) }
         case .address:
@@ -119,6 +121,32 @@ struct WalletLinkAddressQuestion: View {
                 Text(wallet.address).font(.footnote.monospaced()).textSelection(.enabled)
                 Button { wallet.answerSitePrompt(origin, true) } label: { Text("Connect").frame(maxWidth: .infinity) }.buttonStyle(MintButtonStyle())
                 Button("Cancel", role: .cancel) { wallet.answerSitePrompt(origin, false) }.frame(maxWidth: .infinity)
+            }
+        }
+    }
+}
+
+/// Build 119: "Allow payment requests from <site>?" asked in the moment, with the amount and recipient. Allowing only
+/// turns the switch on; the payment still opens the normal locked Send review with Face ID or the app code.
+struct PaymentAskView: View {
+    let ask: WalletLinkCenter.PaymentAsk
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                Text(L10n.f("Allow payment requests from %@?", WalletLinkProtocol.displayName(ask.origin))).font(.title2.bold())
+                if WalletLinkProtocol.appName(ask.origin) != nil {
+                    Label("A desktop app names itself; this wallet can't check that name.", systemImage: "desktopcomputer").font(Theme.caption).foregroundStyle(.orange)
+                }
+                VStack(alignment: .leading, spacing: 6) {
+                    LabeledContent("Amount", value: (Amounts.format(ask.micro) ?? ask.micro) + " NOID")
+                    Text("To").font(Theme.caption).foregroundStyle(Theme.secondary)
+                    Text(ask.recipient).font(.footnote.monospaced()).textSelection(.enabled)
+                }
+                .padding(12).background(Theme.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                Text("Allowing lets this site ask for payments. Each one still opens this app's own Send review, and nothing is sent without Face ID or your app code. You can turn it off under Connected sites.")
+                    .font(Theme.caption).foregroundStyle(Theme.secondary)
+                Button { WalletLinkCenter.shared.answerPaymentAsk(true) } label: { Text("Allow and review").frame(maxWidth: .infinity) }.buttonStyle(MintButtonStyle())
+                Button("Not now", role: .cancel) { WalletLinkCenter.shared.answerPaymentAsk(false) }.frame(maxWidth: .infinity)
             }
         }
     }
@@ -162,7 +190,7 @@ struct WalletLinkWaitingBanner: View {
     @ObservedObject private var center = WalletLinkCenter.shared
     @EnvironmentObject private var wallet: WalletState
     var body: some View {
-        if !wallet.locked, let origin = center.pending?.origin ?? center.asking {
+        if !wallet.locked, let origin = center.pending?.origin ?? center.paymentAsk?.origin ?? center.asking {
             Button { WalletLinkPresenter.shared.sync() } label: {
                 Label(L10n.f("%@ is waiting for you · Review", URL(string: origin)?.host ?? origin), systemImage: "bell.badge.fill")
                     .font(Theme.caption.weight(.semibold)).lineLimit(1)

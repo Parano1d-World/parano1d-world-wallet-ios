@@ -227,9 +227,20 @@ struct WalletLinkOffer: Identifiable {
     /// A linked site asking to see the address; the question is shown on the Wallet Link panel (A3).
     @Published private(set) var asking: String?
     /// What the panel shows, most urgent first (A1).
-    enum PanelKind: Equatable { case request, link, address, message, back }
+    enum PanelKind: Equatable { case request, payAsk, link, address, message, back }
+    /// Build 119 (website handoff 19 Dec, owner: "Ask in the moment"): a payment request from a site or app whose
+    /// Payment requests switch is off asks first, instead of failing at once.
+    struct PaymentAsk: Identifiable { let id = UUID(); let origin: String; let recipient: String; let micro: String; let reply: (Bool) -> Void }
+    @Published var paymentAsk: PaymentAsk?
+    func answerPaymentAsk(_ allow: Bool) {
+        guard let ask = paymentAsk else { return }
+        paymentAsk = nil
+        if allow { SitePayments.set(true, for: ask.origin) }
+        ask.reply(allow)
+    }
     var panelKind: PanelKind? {
         if pending != nil { return .request }
+        if paymentAsk != nil { return .payAsk }
         if offer != nil { return .link }
         if asking != nil { return .address }
         if notice != nil { return .message }
@@ -372,6 +383,7 @@ struct WalletLinkOffer: Identifiable {
         }
     }
     private func cancelPending(origin: String) {
+        if paymentAsk?.origin == origin { answerPaymentAsk(false); notice = L10n.f("%@ cancelled the request on the site. Nothing was signed.", WalletLinkProtocol.displayName(origin)); return }
         guard let waiting = pending, waiting.origin == origin, !WalletLinkCenter.authorizing else { return }
         waiting.finish(nil); pending = nil
         notice = L10n.f("%@ cancelled the request on the site. Nothing was signed.", WalletLinkProtocol.displayName(origin))
@@ -420,6 +432,7 @@ struct WalletLinkOffer: Identifiable {
     func closedByPerson(_ kind: PanelKind?) {
         switch kind {
         case .request: if let pending { pending.finish(nil); self.pending = nil }
+        case .payAsk: answerPaymentAsk(false)
         case .link: offer = nil
         case .address: if let asking { wallet?.answerSitePrompt(asking, false) }
         case .message: notice = nil
@@ -437,6 +450,7 @@ struct WalletLinkOffer: Identifiable {
         sessions.removeAll { $0.id == sid }
         if !sessions.contains(where: { $0.origin == session.origin }) { SiteTrades.set(false, for: session.origin); SitePayments.set(false, for: session.origin); wallet?.disconnect(session.origin) }
         if pending?.origin == session.origin { pending?.finish(nil); pending = nil }
+        if paymentAsk?.origin == session.origin { answerPaymentAsk(false) }
         if offer?.link.sid == sid { offer = nil }
         persist()
     }
@@ -609,9 +623,17 @@ struct WalletLinkOffer: Identifiable {
             if let first = list.first as? [String: Any], SitePayments.isPayment(first["request"]) {
                 // Build 114 (owner, 17 Dec): a plain NOID payment. Not a trade, so the trading switch doesn't decide it;
                 // its own per-site switch does, and it opens this app's own Send review.
-                guard SitePayments.allowed(origin) else { return error(4200, SitePayments.off) }
                 guard let pay = SitePayments.parse(first["request"]) else { return error(-32602, "This payment request is not one the wallet can check. Nothing was signed.") }
                 guard pay.recipient != wallet.address else { return error(-32602, "A payment to this same wallet isn't accepted from a site. Nothing was signed.") }
+                if !SitePayments.allowed(origin) {
+                    // Ask in the moment (owner, 19 Dec). "Not now" answers 4200 as before; the switch stays off.
+                    guard wallet.localWallet?.recoveryVerified == true else { return error(4100, "This wallet can't sign. Import a signing wallet and verify its backup first.") }
+                    guard paymentAsk == nil, pending == nil else { return error(-32002, "A request from this site is already waiting in the wallet.") }
+                    let allowed = await withCheckedContinuation { (done: CheckedContinuation<Bool, Never>) in
+                        paymentAsk = PaymentAsk(origin: origin, recipient: pay.recipient, micro: pay.micro) { done.resume(returning: $0) }
+                    }
+                    guard allowed, SitePayments.allowed(origin) else { return error(4200, SitePayments.off) }
+                }
                 paymentRequest = ["action": "transfer_noid", "recipient": pay.recipient, "amount_micronoid": pay.micro]
             } else if let first = list.first as? [String: Any], SiteTrades.isStakeLock(first["request"]) {
                 guard SiteStake.approvalsOn else { return error(4200, SiteTrades.stakingOff) }
@@ -645,6 +667,8 @@ struct WalletLinkOffer: Identifiable {
             // "Back to site" after approving or rejecting (website handoff 8 Dec), only for this linked origin's page.
             if let back = sessions.first(where: { $0.origin == origin && $0.returnURL != nil })?.returnURL { backTo = back }
             guard let txid, txid.count == 64, txid.allSatisfy({ "0123456789abcdef".contains($0) }) else { return error(4001, "You rejected the request.") }
+            // Build 119: history names who asked for this payment ("Paid parano1dworld.com"), kept on this device only.
+            if paymentRequest != nil { HistoryInsights.rememberSitePayment(txid: txid, origin: origin) }
             return ["result": ["txid": txid]]
         default:
             // Signing raw messages or raw transactions from a site is not offered: every approval must be a decoded review.

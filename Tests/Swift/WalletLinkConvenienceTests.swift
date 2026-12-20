@@ -397,6 +397,40 @@ final class WalletLinkConvenienceTests: XCTestCase {
     /// Build 115: history candidates after the explorer's spend fix, small deposits, and the transaction explainer.
     /// NOID Names: name rules and look-alike folding match the website's names-rules.js; the resolver's answer
     /// is accepted only with every field well formed and the exact name asked.
+    @MainActor func testNamesRowsSitePaymentsAndFundRewards() {
+        let id = String(repeating: "cd", count: 32)
+        var row: [String: Any] = ["txid": id, "address_received_micronoid": "0", "address_spent_micronoid": "50010000",
+                                  "fee_micronoid": NSNumber(value: 10_000), "explorer_kind": "name_order", "explorer_name_tx": ["name": "noid_fan"]]
+        XCTAssertEqual(HistoryInsights.labeled(row), .nameOrder(name: "noid_fan", paid: 50_000_000, fee: 10_000, total: 50_010_000))
+        let refund: [String: Any] = ["txid": String(repeating: "ce", count: 32), "address_received_micronoid": "4990000", "address_spent_micronoid": "0", "explorer_kind": "name_refund"]
+        XCTAssertEqual(HistoryInsights.labeled(refund), .nameRefund(name: nil, amount: 4_990_000))
+        let fee: [String: Any] = ["txid": String(repeating: "cf", count: 32), "address_received_micronoid": "300000", "address_spent_micronoid": "0",
+                                  "explorer_kind": "name_fee", "explorer_name_tx": ["party": "miners"]]
+        XCTAssertEqual(HistoryInsights.labeled(fee), .nameFee(party: "miners", amount: 300_000))
+        let got: [String: Any] = ["txid": String(repeating: "d0", count: 32), "address_received_micronoid": "0", "address_spent_micronoid": "0",
+                                  "explorer_kind": "name_received", "explorer_name_tx": ["name": "miner", "serial": "12"]]
+        XCTAssertEqual(HistoryInsights.labeled(got), .nameReceived(name: "miner", serial: "12"))
+        // The money must move the way the kind says: an "order" where money came in is not an order.
+        row["address_received_micronoid"] = "60000000"; row["txid"] = String(repeating: "d1", count: 32)
+        XCTAssertNil(HistoryInsights.labeled(row))
+        // A payment a site asked for, remembered on this device; money coming in never is one.
+        let paidID = String(repeating: "d2", count: 32)
+        HistoryInsights.rememberSitePayment(txid: paidID, origin: "https://parano1dworld.com")
+        let out: [String: Any] = ["txid": paidID, "address_received_micronoid": "0", "address_spent_micronoid": "2010000"]
+        if case .sitePaid(let origin, _, _, let total)? = HistoryInsights.labeled(out) {
+            XCTAssertEqual(origin, "https://parano1dworld.com"); XCTAssertEqual(total, 2_010_000)
+        } else { XCTFail("site payment not labelled") }
+        let inID = String(repeating: "d3", count: 32)
+        HistoryInsights.rememberSitePayment(txid: inID, origin: "https://parano1dworld.com")
+        XCTAssertNil(HistoryInsights.labeled(["txid": inID, "address_received_micronoid": "2000000", "address_spent_micronoid": "0"]))
+        // A small payment from the O1 Network Fund is a staking reward, not a small deposit.
+        let reward: [String: Any] = ["txid": String(repeating: "d4", count: 32), "address_received_micronoid": "400000", "address_spent_micronoid": "0",
+                                     "explorer_with": StakingRewards.fund]
+        XCTAssertTrue(StakingRewards.isReward(row: reward))
+        XCTAssertFalse(HistoryRows.isDust(reward))
+        XCTAssertTrue(AccountsView.isDefaultKeyName("Wallet 3")); XCTAssertFalse(AccountsView.isDefaultKeyName("Savings"))
+    }
+
     @MainActor func testNFTBuyRowCandidate() {
         let id = String(repeating: "ab", count: 32)
         var row: [String: Any] = ["txid": id, "address_received_micronoid": "0", "address_spent_micronoid": "33100000", "explorer_kind": "nft_buy"]
@@ -432,7 +466,7 @@ final class WalletLinkConvenienceTests: XCTestCase {
         XCTAssertEqual(NameRules.fold("rnoon"), NameRules.fold("moon"))
         XCTAssertEqual(NameRules.fold("b0b_1"), NameRules.fold("bob_l"))
         XCTAssertNotEqual(NameRules.fold("neo"), NameRules.fold("leo"))
-        XCTAssertEqual(NameRules.tier("neo"), "Legendary"); XCTAssertEqual(NameRules.tier("miner"), "Rare"); XCTAssertEqual(NameRules.tier("blockminer"), "Standard")
+        XCTAssertEqual(NameRules.tier("neo"), "Legendary"); XCTAssertEqual(NameRules.tier("miner"), "Rare"); XCTAssertEqual(NameRules.tier("blockminer"), "Common")
         let holder = "o1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqzd5kxq"
         let hash = String(repeating: "a", count: 64), coll = String(repeating: "b", count: 64)
         let good: [String: Any] = ["name": "neo", "serial": "7", "holder": holder, "since_height": 400000, "metadata_hash": hash, "collection_id": coll, "image": String(repeating: "c", count: 64)]

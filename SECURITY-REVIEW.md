@@ -1,4 +1,4 @@
-# Security review: Parano1d World Wallet 1.0.0 (build 118)
+# Security review: Parano1d World Wallet 1.0.0 (build 119)
 
 **Date:** 19 December 2026 · **Scope:** the source in this repository (App Store edition) and the Parano1d World alert service it can optionally use.
 
@@ -8,7 +8,7 @@
 
 | Area | How it was checked | Result |
 | --- | --- | --- |
-| App behaviour | The full XCTest suite (`Scripts/test-public.sh`) | 330 tests, 0 failures |
+| App behaviour | The full XCTest suite (`Scripts/test-public.sh`) | 331 tests, 0 failures |
 | Wallet core and on-device node | `cargo test --locked` for `Node/` and `Native/` | Node: 62 tests, 0 failures, run on the same planner files in the publisher's test edition for this build (the stake planning change below). Wallet core: 69 tests, 0 failures, including the stake lock checks and the trade receipt checks (shared test vectors). A dependency advisory gate (`Scripts/audit-deps.sh`) runs first and passed. The wallet core's tests run as part of every build |
 | Verifier additions | Verifier tests for the sealed verification record and the asset State guard | passed |
 | Live chain | A fresh sync from an empty folder, a second sync on saved data, and a peer-only balance check, all against mainnet | passed (see "What went wrong during this review") |
@@ -47,10 +47,13 @@ Without instant wallet alerts, nothing about your wallets is sent to the alert s
 
 ## What went wrong during this review, and what was done
 
-Problems found while preparing builds 36 to 118. Each was fixed before the build that carries it was released.
+Problems found while preparing builds 36 to 119. Each was fixed before the build that carries it was released.
 
 | Finding | Fix |
 | --- | --- |
+| A payment request from a site with payments switched off could have been allowed without the person seeing what it was for | The wallet asks in the moment and shows the amount and the full recipient first; allowing only turns the switch on, and the payment still opens the normal locked Send review with Face ID or the app code |
+| A history row could have been labelled from the explorer's word alone | Names rows are shown only when the money moved the way the kind says (an order out, a refund or fee in); site payments are only payments this phone sent because a site asked, never money coming in |
+| A name from another collection could have been accepted before the official one existed | The official NOID Names collection id is fixed in the app; names from any other collection are refused |
 | During a website outage, a name lookup could have said nobody holds a name | A 404 counts as "not registered" only when the resolver answers in JSON; any other error page shows as offline |
 | A new key whose backup was not confirmed could have reopened by itself as the last active wallet | The phone reopens the last active wallet only when it is still stored, visible and backed up; otherwise it opens the default |
 | An NFT purchase row could have been shown from the explorer's word alone | The row is shown only when this wallet paid more than it received, the seller is another valid address, the NFT came to this wallet, and the listing's own output is an older input of the same transaction. Display only; balances are untouched |

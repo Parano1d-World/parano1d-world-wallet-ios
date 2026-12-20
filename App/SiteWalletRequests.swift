@@ -84,7 +84,7 @@ import SwiftUI
 /// Build 114 (owner, 17 Dec, No1d Swap): a site or desktop app may ask for a plain NOID payment,
 /// `{ action: "transfer_noid", recipient: "o1…", amount_micronoid: "…" }`, nothing else. It opens this app's own
 /// Send review with that recipient and amount locked; the wallet picks the fee and coins. Off per site until the
-/// person turns on payment requests for it.
+/// person allows it, either in Connected sites or when the first request asks (build 119, "ask in the moment").
 @MainActor enum SitePayments {
     private static func key(_ origin: String) -> String { "sitePayments." + origin }
     static func allowed(_ origin: String) -> Bool { UserDefaults.standard.bool(forKey: key(origin)) }
@@ -114,7 +114,7 @@ struct SitePaymentsToggle: View {
         Toggle(isOn: Binding(get: { on }, set: { value in if value { confirm = true } else { on = false; SitePayments.set(false, for: origin) } })) {
             VStack(alignment: .leading, spacing: 3) {
                 Text("Payment requests from this site")
-                Text("Off by default. When on, the site can ask this wallet to send NOID. You see the full address, amount and fee in the app and approve with Face ID or your app code.")
+                Text("Off until you allow it here or when the site first asks. When on, the site can ask this wallet to send NOID. You see the full address, amount and fee in the app and approve with Face ID or your app code.")
                     .font(Theme.caption).foregroundStyle(Theme.secondary)
             }
         }

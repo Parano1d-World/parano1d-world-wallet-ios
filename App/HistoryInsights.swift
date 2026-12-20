@@ -11,6 +11,13 @@ enum HistoryInsight: Equatable {
     case tokenBuy(paid: UInt64, fee: UInt64, change: UInt64)
     /// Build 117 (website kit 0112): you bought an NFT from a listing. `total` is what left your balance (price plus fee).
     case nftBought(ask: UInt64, fee: UInt64, total: UInt64, art: NFTListingMemo, seller: String)
+    /// Build 119 (website handoff 19 Dec, kit 0115): NOID Names rows the explorer marks, and payments a site or app
+    /// asked this wallet for. Display only, from the row's own amounts.
+    case nameOrder(name: String?, paid: UInt64, fee: UInt64?, total: UInt64)
+    case nameRefund(name: String?, amount: UInt64)
+    case nameFee(party: String?, amount: UInt64)
+    case nameReceived(name: String, serial: String)
+    case sitePaid(origin: String, paid: UInt64?, fee: UInt64?, total: UInt64)
 }
 
 /// An NFT this wallet listed for sale, as the phone's verified listings showed it. Kept on this device so the NFT
@@ -76,7 +83,7 @@ struct NFTListingMemo: Codable, Equatable {
     /// explorer itself marks (website kit 0108), or money in where only a listing record's small coin went out.
     static func candidate(_ row: [String: Any]) -> Bool {
         guard row["local_kind"] == nil, row["coinbase"] as? Bool != true,
-              let id = row["txid"] as? String, hex64(id), !StakingRewards.isReward(id),
+              let id = row["txid"] as? String, hex64(id), !StakingRewards.isReward(row: row),
               let received = UInt64(row["address_received_micronoid"] as? String ?? ""), received > 0,
               let spent = UInt64(row["address_spent_micronoid"] as? String ?? "") else { return false }
         return spent == 0 || row["explorer_kind"] != nil || spent <= listingDeposit
@@ -89,9 +96,61 @@ struct NFTListingMemo: Codable, Equatable {
               let spent = UInt64(row["address_spent_micronoid"] as? String ?? "") else { return false }
         return spent > received
     }
-    static func anyCandidate(_ row: [String: Any]) -> Bool { candidate(row) || buyCandidate(row) }
+    static func anyCandidate(_ row: [String: Any]) -> Bool { labeled(row) != nil || candidate(row) || buyCandidate(row) }
+
+    // MARK: Build 119: names rows and site payments
+
+    static let sitePaymentsKey = "sitepay.byTx.v1"
+    /// Kept on this device when the wallet sends a `transfer_noid` a site or app asked for: txid → origin.
+    static func rememberSitePayment(txid: String, origin: String) {
+        guard hex64(txid) else { return }
+        var map = UserDefaults.standard.dictionary(forKey: sitePaymentsKey) as? [String: String] ?? [:]
+        map[txid] = origin
+        if map.count > 500 { map = Dictionary(uniqueKeysWithValues: map.suffix(500).map { ($0.key, $0.value) }) }
+        UserDefaults.standard.set(map, forKey: sitePaymentsKey)
+    }
+    static func sitePaymentOrigin(_ txid: String) -> String? {
+        (UserDefaults.standard.dictionary(forKey: sitePaymentsKey) as? [String: String])?[txid]
+    }
+    /// What a row is from its own fields, with no lookup: a names row the explorer marks (the money must move the way
+    /// the kind says), or a payment this phone sent because a site asked. Money coming in is never a site payment.
+    static func labeled(_ row: [String: Any]) -> HistoryInsight? {
+        guard row["coinbase"] as? Bool != true, let id = row["txid"] as? String, hex64(id) else { return nil }
+        if let hit = found[id] {
+            switch hit { case .nameOrder, .nameRefund, .nameFee, .nameReceived, .sitePaid: return hit; default: break }
+        }
+        let received = UInt64(row["address_received_micronoid"] as? String ?? "") ?? 0
+        let spent = UInt64(row["address_spent_micronoid"] as? String ?? "") ?? 0
+        let fee = (row["fee_micronoid"] as? NSNumber)?.uint64Value
+        let tx = row["explorer_name_tx"] as? [String: Any]
+        let name = (tx?["name"] as? String).flatMap(NameRules.normalize)
+        var result: HistoryInsight?
+        switch row["explorer_kind"] as? String {
+        case "name_order" where spent > received:
+            let total = spent - received
+            let paid = fee.flatMap { $0 <= total ? total - $0 : nil } ?? total
+            result = .nameOrder(name: name, paid: paid, fee: fee, total: total)
+        case "name_refund" where received > spent: result = .nameRefund(name: name, amount: received - spent)
+        case "name_fee" where received > spent:
+            let party = (tx?["party"] as? String).flatMap { ["koajent", "team", "miners"].contains($0) ? $0 : nil }
+            result = .nameFee(party: party, amount: received - spent)
+        case "name_received":
+            let serial = (tx?["serial"] as? String) ?? (tx?["serial"] as? NSNumber)?.stringValue
+            if let name, let serial, !serial.isEmpty, serial.count <= 12, serial.allSatisfy({ $0.isASCII && $0.isNumber }) {
+                result = .nameReceived(name: name, serial: serial)
+            }
+        default: break
+        }
+        if result == nil, row["explorer_kind"] == nil, let origin = sitePaymentOrigin(id) {
+            if let parts = HistoryRows.sendParts(row) { result = .sitePaid(origin: origin, paid: parts.amount, fee: parts.fee, total: parts.total) }
+            else if spent > received { result = .sitePaid(origin: origin, paid: nil, fee: fee, total: spent - received) }
+        }
+        if let result { found[id] = result }
+        return result
+    }
 
     static func insight(for row: [String: Any], owner: String) async -> HistoryInsight? {
+        if let known = labeled(row) { return known }
         if buyCandidate(row) { return await purchase(for: row, owner: owner) }
         guard candidate(row), AddressValidator.valid(owner), let id = row["txid"] as? String,
               let received = UInt64(row["address_received_micronoid"] as? String ?? "") else { return nil }
@@ -231,6 +290,13 @@ struct HistoryInsightTitle {
         case .nftBought(_, _, _, let art, _):
             let collection = collectionName(art.collection)
             return (collection.isEmpty || (collection.hasPrefix("Collection ") && collection.hasSuffix("…"))) ? L10n.t("NFT bought") : L10n.f("Bought %@", collection + " #" + art.serial)
+        case .nameOrder(let name, _, _, _): return name.map { L10n.f("Name order %@", "@" + $0) } ?? L10n.t("Name order")
+        case .nameRefund(let name, _): return name.map { L10n.f("Name order refund %@", "@" + $0) } ?? L10n.t("Name order refund")
+        case .nameFee(let party, _):
+            return party == "miners" ? L10n.t("Miners' bonus from name fees") : party == "team" ? L10n.t("Team share of name fees") : L10n.t("Name fees")
+        case .nameReceived(let name, _): return L10n.f("%@ received", "@" + name)
+        case .sitePaid(let origin, _, _, _):
+            return SitePaymentLabel.isSwap(origin) ? L10n.f("%@ · NOID locked for a swap", SitePaymentLabel.name(origin)) : L10n.f("Paid %@", SitePaymentLabel.name(origin))
         }
     }
     static func amount(_ insight: HistoryInsight) -> (text: String, incoming: Bool)? {
@@ -238,6 +304,9 @@ struct HistoryInsightTitle {
         case .nftSold(let price, _, let net): return Amounts.format(String(net ?? price)).map { ("+" + $0 + " NOID", true) }
         case .tokenBuy(let paid, let fee, _): return Amounts.format(String(paid + fee)).map { ("−" + $0 + " NOID", false) }
         case .nftBought(_, _, let total, _, _): return Amounts.format(String(total)).map { ("−" + $0 + " NOID", false) }
+        case .nameOrder(_, _, _, let total), .sitePaid(_, _, _, let total): return Amounts.format(String(total)).map { ("−" + $0 + " NOID", false) }
+        case .nameRefund(_, let amount), .nameFee(_, let amount): return Amounts.format(String(amount)).map { ("+" + $0 + " NOID", true) }
+        case .nameReceived(_, let serial): return ("#" + serial, true)
         }
     }
 }
@@ -318,6 +387,57 @@ struct HistoryInsightCard: View {
                     LabeledContent("NFT went to", value: L10n.t("This wallet"))
                 }.font(Theme.caption).padding(10).background(Theme.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 CounterpartyBadge(prefix: "Bought from ", address: seller)
+            case .nameOrder(let name, let paid, let fee, let total):
+                NameHistoryHeader(name: name, title: L10n.t("Name order"))
+                VStack(spacing: 6) {
+                    if let name { LabeledContent("Name", value: "@" + name) }
+                    LabeledContent("Paid", value: noid(paid))
+                    if let fee { LabeledContent("Network fee", value: noid(fee)) }
+                    Divider()
+                    LabeledContent("Total from your balance", value: noid(total)).fontWeight(.semibold)
+                }.font(Theme.caption).padding(10).background(Theme.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                Label("Next: the name is made and sent to the address you chose.", systemImage: "arrow.right.circle").font(Theme.caption).foregroundStyle(Theme.secondary)
+            case .nameRefund(let name, let amount):
+                NameHistoryHeader(name: name, title: L10n.t("Name order refund"))
+                VStack(spacing: 6) {
+                    if let name { LabeledContent("Name", value: "@" + name) }
+                    LabeledContent("Refunded", value: noid(amount)).fontWeight(.semibold)
+                }.font(Theme.caption).padding(10).background(Theme.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            case .nameFee(let party, let amount):
+                VStack(spacing: 6) {
+                    LabeledContent("Received", value: noid(amount)).fontWeight(.semibold)
+                    LabeledContent("From", value: party == "miners" ? L10n.t("NOID Names fees · miners' bonus") : party == "team" ? L10n.t("NOID Names fees · team share") : L10n.t("NOID Names fees"))
+                }.font(Theme.caption).padding(10).background(Theme.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            case .nameReceived(let name, let serial):
+                HStack(spacing: 12) {
+                    NamePictureIcon(name: name, size: 72)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Your NOID name").font(Theme.caption2).foregroundStyle(Theme.secondary)
+                        Text("@" + name).font(Theme.headline)
+                        Text("NOID Names #" + serial).font(Theme.subheadline).foregroundStyle(Theme.mint)
+                    }
+                    Spacer(minLength: 0)
+                }.padding(10).frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Theme.mint.opacity(0.10), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                VStack(spacing: 6) {
+                    LabeledContent("Name", value: "@" + name)
+                    LabeledContent("NFT", value: "NOID Names #" + serial)
+                    LabeledContent("Points to", value: L10n.t("This wallet, while it holds the NFT"))
+                }.font(Theme.caption).padding(10).background(Theme.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            case .sitePaid(let origin, let paid, let fee, let total):
+                VStack(spacing: 6) {
+                    if let paid { LabeledContent("Paid", value: noid(paid)) }
+                    if let fee { LabeledContent("Network fee", value: noid(fee)) }
+                    Divider()
+                    LabeledContent("Total from your balance", value: noid(total)).fontWeight(.semibold)
+                    LabeledContent("Asked by", value: SitePaymentLabel.name(origin))
+                }.font(Theme.caption).padding(10).background(Theme.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                if SitePaymentLabel.isSwap(origin) {
+                    Label("Atomic swap with another person: no middleman holds the NOID.", systemImage: "arrow.triangle.2.circlepath").font(Theme.caption).foregroundStyle(Theme.secondary)
+                }
+                if WalletLinkProtocol.appName(origin) != nil {
+                    Label("A desktop app names itself; this wallet can't check that name.", systemImage: "desktopcomputer").font(Theme.caption).foregroundStyle(.orange)
+                }
             }
         }
     }
@@ -369,10 +489,26 @@ enum HistoryExplain {
             case .nftSold(let price, let art, let net):
                 let what = art.map { "#" + $0.serial } ?? L10n.t("an NFT you listed")
                 return L10n.f("A buyer bought %@. The NFT went to them and %@ arrived in your wallet.", what, noid(net ?? price) ?? "")
+            case .nameOrder(let name, let paid, let fee, _):
+                let what = name.map { "@" + $0 } ?? L10n.t("a NOID name")
+                if let fee { return L10n.f("You paid %@ for %@ and a %@ network fee.", noid(paid) ?? "", what, noid(fee) ?? "") }
+                return L10n.f("You paid %@ for %@.", noid(paid) ?? "", what)
+            case .nameRefund(_, let amount):
+                return L10n.f("A NOID Names order was refunded: %@ came back (the network fee was taken from it).", noid(amount) ?? "")
+            case .nameFee(_, let amount):
+                return L10n.f("%@ from NOID Names fees arrived in this wallet.", noid(amount) ?? "")
+            case .nameReceived(let name, let serial):
+                return L10n.f("Your NOID name %@ arrived as NOID Names #%@. Payments to that name now come to this wallet while it holds the NFT.", "@" + name, serial)
+            case .sitePaid(let origin, let paid, _, let total):
+                if SitePaymentLabel.isSwap(origin) {
+                    return L10n.f("%@ asked this wallet for %@ for an atomic swap. It waits in the swap's lock until the other side completes, or comes back to this wallet after the swap's deadline.",
+                                  SitePaymentLabel.name(origin), noid(paid ?? total) ?? "")
+                }
+                return L10n.f("%@ asked this wallet for a payment of %@, and you approved it.", SitePaymentLabel.name(origin), noid(paid ?? total) ?? "")
             }
         }
         if row["coinbase"] as? Bool == true { return L10n.t("A mining reward paid to this wallet.") }
-        if let id = row["txid"] as? String, StakingRewards.isReward(id) { return L10n.t("A staking reward from the O1 Network Fund.") }
+        if StakingRewards.isReward(row: row) { return L10n.t("A staking reward from the O1 Network Fund.") }
         switch row["local_kind"] as? String {
         case "Stake":
             if let units = row["stake_units"] as? String, let shown = Amounts.format(units), let unlock = row["stake_unlock"] as? String {
@@ -460,3 +596,69 @@ struct TransactionExplainView: View {
     }
 }
 
+
+
+// MARK: - Build 119: names and site-payment helpers
+
+enum SitePaymentLabel {
+    /// The swap app's id (website handoff 19 Dec). Its NOID goes into a swap lock, not to a shop.
+    static func isSwap(_ origin: String) -> Bool { origin == "app:no1dswap" }
+    static func name(_ origin: String) -> String { WalletLinkProtocol.displayName(origin) }
+}
+
+/// A NOID name's own picture: `/api/names/<name>` gives the metadata hash, and the bytes are shown only if they
+/// hash to it. Nothing loads in Parano1d mode or with pictures off; the @ mark shows instead.
+struct NamePictureIcon: View {
+    let name: String
+    var size: CGFloat = 32
+    @EnvironmentObject private var wallet: WalletState
+    @AppStorage("externalMedia") private var artwork = true
+    @State private var image: UIImage?
+    var body: some View {
+        Group {
+            if let image { Image(uiImage: image).resizable().scaledToFill() }
+            else { Image(systemName: "at").font(.system(size: size * 0.45, weight: .semibold)).foregroundStyle(Theme.mint)
+                .frame(maxWidth: .infinity, maxHeight: .infinity).background(Theme.soft) }
+        }
+        .frame(width: size, height: size).clipShape(RoundedRectangle(cornerRadius: size * 0.22, style: .continuous))
+        .task(id: name) {
+            guard artwork, !wallet.locked, !wallet.offlineMode, image == nil,
+                  let record = try? await NameResolver.shared.lookup(name),
+                  let data = await NameResolver.shared.image(record.metadataHash) else { return }
+            image = UIImage(data: data)
+        }
+    }
+}
+
+/// The header of a name order or refund card: the name's picture when known, and what the row is.
+struct NameHistoryHeader: View {
+    let name: String?
+    let title: String
+    var body: some View {
+        HStack(spacing: 12) {
+            if let name { NamePictureIcon(name: name, size: 48) }
+            else { Image(systemName: "at").font(.title3.weight(.semibold)).foregroundStyle(Theme.mint).frame(width: 48, height: 48).background(Circle().fill(Theme.soft)) }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(Theme.caption2).foregroundStyle(Theme.secondary)
+                Text(name.map { "@" + $0 } ?? L10n.t("NOID name")).font(Theme.headline)
+            }
+            Spacer(minLength: 0)
+        }
+    }
+}
+
+/// A names row's icon: the @ mark with a small direction badge, or the name's own picture when the row names one.
+struct NameRowIcon: View {
+    let name: String?
+    let badge: String
+    var body: some View {
+        Group {
+            if let name { NamePictureIcon(name: name, size: 32) }
+            else { Image(systemName: "at").font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.mint).frame(width: 32, height: 32).background(Circle().fill(Theme.soft)) }
+        }
+        .overlay(alignment: .bottomTrailing) {
+            Image(systemName: badge).font(.system(size: 8, weight: .bold)).foregroundStyle(Theme.background)
+                .padding(3).background(Circle().fill(Theme.mint)).offset(x: 4, y: 4)
+        }
+    }
+}

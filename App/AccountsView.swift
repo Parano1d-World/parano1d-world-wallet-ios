@@ -100,7 +100,12 @@ struct AccountsView: View {
                 HStack(spacing: 10) {
                     Image(systemName: "key").foregroundStyle(Theme.mint)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(profile.name).font(Theme.headline).foregroundStyle(Theme.text)
+                        HStack(spacing: 6) {
+                            levelChip("KEY")
+                            Text(profile.name).font(Theme.headline).foregroundStyle(Theme.text)
+                            Button { nameDraft = profile.name; editingRoot = profile } label: { Image(systemName: "pencil").font(.caption) }
+                                .buttonStyle(.plain).foregroundStyle(Theme.mint).disabled(working).accessibilityLabel(L10n.f("Rename key %@", profile.name))
+                        }
                         Text(Self.walletCount(profile.accounts.count)).font(Theme.caption).foregroundStyle(Theme.secondary)
                     }
                     Spacer()
@@ -109,7 +114,7 @@ struct AccountsView: View {
                     // Open, rename and default are now right on the key, not only under Organize and manage.
                     Menu {
                         if let first = profile.accounts.first { Button { openOther(root: profile.address, account: first) } label: { Label("Open this key", systemImage: "arrow.right.circle") } }
-                        Button { nameDraft = profile.name; editingRoot = profile } label: { Label("Rename", systemImage: "pencil") }
+                        Button { nameDraft = profile.name; editingRoot = profile } label: { Label("Rename key", systemImage: "pencil") }
                         if profile.address != wallet.localWallet?.defaultRoot {
                             Button { setDefault(profile.address) } label: { Label("Open at launch if the last wallet is gone", systemImage: "star") }
                         }
@@ -238,12 +243,12 @@ struct AccountsView: View {
             HStack(alignment: .center, spacing: 12) {
                 Image(systemName: "key.fill").font(.title3).foregroundStyle(Theme.mint)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Total under this key").font(Theme.headline)
+                    HStack(spacing: 6) { levelChip("KEY"); Text("Total under this key").font(Theme.headline) }
                     HStack(spacing: 6) {
                         Text(keyLine).font(Theme.caption).foregroundStyle(Theme.secondary)
                         if let profile = wallet.localWallet?.profiles.first(where: { $0.address == wallet.localWallet?.selectedRoot }) {
                             Button { nameDraft = profile.name; editingRoot = profile } label: { Image(systemName: "pencil").font(.caption) }
-                                .buttonStyle(.plain).foregroundStyle(Theme.mint).disabled(working).accessibilityLabel("Rename this master key")
+                                .buttonStyle(.plain).foregroundStyle(Theme.mint).disabled(working).accessibilityLabel(L10n.f("Rename key %@", profile.name))
                         }
                     }
                 }
@@ -257,6 +262,16 @@ struct AccountsView: View {
                 Text("Counts the wallets this phone has verified so far. Open a wallet to verify its balance.").font(Theme.caption).foregroundStyle(Theme.secondary)
             }
         }
+    }
+    /// Build 119 (owner, 19 Dec: "more clear what you are naming"): a small level label, KEY or WALLET.
+    @ViewBuilder private func levelChip(_ text: String) -> some View {
+        Text(L10n.t(text)).font(.system(size: 9, weight: .bold)).tracking(0.6).padding(.horizontal, 6).padding(.vertical, 2)
+            .foregroundStyle(Theme.secondary).overlay(Capsule().stroke(Theme.secondary.opacity(0.5), lineWidth: 1))
+            .accessibilityHidden(true)
+    }
+    /// Names that were never chosen by the person: the key can take its only wallet's name in one tap.
+    static func isDefaultKeyName(_ name: String) -> Bool {
+        name.range(of: #"^(Wallet \d+|Main wallet|Main)$"#, options: .regularExpression) != nil
     }
     @ViewBuilder private func badge(_ text: String, strong: Bool) -> some View {
         Text(text).font(Theme.caption2.weight(.semibold)).padding(.horizontal, 10).padding(.vertical, 4)
@@ -277,6 +292,8 @@ struct AccountsView: View {
     @State private var removingRoot: WalletProfile?
     @State private var removingAccount: WalletAccount?
     @State private var editingRoot: WalletProfile?
+    /// Build 119: after naming a key's only wallet, offer the same name for a key that still has its default name.
+    @State private var keyNameOffer: (root: String, keyName: String, name: String)?
     @State private var editingAccount: WalletAccount?
     @State private var nameDraft = ""
     @State private var orderTick = 0
@@ -336,9 +353,9 @@ struct AccountsView: View {
                         // inside it work on their own.
                         Group {
                             VStack(alignment: .leading, spacing: 8) {
-                                HStack(spacing: 8) { Text(account.name).font(Theme.headline)
+                                HStack(spacing: 8) { levelChip("WALLET"); Text(account.name).font(Theme.headline)
                                     Button { nameDraft = account.name; editingAccount = account } label: { Image(systemName: "pencil").font(.subheadline) }
-                                        .buttonStyle(.plain).foregroundStyle(Theme.mint).disabled(working).accessibilityLabel("Rename " + account.name)
+                                        .buttonStyle(.plain).foregroundStyle(Theme.mint).disabled(working).accessibilityLabel(L10n.f("Rename wallet %@", account.name))
                                     Spacer()
                                     if switching == account.index && working { ProgressView().tint(Theme.mint) }
                                     else if current { badge("Open", strong: true) }
@@ -389,16 +406,23 @@ struct AccountsView: View {
         .alert("Couldn't finish that", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
             Button("OK", role: .cancel) {}
         } message: { Text(failure ?? "") }
-        .alert("Rename master-key wallet", isPresented: Binding(get: { editingRoot != nil }, set: { if !$0 { editingRoot = nil } })) {
-            TextField("Wallet name", text: $nameDraft)
+        .alert("Rename master key", isPresented: Binding(get: { editingRoot != nil }, set: { if !$0 { editingRoot = nil } })) {
+            TextField("Key name", text: $nameDraft)
             Button("Cancel", role: .cancel) { editingRoot = nil }
             Button("Save") { if let profile = editingRoot { renameRoot(profile.address, name: nameDraft) }; editingRoot = nil }
-        } message: { Text("The name is saved only on this device. Your master key and address stay the same.") }
-        .alert("Rename account", isPresented: Binding(get: { editingAccount != nil }, set: { if !$0 { editingAccount = nil } })) {
-            TextField("Account name", text: $nameDraft)
+        } message: { Text(editingRoot.map(keyRenameMessage) ?? "") }
+        .alert("Rename wallet", isPresented: Binding(get: { editingAccount != nil }, set: { if !$0 { editingAccount = nil } })) {
+            TextField("Wallet name", text: $nameDraft)
             Button("Cancel", role: .cancel) { editingAccount = nil }
             Button("Save") { if let account = editingAccount { renameAccount(account.index, name: nameDraft) }; editingAccount = nil }
-        } message: { Text("The name is saved only on this device. Its account index and address stay the same.") }
+        } message: { Text(editingAccount.map(walletRenameMessage) ?? "") }
+        .confirmationDialog(keyNameOffer.map { L10n.f("Also call the key \u{201C}%@\u{201D}?", $0.name) } ?? "",
+                            isPresented: Binding(get: { keyNameOffer != nil }, set: { if !$0 { keyNameOffer = nil } }), titleVisibility: .visible) {
+            if let offer = keyNameOffer {
+                Button("Yes") { renameRoot(offer.root, name: offer.name); keyNameOffer = nil }
+                Button(L10n.f("Keep \u{201C}%@\u{201D}", offer.keyName), role: .cancel) { keyNameOffer = nil }
+            }
+        } message: { Text("This key holds only this wallet. Names never change addresses, keys or backups.") }
         .sheet(isPresented: $reorderingAccounts) {
             NavigationStack {
                 List {
@@ -451,6 +475,7 @@ struct AccountsView: View {
                 Button { selectRoot(profile.address) } label: {
                     VStack(alignment: .leading, spacing: 6) {
                         HStack(spacing: 6) {
+                            levelChip("KEY")
                             Text(profile.name).font(Theme.headline)
                             if profile.address == wallet.localWallet?.selectedRoot { Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.mint) }
                         }
@@ -460,7 +485,7 @@ struct AccountsView: View {
                     }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                 }.buttonStyle(.plain).disabled(working)
                 if showManagement { Menu {
-                    Button("Rename") { nameDraft = profile.name; editingRoot = profile }
+                    Button("Rename key") { nameDraft = profile.name; editingRoot = profile }
                     if profile.address != wallet.localWallet?.defaultRoot && !profile.hidden {
                         Button("Set as default") { setDefault(profile.address) }
                     }
@@ -495,6 +520,16 @@ struct AccountsView: View {
             let summary = try await WalletVault.shared.selectAccount(index, context: context)
             guard valid(token) else { return }; wallet.apply(summary); dismiss()
         }
+    }
+    private func keyRenameMessage(_ profile: WalletProfile) -> String {
+        let wallets = profile.address == wallet.localWallet?.selectedRoot ? wallet.accounts : profile.accounts
+        let listed = wallets.prefix(3).map { $0.name + " (" + SaveableAddress.shortened($0.address) + ")" }.joined(separator: ", ")
+        let holds = wallets.count == 1 ? L10n.f("This key holds 1 wallet: %@.", listed) : L10n.f("This key holds %@ wallets: %@.", String(wallets.count), listed + (wallets.count > 3 ? "…" : ""))
+        return holds + " " + L10n.t("The key's backup is unchanged. Names never change addresses, keys or backups.")
+    }
+    private func walletRenameMessage(_ account: WalletAccount) -> String {
+        let key = wallet.localWallet?.profiles.first(where: { $0.address == wallet.localWallet?.selectedRoot })?.name ?? ""
+        return L10n.f("This address: %@, under the key %@.", SaveableAddress.shortened(account.address), key) + " " + L10n.t("Names never change addresses, keys or backups.")
     }
     private func renameRoot(_ root: String, name: String) {
         perform { token in
@@ -534,6 +569,12 @@ struct AccountsView: View {
             guard valid(token) else { return }
             let summary = try await WalletVault.shared.renameAccount(index, to: name, context: context)
             guard valid(token) else { return }; wallet.apply(summary)
+            let clean = name.trimmingCharacters(in: .whitespacesAndNewlines)
+            if wallet.accounts.count == 1, !clean.isEmpty,
+               let key = wallet.localWallet?.profiles.first(where: { $0.address == wallet.localWallet?.selectedRoot }),
+               Self.isDefaultKeyName(key.name), key.name != clean {
+                keyNameOffer = (key.address, key.name, clean)
+            }
         }
     }
     private func selectRoot(_ root: String) {
