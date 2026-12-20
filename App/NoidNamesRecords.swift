@@ -1,0 +1,639 @@
+import SwiftUI
+import CryptoKit
+
+// Build 120 (website handoff 19 Dec, kit 0116; owner: "maximize this functionality"): NOID Names records, profiles,
+// subnames and badges. Display first: a record is shown as proved, or used for a payment, only after this phone has
+// checked the name's holder on its own node and the records' proof payment came from that holder and is in a block.
+// This edition shows names, profiles and records and lets holders edit records; it never sells names or shows prices.
+
+// MARK: - Chain address format checks (port of sdk/noid-names-records.js checkAddress)
+
+enum ChainAddress {
+    static let chains: [(key: String, label: String)] = [("btc", "Bitcoin"), ("eth", "Ethereum & EVM chains"), ("sol", "Solana"),
+                                                         ("trx", "Tron"), ("ltc", "Litecoin"), ("doge", "Dogecoin"), ("xrp", "XRP")]
+    static func label(_ chain: String) -> String { chains.first { $0.key == chain }?.label ?? chain }
+
+    private static let b58 = Array("123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz")
+    private static let xrp58 = Array("rpshnaf39wBUDNEGHJKLM4PQRST7VWXYZ2bcdeCg65jkm8oFqi1tuvAxyz")
+    private static let bech = Array("qpzry9x8gf2tvdw0s3jn54khce6mua7l")
+
+    static func sha256(_ d: [UInt8]) -> [UInt8] { Array(SHA256.hash(data: Data(d))) }
+
+    static func base58Decode(_ s: String, alphabet: [Character] = b58) -> [UInt8]? {
+        guard !s.isEmpty, s.count <= 120 else { return nil }
+        var bytes: [UInt8] = []                       // big number, little-endian base 256
+        for c in s {
+            guard let digit = alphabet.firstIndex(of: c) else { return nil }
+            var carry = digit
+            for i in 0..<bytes.count { carry += Int(bytes[i]) * 58; bytes[i] = UInt8(carry & 0xff); carry >>= 8 }
+            while carry > 0 { bytes.append(UInt8(carry & 0xff)); carry >>= 8 }
+        }
+        let zeros = s.prefix { $0 == alphabet[0] }.count
+        return [UInt8](repeating: 0, count: zeros) + bytes.reversed()
+    }
+    static func base58Check(_ s: String, alphabet: [Character] = b58) -> [UInt8]? {
+        guard let d = base58Decode(s, alphabet: alphabet), d.count >= 5 else { return nil }
+        let body = Array(d.dropLast(4))
+        return Array(sha256(sha256(body)).prefix(4)) == Array(d.suffix(4)) ? body : nil
+    }
+    private static func bech32Decode(_ input: String) -> (hrp: String, data: [Int], kind: String)? {
+        guard input == input.lowercased() || input == input.uppercased() else { return nil }
+        let s = input.lowercased()
+        guard let pos = s.lastIndex(of: "1") else { return nil }
+        let p = s.distance(from: s.startIndex, to: pos)
+        guard p >= 1, p + 7 <= s.count, s.count <= 90 else { return nil }
+        let hrp = String(s[..<pos])
+        var data: [Int] = []
+        for c in s[s.index(after: pos)...] { guard let i = bech.firstIndex(of: c) else { return nil }; data.append(i) }
+        let gen: [UInt32] = [0x3b6a57b2, 0x26508e6d, 0x1ea119fa, 0x3d4233dd, 0x2a1462b3]
+        var chk: UInt32 = 1
+        let values = hrp.unicodeScalars.map { Int($0.value >> 5) } + [0] + hrp.unicodeScalars.map { Int($0.value & 31) } + data
+        for v in values {
+            let top = chk >> 25
+            chk = ((chk & 0x1ffffff) << 5) ^ UInt32(v)
+            for i in 0..<5 where (top >> UInt32(i)) & 1 == 1 { chk ^= gen[i] }
+        }
+        let kind = chk == 1 ? "bech32" : chk == 0x2bc830a3 ? "bech32m" : nil
+        guard let kind else { return nil }
+        return (hrp, Array(data.dropLast(6)), kind)
+    }
+    private static func segwit(_ s: String, hrp: String) -> String? {
+        guard let d = bech32Decode(s), d.hrp == hrp, !d.data.isEmpty else { return nil }
+        let version = d.data[0]
+        var acc = 0, bits = 0, program: [UInt8] = []
+        for v in d.data.dropFirst() {
+            acc = (acc << 5) | v; bits += 5
+            while bits >= 8 { bits -= 8; program.append(UInt8((acc >> bits) & 0xff)) }
+            acc &= (1 << bits) - 1
+        }
+        if bits >= 5 || (acc & ((1 << bits) - 1)) != 0 { return nil }
+        guard version <= 16, (2...40).contains(program.count) else { return nil }
+        if version == 0 && (d.kind != "bech32" || (program.count != 20 && program.count != 32)) { return nil }
+        if version != 0 && d.kind != "bech32m" { return nil }
+        return s.lowercased()
+    }
+    private static func legacy(_ s: String, versions: [UInt8]) -> String? {
+        guard let b = base58Check(s), b.count == 21, versions.contains(b[0]) else { return nil }
+        return s
+    }
+
+    // Keccak-256 (the Ethereum variant, padding 0x01), for EIP-55 checksums.
+    private static let rc: [UInt64] = [0x1, 0x8082, 0x800000000000808a, 0x8000000080008000, 0x808b, 0x80000001, 0x8000000080008081,
+        0x8000000000008009, 0x8a, 0x88, 0x80008009, 0x8000000a, 0x8000808b, 0x800000000000008b, 0x8000000000008089, 0x8000000000008003,
+        0x8000000000008002, 0x8000000000000080, 0x800a, 0x800000008000000a, 0x8000000080008081, 0x8000000000008080, 0x80000001, 0x8000000080008008]
+    private static let rot: [UInt64] = [0, 1, 62, 28, 27, 36, 44, 6, 55, 20, 3, 10, 43, 25, 39, 41, 45, 15, 21, 8, 18, 2, 61, 56, 14]
+    static func keccak256(_ input: [UInt8]) -> [UInt8] {
+        let rate = 136
+        var p = input; p.append(0x01)
+        while p.count % rate != 0 { p.append(0) }
+        p[p.count - 1] ^= 0x80
+        var s = [UInt64](repeating: 0, count: 25)
+        func rotl(_ x: UInt64, _ n: UInt64) -> UInt64 { n == 0 ? x : (x << n) | (x >> (64 - n)) }
+        for o in stride(from: 0, to: p.count, by: rate) {
+            for i in 0..<(rate / 8) {
+                var v: UInt64 = 0
+                for k in (0..<8).reversed() { v = (v << 8) | UInt64(p[o + 8 * i + k]) }
+                s[i] ^= v
+            }
+            for round in 0..<24 {
+                var c = [UInt64](repeating: 0, count: 5)
+                for x in 0..<5 { c[x] = s[x] ^ s[x + 5] ^ s[x + 10] ^ s[x + 15] ^ s[x + 20] }
+                for x in 0..<5 { let d = c[(x + 4) % 5] ^ rotl(c[(x + 1) % 5], 1); for y in stride(from: 0, to: 25, by: 5) { s[x + y] ^= d } }
+                var b = [UInt64](repeating: 0, count: 25)
+                for x in 0..<5 { for y in 0..<5 { b[y + 5 * ((2 * x + 3 * y) % 5)] = rotl(s[x + 5 * y], rot[x + 5 * y]) } }
+                for x in 0..<5 { for y in 0..<5 { s[x + 5 * y] = b[x + 5 * y] ^ (~b[(x + 1) % 5 + 5 * y] & b[(x + 2) % 5 + 5 * y]) } }
+                s[0] ^= rc[round]
+            }
+        }
+        var out: [UInt8] = []
+        for i in 0..<4 { var v = s[i]; for _ in 0..<8 { out.append(UInt8(v & 0xff)); v >>= 8 } }
+        return out
+    }
+    static func eip55(_ address: String) -> String {
+        let body = String(address.dropFirst(2)).lowercased()
+        let hash = keccak256(Array(body.utf8)).map { String(format: "%02x", $0) }.joined()
+        let h = Array(hash)
+        return "0x" + String(body.enumerated().map { i, c in
+            ("a"..."f").contains(c) && Int(String(h[i]), radix: 16)! >= 8 ? Character(c.uppercased()) : c
+        })
+    }
+    /// The address in its checked form, or nil when it isn't a valid address for that chain. A format check only:
+    /// nothing is looked up on that chain.
+    static func check(_ chain: String, _ input: String) -> String? {
+        let s = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !s.isEmpty, s.count <= 100 else { return nil }
+        switch chain {
+        case "btc": return s.lowercased().hasPrefix("bc1") ? segwit(s, hrp: "bc") : legacy(s, versions: [0x00, 0x05])
+        case "ltc": return s.lowercased().hasPrefix("ltc1") ? segwit(s, hrp: "ltc") : legacy(s, versions: [0x30, 0x32, 0x05])
+        case "doge": return legacy(s, versions: [0x1e, 0x16])
+        case "eth":
+            guard s.range(of: "^0x[0-9a-fA-F]{40}$", options: .regularExpression) != nil else { return nil }
+            let checked = eip55(s), body = String(s.dropFirst(2))
+            return body == body.lowercased() || body == body.uppercased() || s == checked ? checked : nil
+        case "sol":
+            guard s.range(of: "^[1-9A-HJ-NP-Za-km-z]{32,44}$", options: .regularExpression) != nil,
+                  let d = base58Decode(s), d.count == 32 else { return nil }
+            return s
+        case "trx":
+            guard s.hasPrefix("T"), let b = base58Check(s), b.count == 21, b[0] == 0x41 else { return nil }
+            return s
+        case "xrp":
+            guard s.hasPrefix("r"), let b = base58Check(s, alphabet: xrp58), b.count == 21, b[0] == 0 else { return nil }
+            return s
+        default: return nil
+        }
+    }
+}
+
+// MARK: - Records (port of the rules in cleanRecords for the fields shown and edited here)
+
+enum NameRecordRules {
+    static let social: [(key: String, label: String, rule: String)] = [
+        ("x", "X", "^[A-Za-z0-9_]{1,15}$"), ("telegram", "Telegram", "^[A-Za-z][A-Za-z0-9_]{4,31}$"),
+        ("discord", "Discord", "^[a-z0-9_.]{2,32}$"), ("github", "GitHub", "^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$")]
+    static func socialOK(_ kind: String, _ value: String) -> Bool {
+        guard let rule = social.first(where: { $0.key == kind })?.rule else { return false }
+        return value.range(of: rule, options: .regularExpression) != nil
+    }
+    static func socialLink(_ kind: String, _ user: String) -> URL? {
+        guard let u = user.addingPercentEncoding(withAllowedCharacters: .alphanumerics.union(CharacterSet(charactersIn: "_-."))) else { return nil }
+        switch kind {
+        case "x": return URL(string: "https://x.com/" + u)
+        case "telegram": return URL(string: "https://t.me/" + u)
+        case "github": return URL(string: "https://github.com/" + u)
+        default: return nil
+        }
+    }
+    private static let controls = CharacterSet(charactersIn: Unicode.Scalar(UInt8(0))...Unicode.Scalar(UInt8(0x1f)))
+        .union(CharacterSet(charactersIn: Unicode.Scalar(UInt8(0x7f))...Unicode.Scalar(UInt8(0x9f))))
+        .union(CharacterSet(charactersIn: "\u{200b}\u{200c}\u{200d}\u{200e}\u{200f}\u{202a}\u{202b}\u{202c}\u{202d}\u{202e}\u{2066}\u{2067}\u{2068}\u{2069}\u{feff}"))
+    static func plainText(_ value: String, max: Int) -> String? {
+        let t = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty, t.count <= max, t.rangeOfCharacter(from: controls) == nil else { return nil }
+        return t
+    }
+    static func httpsURL(_ value: String) -> String? {
+        guard let u = URL(string: value.trimmingCharacters(in: .whitespacesAndNewlines)), u.scheme == "https",
+              u.user == nil, u.password == nil, let host = u.host, host.contains("."), u.absoluteString.count <= 200 else { return nil }
+        return u.absoluteString
+    }
+    static func emailOK(_ value: String) -> Bool {
+        value.count <= 100 && value.range(of: #"^[^\s@<>"']{1,64}@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$"#, options: .regularExpression) != nil
+    }
+}
+
+/// The records a resolver answer carries, kept only in their checked form; anything malformed is dropped.
+struct NameRecordSet: Equatable {
+    var addresses: [String: String] = [:]
+    var social: [String: String] = [:]
+    var url: String?
+    var description: String?
+    var location: String?
+    var email: String?
+    var primary = false
+    var subnames: [String: String] = [:]
+    var links: [(label: String, url: String)] = []
+    var avatar: (collection: String, serial: String)?
+    /// Fields this edition doesn't edit (subnames, links, picture, splits, chat and the rest), kept exactly as they are
+    /// when the holder saves the fields edited here.
+    var untouched: [String: Any] = [:]
+    var isEmpty: Bool { addresses.isEmpty && social.isEmpty && url == nil && description == nil && location == nil && email == nil && subnames.isEmpty && links.isEmpty && avatar == nil }
+
+    static func == (a: NameRecordSet, b: NameRecordSet) -> Bool {
+        a.addresses == b.addresses && a.social == b.social && a.url == b.url && a.description == b.description && a.location == b.location &&
+        a.email == b.email && a.primary == b.primary && a.subnames == b.subnames && a.links.map(\.url) == b.links.map(\.url) &&
+        a.avatar?.serial == b.avatar?.serial
+    }
+
+    init() {}
+    init(_ raw: [String: Any]) {
+        for (chain, v) in raw["addresses"] as? [String: Any] ?? [:] {
+            if let text = v as? String, let ok = ChainAddress.check(chain, text) { addresses[chain] = ok }
+        }
+        for (kind, v) in raw["social"] as? [String: Any] ?? [:] {
+            if let text = v as? String, NameRecordRules.socialOK(kind, text) { social[kind] = text }
+        }
+        url = (raw["url"] as? String).flatMap(NameRecordRules.httpsURL)
+        description = (raw["description"] as? String).flatMap { NameRecordRules.plainText($0, max: 160) }
+        location = (raw["location"] as? String).flatMap { NameRecordRules.plainText($0, max: 60) }
+        email = (raw["email"] as? String).flatMap { NameRecordRules.emailOK($0) ? $0 : nil }
+        primary = raw["primary"] as? Bool == true
+        for (label, v) in raw["subnames"] as? [String: Any] ?? [:] {
+            if label.range(of: "^[a-z0-9_]{1,20}$", options: .regularExpression) != nil, let a = v as? String, AddressValidator.valid(a) { subnames[label] = a }
+        }
+        for case let l as [String: Any] in (raw["links"] as? [Any] ?? []).prefix(10) {
+            if let label = (l["label"] as? String).flatMap({ NameRecordRules.plainText($0, max: 40) }),
+               let u = (l["url"] as? String).flatMap(NameRecordRules.httpsURL) { links.append((label: label, url: u)) }
+        }
+        func nft(_ v: Any?) -> (collection: String, serial: String)? {
+            guard let d = v as? [String: Any], let c = (d["collectionId"] as? String)?.lowercased(), NameRecord.hex64(c) else { return nil }
+            let serial = (d["serial"] as? String) ?? (d["serial"] as? NSNumber)?.stringValue ?? ""
+            return serial.range(of: "^[0-9]{1,12}$", options: .regularExpression) != nil ? (collection: c, serial: serial) : nil
+        }
+        avatar = nft(raw["avatar"])
+        let edited: Set<String> = ["addresses", "social", "url", "description", "location", "email", "primary"]
+        for (key, value) in raw where !edited.contains(key) { untouched[key] = value }
+    }
+    /// The edited fields plus everything this edition doesn't edit, for `/api/names/records`.
+    func payload() -> [String: Any] {
+        var out = untouched
+        if !addresses.isEmpty { out["addresses"] = addresses }
+        if !social.isEmpty { out["social"] = social }
+        if let url { out["url"] = url }
+        if let description { out["description"] = description }
+        if let location { out["location"] = location }
+        if let email { out["email"] = email }
+        if primary { out["primary"] = true }
+        return out
+    }
+}
+
+/// The records' proof: a payment from the holding wallet, in a block.
+struct NameRecordsProof: Equatable {
+    let txid: String
+    let height: UInt64
+    let from: String
+    init?(_ raw: Any?) {
+        guard let d = raw as? [String: Any], let txid = (d["txid"] as? String)?.lowercased(), NameRecord.hex64(txid),
+              let from = d["from"] as? String, AddressValidator.valid(from) else { return nil }
+        self.txid = txid; self.from = from
+        height = (d["height"] as? NSNumber)?.uint64Value ?? 0
+    }
+}
+
+extension NameResolver {
+    /// The resolver's whole answer for a name or a subname (`pay.alex`). Never used without the checks below.
+    func body(_ name: String) async throws -> [String: Any] {
+        guard let url = URL(string: "https://parano1dworld.com/api/names/" + name) else { throw Failure.unavailable }
+        guard !NodeEndpoints.paranoid, !ParanoidNetwork.blocked(url) else { throw Failure.blocked }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 10; request.cachePolicy = .reloadIgnoringLocalCacheData
+        let session = URLSession(configuration: .ephemeral, delegate: RejectRedirects(), delegateQueue: nil)
+        guard let (data, response) = try? await session.data(for: request), let http = response as? HTTPURLResponse else { throw Failure.unavailable }
+        let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        if http.statusCode == 404 { throw json != nil && (http.value(forHTTPHeaderField: "Content-Type") ?? "").lowercased().contains("application/json") ? Failure.notFound : Failure.unavailable }
+        guard http.statusCode == 200, data.count < 128 * 1024, let json else { throw Failure.unavailable }
+        return json
+    }
+}
+
+@MainActor enum NameRecordsCheck {
+    /// The proof payment came from `holder` and is in a block this phone has verified.
+    static func proofOK(_ proof: NameRecordsProof?, holder: String, verifiedHeight: UInt64) async -> Bool {
+        guard let proof, proof.from == holder,
+              let body = await ExplorerClient.shared.transactionBody(proof.txid), let tx = body["tx"] as? [String: Any],
+              tx["inputOwner"] as? String == holder,
+              let height = (tx["height"] as? NSNumber)?.uint64Value, height > 0, height <= verifiedHeight else { return false }
+        return true
+    }
+}
+
+// MARK: - Subnames (`pay.alex`)
+
+enum SubnameRules {
+    /// `pay.alex`, `@pay.alex` → ("pay", "alex").
+    static func split(_ input: String) -> (label: String, parent: String)? {
+        var text = input.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if text.hasPrefix("@") { text.removeFirst() }
+        let parts = text.split(separator: ".", omittingEmptySubsequences: false)
+        guard parts.count == 2, String(parts[0]).range(of: "^[a-z0-9_]{1,20}$", options: .regularExpression) != nil,
+              let parent = NameRules.normalize(String(parts[1])) else { return nil }
+        return (String(parts[0]), parent)
+    }
+}
+
+extension NameCheck {
+    /// A subname is paid only when its parent is checked on this phone's node, the subname was set by that parent's
+    /// holder (records proof), and it points to a valid address.
+    static func verifySubname(_ typed: String, live: LiveData) async throws -> (VerifiedName, parent: VerifiedName) {
+        guard let parts = SubnameRules.split(typed) else { throw Problem.notFound }
+        let label = parts.label, parentName = parts.parent
+        let parent = try await verify(parentName, live: live)
+        let body: [String: Any]
+        do { body = try await NameResolver.shared.body(label + "." + parentName) }
+        catch NameResolver.Failure.notFound { throw Problem.notFound }
+        catch NameResolver.Failure.blocked { throw Problem.blocked }
+        catch { throw Problem.unavailable }
+        guard body["subname"] as? Bool == true, body["parent"] as? String == parentName, body["label"] as? String == label,
+              body["holder"] as? String == parent.address,
+              let target = body["target"] as? String, AddressValidator.valid(target) else { throw Problem.notHeld }
+        guard await NameRecordsCheck.proofOK(NameRecordsProof(body["records_proof"]), holder: parent.address, verifiedHeight: parent.height) else { throw Problem.notHeld }
+        var fields: [String: Any] = ["name": label + "." + parentName, "holder": target, "metadata_hash": parent.record.metadataHash,
+                                     "collection_id": parent.record.collectionID, "serial": parent.record.serial,
+                                     "since_height": NSNumber(value: parent.record.sinceHeight)]
+        if let image = parent.record.imageHash { fields["image"] = image }
+        guard let record = NameRecord(fields, asked: label + "." + parentName) else { throw Problem.unavailable }
+        return (VerifiedName(record: record, height: parent.height), parent)
+    }
+}
+
+// MARK: - Profile
+
+/// A name's profile, in the website's order: picture, tier and serial, holder, badges, records, Pay.
+struct NameProfileView: View {
+    let name: String
+    @EnvironmentObject private var live: LiveData
+    @EnvironmentObject private var wallet: WalletState
+    @AppStorage("externalMedia") private var artwork = true
+    @State private var verified: VerifiedName?
+    @State private var records = NameRecordSet()
+    @State private var proved = false
+    @State private var proofTx: String?
+    @State private var avatarItem: NativeItem?
+    @State private var picture: UIImage?
+    @State private var problem: String?
+    @State private var loading = true
+    @State private var editing = false
+    private func short(_ a: String) -> String { String(a.prefix(9)) + "…" + String(a.suffix(6)) }
+
+    var body: some View {
+        List {
+            if loading { ProgressView("Checking @\(name) on the chain…").themedRow() }
+            if let problem { Text(problem).foregroundStyle(.orange).themedRow() }
+            if let v = verified {
+                Section {
+                    HStack(spacing: 14) {
+                        Group {
+                            if let avatarItem { AssetRowIcon(item: avatarItem, size: 84, enabled: artwork && !wallet.locked, allowNetwork: !wallet.offlineMode) }
+                            else if let picture { Image(uiImage: picture).resizable().scaledToFill() }
+                            else { Image(systemName: "at").font(.largeTitle).foregroundStyle(Theme.mint).frame(maxWidth: .infinity, maxHeight: .infinity).background(Theme.soft) }
+                        }.frame(width: 84, height: 84).clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack(spacing: 4) {
+                                Text("@" + v.record.name).font(.title2.bold())
+                                Image(systemName: "checkmark.seal.fill").foregroundStyle(Theme.mint).accessibilityLabel("Checked on the chain")
+                            }
+                            Text(L10n.t(NameRules.tier(v.record.name)) + " · NOID Names #" + v.record.serial).font(Theme.subheadline).foregroundStyle(Theme.secondary)
+                            Text(short(v.address)).font(.caption.monospaced()).foregroundStyle(Theme.secondary).textSelection(.enabled)
+                        }
+                    }
+                    badges(v)
+                    if let description = records.description, proved { Text(description).font(Theme.body) }
+                    if let location = records.location, proved { Label(location, systemImage: "mappin.and.ellipse").font(Theme.caption).foregroundStyle(Theme.secondary) }
+                    if v.address != wallet.address {
+                        NavigationLink { SendView(initialRecipient: v.address) } label: { ThemedLabel(L10n.f("Pay @%@", v.record.name), systemImage: "arrow.up.right") }
+                    } else {
+                        Button { editing = true } label: { ThemedLabel("Edit records", systemImage: "square.and.pencil") }
+                    }
+                    ShareLink(item: URL(string: "https://parano1dworld.com/@" + v.record.name)!) { ThemedLabel("Share profile", systemImage: "square.and.arrow.up") }
+                }.themedRow()
+                if proved, !records.addresses.isEmpty {
+                    Section {
+                        ForEach(ChainAddress.chains.indices, id: \.self) { i in
+                            let chain = ChainAddress.chains[i]
+                            if let a = records.addresses[chain.key] {
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(chain.label).font(Theme.caption).foregroundStyle(Theme.secondary)
+                                    Text(a).font(.footnote.monospaced()).textSelection(.enabled)
+                                }.contextMenu { Button { UIPasteboard.general.string = a } label: { Label("Copy address", systemImage: "doc.on.doc") } }
+                            }
+                        }
+                    } header: { Text("Other chains") } footer: {
+                        Text(L10n.f("Set by the holder of @%@ · checked for the chain's format, not on that chain.", v.record.name))
+                    }.themedRow()
+                }
+                if proved, !records.social.isEmpty || records.url != nil || !records.links.isEmpty || records.email != nil {
+                    Section("Links") {
+                        ForEach(NameRecordRules.social.indices, id: \.self) { i in
+                            let s = NameRecordRules.social[i]
+                            if let user = records.social[s.key] {
+                                if let link = NameRecordRules.socialLink(s.key, user) { Link(destination: link) { LabeledContent(s.label, value: "@" + user) } }
+                                else { LabeledContent(s.label, value: user) }
+                            }
+                        }
+                        if let url = records.url, let link = URL(string: url) { Link(destination: link) { LabeledContent("Website", value: link.host ?? url) } }
+                        ForEach(records.links.indices, id: \.self) { i in
+                            if let link = URL(string: records.links[i].url) { Link(destination: link) { LabeledContent(records.links[i].label, value: link.host ?? "") } }
+                        }
+                        if let email = records.email { LabeledContent("Email", value: email).textSelection(.enabled) }
+                    }.themedRow()
+                }
+                if proved, !records.subnames.isEmpty {
+                    Section {
+                        ForEach(records.subnames.keys.sorted(), id: \.self) { label in
+                            LabeledContent(label + "." + v.record.name, value: short(records.subnames[label] ?? ""))
+                        }
+                    } header: { Text("Subnames") } footer: { Text(L10n.f("Set by @%@. Each one pays the address shown.", v.record.name)) }.themedRow()
+                }
+                Section {
+                    if proved, let proofTx {
+                        Label("Records proved by a payment from the holder's wallet", systemImage: "checkmark.shield").font(Theme.caption)
+                        Text(proofTx).font(.caption2.monospaced()).foregroundStyle(Theme.secondary).textSelection(.enabled)
+                    } else if !records.isEmpty {
+                        Label("This name has records, but this phone couldn't confirm they were set by its holder, so they aren't shown.", systemImage: "exclamationmark.shield").font(Theme.caption).foregroundStyle(.orange)
+                    } else {
+                        Text("No records set.").font(Theme.caption).foregroundStyle(Theme.secondary)
+                    }
+                }.themedRow()
+            }
+        }
+        .navigationTitle("@" + name).navigationBarTitleDisplayMode(.inline)
+        .scrollContentBackground(.hidden).background(AmbientBackground())
+        .task(id: name) { await load() }
+        .sheet(isPresented: $editing) {
+            if let v = verified { NavigationStack { NameRecordsEditor(name: v.record.name, holder: v.address, current: records) } }
+        }
+    }
+    /// Badges read from this phone's own checks only: the tier, the first 100 serials, and records proved.
+    private func badgeList(_ v: VerifiedName) -> [(String, String)] {
+        let tier = NameRules.tier(v.record.name)
+        var list: [(String, String)] = []
+        if tier == "Legendary" || tier == "Epic" { list.append((tier, "crown")) }
+        if (UInt64(v.record.serial) ?? .max) <= 100 { list.append(("First 100", "1.circle")) }
+        if proved { list.append(("Records proved", "checkmark.shield")) }
+        return list
+    }
+    @ViewBuilder private func badges(_ v: VerifiedName) -> some View {
+        let list = badgeList(v)
+        if !list.isEmpty {
+            HStack(spacing: 6) {
+                ForEach(list.indices, id: \.self) { i in
+                    let b = list[i]
+                    Label(L10n.t(b.0), systemImage: b.1).font(Theme.caption2.weight(.semibold)).padding(.horizontal, 8).padding(.vertical, 4)
+                        .foregroundStyle(Theme.mint).background(Theme.mint.opacity(0.12), in: Capsule())
+                }
+            }
+        }
+    }
+    private func load() async {
+        guard !wallet.locked else { return }
+        loading = true; problem = nil
+        defer { loading = false }
+        do {
+            let v = try await NameCheck.verify(name, live: live)
+            verified = v
+            if artwork, !wallet.offlineMode, let hash = v.record.imageHash, let data = await NameResolver.shared.image(hash) { picture = UIImage(data: data) }
+            guard let body = try? await NameResolver.shared.body(name), body["holder"] as? String == v.address else { return }
+            records = NameRecordSet(body["records"] as? [String: Any] ?? [:])
+            let proof = NameRecordsProof(body["records_proof"])
+            var proofOK = false
+            if !records.isEmpty { proofOK = await NameRecordsCheck.proofOK(proof, holder: v.address, verifiedHeight: v.height) }
+            proved = proofOK
+            proofTx = proved ? proof?.txid : nil
+            // The picture shows only while the holder still holds that NFT, re-checked here.
+            if proved, records.avatar != nil, let held = try? await live.localHoldings(owner: v.address) {
+                func find(_ c: String, _ s: String) -> NativeItem? {
+                    held.items.first { $0.type == "nft" && $0.collection.lowercased() == c && $0.text("serial") == s && $0.text("owner") == v.address }
+                }
+                if let a = records.avatar { avatarItem = find(a.collection, a.serial) }
+            }
+        } catch { problem = error.localizedDescription }
+    }
+}
+
+// MARK: - Editing records (holder only)
+
+/// The holder edits records, the names service answers with an exact proof amount, and this app's own Send review pays
+/// it from this same wallet. The records apply once that payment is in a block. Not a purchase: the proof payment is
+/// how the holder shows they hold the name, since a NOID address can't sign messages.
+struct NameRecordsEditor: View {
+    let name: String
+    let holder: String
+    let current: NameRecordSet
+    @EnvironmentObject private var wallet: WalletState
+    @Environment(\.dismiss) private var dismiss
+    @State private var addresses: [String: String] = [:]
+    @State private var social: [String: String] = [:]
+    @State private var url = ""
+    @State private var about = ""
+    @State private var location = ""
+    @State private var email = ""
+    @State private var primary = false
+    @State private var problem: String?
+    @State private var sending = false
+    @State private var proof: (id: String, payTo: String, amount: String)?
+    @State private var status: String?
+    @State private var started = false
+
+    var body: some View {
+        Form {
+            Section {
+                Text("Records are public. Anyone who looks up @\(name) sees them. Other-chain addresses are checked for their format here, not on their chain.")
+                    .font(Theme.caption).foregroundStyle(Theme.secondary)
+            }.themedRow()
+            Section("Other chains") {
+                ForEach(ChainAddress.chains.indices, id: \.self) { i in
+                    let chain = ChainAddress.chains[i]
+                    TextField(chain.label, text: Binding(get: { addresses[chain.key] ?? "" }, set: { addresses[chain.key] = $0 }))
+                        .textInputAutocapitalization(.never).autocorrectionDisabled().font(.footnote.monospaced())
+                }
+            }.themedRow()
+            Section("Social") {
+                ForEach(NameRecordRules.social.indices, id: \.self) { i in
+                    let s = NameRecordRules.social[i]
+                    TextField(s.label, text: Binding(get: { social[s.key] ?? "" }, set: { social[s.key] = $0 }))
+                        .textInputAutocapitalization(.never).autocorrectionDisabled()
+                }
+            }.themedRow()
+            Section("Profile") {
+                TextField("Website (https://…)", text: $url).textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
+                TextField("Description (160 characters)", text: $about, axis: .vertical)
+                TextField("Location (60 characters)", text: $location)
+                TextField("Email (shown publicly)", text: $email).textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.emailAddress)
+                Toggle("Primary name for this address", isOn: $primary)
+            }.themedRow()
+            if let problem { Text(problem).foregroundStyle(.orange).themedRow() }
+            if let proof {
+                Section {
+                    Text(L10n.f("To save, send exactly %@ NOID from this wallet. It proves you hold @%@; the records apply once it's in a block.", proof.amount, name))
+                        .font(Theme.caption)
+                    NavigationLink { SendView(initialRecipient: proof.payTo, initialAmount: proof.amount, returnsHome: false, fixedAmount: true, fixedRecipient: true) } label: {
+                        ThemedLabel("Review proof payment", systemImage: "checkmark.shield")
+                    }
+                    Button("Check status") { Task { await checkStatus(proof.id) } }
+                    if let status { Text(status).font(Theme.caption).foregroundStyle(Theme.secondary) }
+                }.themedRow()
+            } else {
+                Button { Task { await save() } } label: { Text(sending ? "Preparing…" : "Save records").frame(maxWidth: .infinity) }
+                    .buttonStyle(MintButtonStyle()).disabled(sending || holder != wallet.address).themedRow()
+            }
+        }
+        .navigationTitle("Records for @" + name).navigationBarTitleDisplayMode(.inline)
+        .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } } }
+        .scrollContentBackground(.hidden).background(AmbientBackground())
+        .onAppear {
+            guard !started else { return }
+            started = true
+            addresses = current.addresses; social = current.social; url = current.url ?? ""; about = current.description ?? ""
+            location = current.location ?? ""; email = current.email ?? ""; primary = current.primary
+        }
+    }
+    /// The same rules as the website's `cleanRecords` for these fields; the first problem is named.
+    private func checked() -> NameRecordSet? {
+        var out = current
+        out.addresses = [:]; out.social = [:]
+        for chain in ChainAddress.chains {
+            let v = (addresses[chain.key] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !v.isEmpty else { continue }
+            guard let ok = ChainAddress.check(chain.key, v) else { problem = L10n.f("That is not a valid %@ address.", chain.label); return nil }
+            out.addresses[chain.key] = ok
+        }
+        for s in NameRecordRules.social {
+            var v = (social[s.key] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            if v.hasPrefix("@") { v.removeFirst() }
+            guard !v.isEmpty else { continue }
+            guard NameRecordRules.socialOK(s.key, v) else { problem = L10n.f("That is not a valid %@ username.", s.label); return nil }
+            out.social[s.key] = v
+        }
+        let u = url.trimmingCharacters(in: .whitespacesAndNewlines)
+        if u.isEmpty { out.url = nil } else if let ok = NameRecordRules.httpsURL(u) { out.url = ok } else { problem = L10n.t("The website must be a plain https:// link, 200 characters at most."); return nil }
+        let d = about.trimmingCharacters(in: .whitespacesAndNewlines)
+        if d.isEmpty { out.description = nil } else if let ok = NameRecordRules.plainText(d, max: 160) { out.description = ok } else { problem = L10n.t("The description: 160 characters at most, plain text."); return nil }
+        let l = location.trimmingCharacters(in: .whitespacesAndNewlines)
+        if l.isEmpty { out.location = nil } else if let ok = NameRecordRules.plainText(l, max: 60) { out.location = ok } else { problem = L10n.t("The location: 60 characters at most, plain text."); return nil }
+        let e = email.trimmingCharacters(in: .whitespacesAndNewlines)
+        if e.isEmpty { out.email = nil } else if NameRecordRules.emailOK(e) { out.email = e } else { problem = L10n.t("That is not a valid email address."); return nil }
+        out.primary = primary
+        return out
+    }
+    private func save() async {
+        problem = nil
+        guard holder == wallet.address, !wallet.locked, !wallet.offlineMode else { problem = L10n.t("Open the wallet that holds this name to edit its records."); return }
+        guard let set = checked() else { return }
+        guard let url = URL(string: "https://parano1dworld.com/api/names/records"), !NodeEndpoints.paranoid, !ParanoidNetwork.blocked(url) else {
+            problem = L10n.t("Name lookups are off in Parano1d mode. Use the address instead."); return
+        }
+        sending = true; defer { sending = false }
+        var request = URLRequest(url: url); request.httpMethod = "POST"; request.timeoutInterval = 15
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type"); request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.httpBody = try? JSONSerialization.data(withJSONObject: ["name": name, "holder": holder, "records": set.payload()])
+        let session = URLSession(configuration: .ephemeral, delegate: RejectRedirects(), delegateQueue: nil)
+        guard let (data, response) = try? await session.data(for: request), let body = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            problem = L10n.t("Names can't be looked up right now. Try again shortly."); return
+        }
+        guard (response as? HTTPURLResponse)?.statusCode == 200, let req = body["request"] as? [String: Any] else {
+            problem = (body["error"] as? String).flatMap { NameRecordRules.plainText($0, max: 200) } ?? L10n.t("The names service refused these records."); return
+        }
+        // The proof must be paid from this wallet, to a valid address, for 0.01 NOID plus a small tail.
+        let amountText = (req["amountMicro"] as? String) ?? (req["amountMicro"] as? NSNumber)?.stringValue ?? ""
+        guard let id = req["id"] as? String, (1...80).contains(id.count), id.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") }),
+              let payTo = req["payTo"] as? String, AddressValidator.valid(payTo), payTo != holder,
+              req["from"] as? String == holder,
+              let micro = UInt64(amountText), (10_000...19_999).contains(micro), let shown = Amounts.format(amountText) else {
+            problem = L10n.t("The names service's answer couldn't be checked. Nothing was sent."); return
+        }
+        proof = (id, payTo, shown)
+    }
+    private func checkStatus(_ id: String) async {
+        guard let encoded = id.addingPercentEncoding(withAllowedCharacters: .alphanumerics.union(CharacterSet(charactersIn: "-_"))),
+              let url = URL(string: "https://parano1dworld.com/api/names/records/" + encoded),
+              let body = try? await NameResolver.shared.json(url) else { status = L10n.t("Names can't be looked up right now. Try again shortly."); return }
+        switch body["state"] as? String {
+        case "applied": status = L10n.t("Saved. The records are now on the profile.")
+        case "refused": status = L10n.t("Refused: the payment didn't come from the wallet that holds the name. It is refunded.")
+        case "expired": status = L10n.t("This request expired. Save again for a new proof amount.")
+        default: status = L10n.t("Waiting for the proof payment to be in a block.")
+        }
+    }
+}
+
+extension NameResolver {
+    func json(_ url: URL) async throws -> [String: Any] {
+        guard !NodeEndpoints.paranoid, !ParanoidNetwork.blocked(url) else { throw Failure.blocked }
+        var request = URLRequest(url: url); request.timeoutInterval = 10; request.cachePolicy = .reloadIgnoringLocalCacheData
+        let session = URLSession(configuration: .ephemeral, delegate: RejectRedirects(), delegateQueue: nil)
+        guard let (data, response) = try? await session.data(for: request), (response as? HTTPURLResponse)?.statusCode == 200,
+              data.count < 128 * 1024, let body = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw Failure.unavailable }
+        return body
+    }
+}

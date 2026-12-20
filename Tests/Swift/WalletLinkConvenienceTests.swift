@@ -397,6 +397,35 @@ final class WalletLinkConvenienceTests: XCTestCase {
     /// Build 115: history candidates after the explorer's spend fix, small deposits, and the transaction explainer.
     /// NOID Names: name rules and look-alike folding match the website's names-rules.js; the resolver's answer
     /// is accepted only with every field well formed and the exact name asked.
+    func testNameRecordsChainChecksAndSubnames() {
+        let empty = ChainAddress.keccak256([]).map { String(format: "%02x", $0) }.joined()
+        XCTAssertEqual(empty, "c5d2460186f7233c927e7db2dcc703c0e500b653ca82273b7bfad8045d85a470")
+        XCTAssertEqual(ChainAddress.check("eth", "0x5aaeb6053f3e94c9b9a09f33669435e7ef1beaed"), "0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed")
+        XCTAssertEqual(ChainAddress.check("eth", "0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed"), "0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed")
+        XCTAssertNil(ChainAddress.check("eth", "0x5AAeb6053F3E94C9b9A09f33669435E7Ef1BeAed"))
+        XCTAssertNotNil(ChainAddress.check("btc", "1BvBMSEYstWetqTFn5Au4m4GFg7xJaNVN2"))
+        XCTAssertNotNil(ChainAddress.check("btc", "3J98t1WpEZ73CNmQviecrnyiWrnqRhWNLy"))
+        XCTAssertNotNil(ChainAddress.check("btc", "bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq"))
+        XCTAssertNotNil(ChainAddress.check("btc", "bc1p5d7rjq7g6rdk2yhzks9smlaqtedr4dekq08ge8ztwac72sfr9rusxg3297"))
+        XCTAssertNil(ChainAddress.check("btc", "1BvBMSEYstWetqTFn5Au4m4GFg7xJaNVN3"))
+        XCTAssertNil(ChainAddress.check("btc", "bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdx"))
+        XCTAssertNotNil(ChainAddress.check("sol", "11111111111111111111111111111111"))
+        XCTAssertNotNil(ChainAddress.check("xrp", "rHb9CJAWyB4rj91VRWn96DkukG4bwdtyTh"))
+        XCTAssertNil(ChainAddress.check("xrp", "rHb9CJAWyB4rj91VRWn96DkukG4bwdtyTi"))
+        XCTAssertEqual(SubnameRules.split("@Pay.Noid_Fan")?.label, "pay")
+        XCTAssertEqual(SubnameRules.split("pay.noid_fan")?.parent, "noid_fan")
+        XCTAssertNil(SubnameRules.split("a.b.c"))
+        XCTAssertEqual(NameRules.typedName("@pay.noid_fan"), "pay.noid_fan")
+        let set = NameRecordSet(["addresses": ["eth": "0x5aaeb6053f3e94c9b9a09f33669435e7ef1beaed", "btc": "not-an-address"],
+                                 "social": ["x": "noid_fan", "github": "-bad-"], "url": "http://plain.example", "description": "Builder",
+                                 "splits": ["a": 50, "b": 50]])
+        XCTAssertEqual(set.addresses, ["eth": "0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed"])
+        XCTAssertEqual(set.social, ["x": "noid_fan"])
+        XCTAssertNil(set.url)
+        XCTAssertEqual(set.description, "Builder")
+        XCTAssertNotNil(set.payload()["splits"])
+    }
+
     @MainActor func testNamesRowsSitePaymentsAndFundRewards() {
         let id = String(repeating: "cd", count: 32)
         var row: [String: Any] = ["txid": id, "address_received_micronoid": "0", "address_spent_micronoid": "50010000",

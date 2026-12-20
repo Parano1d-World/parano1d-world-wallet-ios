@@ -17,6 +17,8 @@ enum NameRules {
     static func typedName(_ input: String) -> String? {
         let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !AddressValidator.valid(text), text.hasPrefix("@") || !text.lowercased().hasPrefix("o1") else { return nil }
+        // Build 120: a subname, `pay.alex` or `@pay.alex`.
+        if let sub = SubnameRules.split(text) { return sub.label + "." + sub.parent }
         return normalize(text)
     }
     /// The same look-alike folding as the website (rn/m, vv/w, cl/d, 0/o, 1/i/l, 5/s, 8/b, `_`).
@@ -195,6 +197,7 @@ struct NameLookupCard: View {
     @State private var problem: String?
     @State private var checking = false
     @State private var picture: UIImage?
+    @State private var parent: VerifiedName?
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             if let name = NameRules.typedName(typed) {
@@ -204,7 +207,7 @@ struct NameLookupCard: View {
                     ProgressView("Checking @\(name) on the chain…").font(Theme.caption)
                 } else {
                     Button { Task { await check(name) } } label: {
-                        Label("Look up @\(name)", systemImage: "at.circle.fill")
+                        Label(L10n.f("Look up %@", name.contains(".") ? name : "@" + name), systemImage: "at.circle.fill")
                     }.font(Theme.headline)
                     Text("Asks parano1dworld.com who holds this name, then this phone checks the chain itself.")
                         .font(Theme.caption).foregroundStyle(Theme.secondary)
@@ -227,10 +230,14 @@ struct NameLookupCard: View {
                     Image(systemName: "checkmark.seal.fill").foregroundStyle(Theme.mint).accessibilityLabel("Checked on the chain")
                 }
                 Text(String(v.address.prefix(9)) + "…" + String(v.address.suffix(6))).font(.caption.monospaced()).foregroundStyle(Theme.secondary)
-                Text(L10n.f("Name held since block %@", v.record.sinceHeight > 0 ? String(v.record.sinceHeight) : "—")).font(Theme.caption).foregroundStyle(Theme.secondary)
+                if let parent { Text(L10n.f("%@ → set by @%@", v.record.name, parent.record.name)).font(Theme.caption).foregroundStyle(Theme.secondary) }
+                else { Text(L10n.f("Name held since block %@", v.record.sinceHeight > 0 ? String(v.record.sinceHeight) : "—")).font(Theme.caption).foregroundStyle(Theme.secondary) }
             }
             Spacer()
         }.accessibilityElement(children: .combine)
+        NavigationLink { NameProfileView(name: parent?.record.name ?? v.record.name) } label: {
+            Label(L10n.f("View @%@'s profile", parent?.record.name ?? v.record.name), systemImage: "person.crop.circle")
+        }.font(Theme.caption)
         if let look {
             Label(L10n.f("Careful: this looks like @%@, a name you paid before. Check every letter.", look), systemImage: "exclamationmark.triangle.fill")
                 .font(Theme.caption).foregroundStyle(.red)
@@ -250,10 +257,12 @@ struct NameLookupCard: View {
     }
     private func check(_ name: String) async {
         guard !wallet.locked else { return }
-        checking = true; problem = nil; picture = nil
+        checking = true; problem = nil; picture = nil; parent = nil
         defer { checking = false }
         do {
-            let v = try await NameCheck.verify(name, live: live)
+            let v: VerifiedName
+            if name.contains(".") { let found = try await NameCheck.verifySubname(name, live: live); v = found.0; parent = found.parent }
+            else { v = try await NameCheck.verify(name, live: live) }
             guard NameRules.typedName(typed) == name else { return }
             result = v
             if artwork, !wallet.offlineMode, let hash = v.record.imageHash, let data = await NameResolver.shared.image(hash) {
