@@ -14,6 +14,9 @@ struct MoreView: View {
                 NavigationLink { AccountsView() } label: { SettingsLabel(title:"Your wallets",icon:"wallet.pass",tint:SettingsTint.color("wallet")) }.disabled(wallet.localWallet == nil)
                 NavigationLink { SendView(combineCoins: true) } label: { SettingsLabel(title:"Combine coins",subtitle:"Merge small NOID pieces into one",icon:"arrow.triangle.merge",tint:SettingsTint.color("wallet")) }
                     .disabled(wallet.localWallet?.recoveryVerified != true)
+                // Build 125 (owner, 20 Dec): keep two coins so back-to-back payments don't wait for change to confirm.
+                NavigationLink { SendView(combineCoins: true, splitCoins: true) } label: { SettingsLabel(title:"Split coins",subtitle:"Keep two coins so back-to-back sends don't wait",icon:"arrow.triangle.branch",tint:SettingsTint.color("wallet")) }
+                    .disabled(wallet.localWallet?.recoveryVerified != true)
                 NavigationLink { WalletAddressBookView() } label: { SettingsLabel(title:"Address book",icon:"person.crop.rectangle.stack",tint:SettingsTint.color("wallet")) }
                 NavigationLink { ConnectedContactsView() } label: { SettingsLabel(title:"Connected contacts",icon:"person.crop.circle.badge.checkmark",tint:SettingsTint.color("chat")) }
                 NavigationLink { GiftCardsView() } label: { SettingsLabel(title:"Gift cards",icon:"gift",tint:SettingsTint.color("wallet")) }

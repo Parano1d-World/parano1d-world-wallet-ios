@@ -45,6 +45,9 @@ struct SendView:View {
     var initialAmount:String=""
     /// Combine coins (owner, 1 Dec): one Send Max payment to this same wallet, so many small pieces become one.
     var combineCoins=false
+    /// Build 125 (owner, 20 Dec): Split coins. Uses the Combine coins screen (a transfer to this same wallet), but pays
+    /// half of what's free instead of Max, so the wallet ends with two coins and back-to-back payments don't wait.
+    var splitCoins=false
     /// Gift card funding keeps its own screen; every other send returns to Home when it is accepted.
     var returnsHome=true
     /// Build 89/287 (tester report, 13 Dec: a 9,999 NOID card funded with 0.1): gift card funding sends exactly the
@@ -112,6 +115,10 @@ struct SendView:View {
     @State private var busy=false
     @State private var sentFormKey=""
     @State private var error:String?
+    /// Build 125: a payment waiting for a confirming payment's coins to come back (never signed on its own).
+    @State private var queuedSend:QueuedSend?
+    @State private var queuedTriedHeight:UInt64?
+    @AppStorage("send.splitTipShown.v125") private var splitTipShown=false
     @State private var status:String?
     @State private var generation=UUID()
     @State private var visible=false
@@ -387,7 +394,7 @@ struct SendView:View {
                 "\(recipient)|\(amount)|\(sendMax)" != sentFormKey
             await preplanQuietly()
         }
-        .onChange(of:wallet.address){_,_ in clear();if combineCoins,AddressValidator.valid(wallet.address){recipient=wallet.address;sendMax=true};Task{await loadPending();await loadAddresses()}}
+        .onChange(of:wallet.address){_,_ in clear();if combineCoins,AddressValidator.valid(wallet.address){recipient=wallet.address;sendMax = !splitCoins;amount="";fillSplitAmount()};queuedSend=nil;Task{await loadPending();await loadAddresses()}}
         .onChange(of:wallet.locked){_,locked in if locked{clear()}}
         .onChange(of:wallet.offlineMode){_,_ in clear();Task{await loadPending()}}
     }
@@ -423,10 +430,10 @@ struct SendView:View {
         }}
         .task{
             if recipient.isEmpty,AddressValidator.valid(initialRecipient) || NameRules.typedName(initialRecipient) != nil {recipient=initialRecipient}
-            if combineCoins,AddressValidator.valid(wallet.address) {recipient=wallet.address;standardKind = .noid;assetSelection="NOID";sendMax=true;amount=""}
+            if combineCoins,AddressValidator.valid(wallet.address) {recipient=wallet.address;standardKind = .noid;assetSelection="NOID";sendMax = !splitCoins;amount=""}
             if amount.isEmpty,Amounts.parse(initialAmount) != nil {amount=initialAmount}
             if assetSelection == "NOID",initialAsset != "NOID",let item=availableAssets.first(where:{$0.id==initialAsset || $0.sendSelectionID==initialAsset}){assetSelection=item.sendSelectionID}
-            node.transactionFlowActive=tabActive;await loadPending();await loadAddresses();await checkPendingSettlement()
+            node.transactionFlowActive=tabActive;await loadPending();await loadAddresses();await checkPendingSettlement();fillSplitAmount()
             if availableAssets.isEmpty && !wallet.offlineMode && !wallet.address.isEmpty {
                 await live.refreshAndWait(owner:wallet.address,offline:false)
             }
@@ -460,7 +467,11 @@ struct SendView:View {
 
     private func scrollingForm(_ scroll: ScrollViewProxy) -> some View {
         paymentForm
-        .navigationTitle(combineCoins && recipient == wallet.address ? "Combine coins" : "Send").navigationBarTitleDisplayMode(.inline).disabled(wallet.locked)
+        .navigationTitle(combineCoins && recipient == wallet.address ? (splitCoins ? "Split coins" : "Combine coins") : "Send").navigationBarTitleDisplayMode(.inline).disabled(wallet.locked)
+        .onChange(of:error){_,new in queueIfHeld(new)}
+        .task(id:queuedSend?.since){await watchQueue()}
+        .onChange(of:node.balanceMicronoid){_,_ in fillSplitAmount()}
+        .onChange(of:ledgerEntries.count){_,_ in fillSplitAmount()}
         .scrollDismissesKeyboard(.interactively)
         .toolbar {
             ToolbarItem(placement:.topBarTrailing) {
@@ -510,6 +521,7 @@ struct SendView:View {
                     }
                 }.themedRow()
             }
+            queuedPanel
             if let error {Text(L10n.t(error)).foregroundStyle(.orange).id("payment-error")}
             if MeshRefresh.offers(error) {Button("Refresh through a nearby phone",systemImage:"antenna.radiowaves.left.and.right") {meshRefresh=true}}
             if offlineHint && !wallet.offlineMode {
@@ -552,6 +564,7 @@ struct SendView:View {
                 }
                 if busy {ProgressView("Preparing payment…").id("payment-progress")}
                 if let status {Panel {Text(L10n.t(status)).font(Theme.caption);if let id=pending?["txid"] as? String {NavigationLink("View receipt") {ReceiptVerificationView(transactionID:id)}}}}
+                queuedPanel
                 if let error {Text(L10n.t(error)).foregroundStyle(.orange).font(Theme.caption).id("payment-error")}
                 if MeshRefresh.offers(error) {Button("Refresh through a nearby phone",systemImage:"antenna.radiowaves.left.and.right") {meshRefresh=true}}
             if offlineHint && !wallet.offlineMode {
@@ -564,7 +577,8 @@ struct SendView:View {
     }
     /// Combine coins (build 230): a Send Max to this same wallet, so many small NOID pieces become one. Fewer pieces
     /// make later payments smaller and cheaper, and frees space on the network (fewer live slots).
-    private var combinePanel:some View {
+    @ViewBuilder private var combinePanel:some View {
+        if splitCoins {splitPanel} else {
         Panel {
             Label("Combine coins", systemImage: "arrow.triangle.merge").font(Theme.headline)
             Text("Combines your NOID into one coin in this wallet for one network fee. Nothing leaves your wallet, and later payments get cheaper and faster.")
@@ -573,6 +587,89 @@ struct SendView:View {
             Text(quickBalance).font(Theme.caption).foregroundStyle(Theme.secondary)
             LabeledContent("Network fee", value: "Shown on the next screen")
             Text("Coins in a transfer that's still confirming are left out.").font(Theme.caption).foregroundStyle(Theme.secondary)
+        }
+        }
+    }
+    private var splitPanel:some View {
+        Panel {
+            Label("Split coins", systemImage: "arrow.triangle.branch").font(Theme.headline)
+            Text("Splits your NOID into two coins in this same wallet for one network fee. With two coins, a second payment can go out while the first is still confirming. Nothing leaves your wallet.")
+                .font(Theme.subheadline).foregroundStyle(Theme.secondary)
+            LabeledContent("Into", value: "This wallet · " + String(wallet.address.prefix(7)) + "…" + String(wallet.address.suffix(5)))
+            if let shown=Amounts.parse(amount).flatMap({Amounts.format($0)}), !amount.isEmpty {
+                LabeledContent("New coin", value: wallet.amount(shown+" NOID"))
+                Text("The rest stays as your second coin, minus the network fee.").font(Theme.caption).foregroundStyle(Theme.secondary)
+            } else {
+                Text("There isn't enough NOID free to split right now. Coins in a transfer that's still confirming are left out.").font(Theme.caption).foregroundStyle(.orange)
+            }
+            Text(quickBalance).font(Theme.caption).foregroundStyle(Theme.secondary)
+            LabeledContent("Network fee", value: "Shown on the next screen")
+            Text("For more coins, split again after this one confirms. Each split is its own small fee.").font(Theme.caption).foregroundStyle(Theme.secondary)
+        }
+    }
+    /// Split coins pays half of what's free (no pending payment uses it) to this same wallet.
+    private func fillSplitAmount() {
+        guard splitCoins,review == nil,plan == nil else{return}
+        let free=node.spendableNow(owner:wallet.address,excluding:pendingSlots) ?? node.balanceMicronoid.flatMap{UInt64($0)}.map{ $0 >= reservedMicronoid ? $0-reservedMicronoid : 0 }
+        amount=CoinSplit.half(ofFree:free).flatMap{Amounts.format(String($0))} ?? ""
+    }
+    /// Build 125: shown while a payment waits for the coins a confirming payment holds.
+    @ViewBuilder private var queuedPanel:some View {
+        if let queued=queuedSend {
+            Panel {
+                HStack(spacing:8) {
+                    ProgressView()
+                    Text("Queued").font(Theme.headline)
+                }
+                Text("Your last payment is still confirming and is using your NOID. This one opens for your approval as soon as it confirms, usually within a minute. Nothing is signed until you approve.")
+                    .font(Theme.subheadline).foregroundStyle(Theme.secondary)
+                LabeledContent("Amount", value: queued.max ? "Max" : wallet.amount((Amounts.parse(queued.amount).flatMap{Amounts.format($0)} ?? queued.amount)+" NOID"))
+                if !splitTipShown {
+                    Text("Tip: More > Split coins keeps two coins ready, so back-to-back payments don't have to wait.")
+                        .font(Theme.caption).foregroundStyle(Theme.secondary)
+                        .onDisappear {splitTipShown=true}
+                }
+                Button("Cancel queued payment", role:.cancel) {queuedSend=nil;status=nil}
+                    .font(Theme.subheadline.weight(.semibold))
+            }.id("payment-queued")
+        }
+    }
+    /// A payment that failed only because every coin is held by a confirming payment is queued instead of failing.
+    private func queueIfHeld(_ message:String?) {
+        guard QueuedSend.heldError(message),!combineCoins,standardKind == .noid,assetSelection == "NOID",!wallet.offlineMode,
+              review == nil,AddressValidator.valid(recipient),!ledgerEntries.isEmpty || unresolved else{return}
+        let next=QueuedSend(owner:wallet.address,to:recipient,amount:amount,max:sendMax,since:queuedSend?.since ?? Date())
+        if queuedSend != next {queuedSend=next}
+        queuedTriedHeight=node.verifiedHeight
+        error=nil
+    }
+    /// Waits for the coins to come back, then opens Review once. It never approves or signs anything.
+    private func watchQueue() async {
+        while !Task.isCancelled, let queued=queuedSend {
+            try? await Task.sleep(nanoseconds:5_000_000_000)
+            guard !Task.isCancelled,queuedSend == queued else{return}
+            if review != nil || plan != nil {
+                queuedSend=nil;status="Your queued payment is ready. Check it and approve."
+                UINotificationFeedbackGenerator().notificationOccurred(.success)
+                return
+            }
+            // Edited, another wallet chosen, or locked: the queued payment no longer matches what's on screen.
+            guard !wallet.locked,wallet.address == queued.owner,recipient == queued.to,amount == queued.amount,sendMax == queued.max else{queuedSend=nil;return}
+            if Date().timeIntervalSince(queued.since) > QueuedSend.limit {
+                queuedSend=nil
+                error="Your queued payment was cancelled after 30 minutes because your last payment still hasn't confirmed. Nothing was signed."
+                return
+            }
+            await loadPending()
+            if !node.running,!wallet.offlineMode {node.synchronize(unlocked:true,offline:false,owner:wallet.address)}
+            let free=node.spendableNow(owner:wallet.address,excluding:pendingSlots)
+            let nothingPending=ledgerEntries.isEmpty && !unresolved
+            guard QueuedSend.ready(maxSend:queued.max,amount:queued.amount,free:free,nothingPending:nothingPending),
+                  !busy,readyForReview,plan == nil,review == nil else{continue}
+            // One try per newly verified block, so a payment still short of its fee doesn't re-plan every few seconds.
+            if !nothingPending,let height=node.verifiedHeight,height == queuedTriedHeight {continue}
+            queuedTriedHeight=node.verifiedHeight
+            prepare()
         }
     }
     private var quickEntryActions:some View {
@@ -859,15 +956,17 @@ struct SendView:View {
                 inputFocused=false
                 if assetSelection == "NOID" {prepare()}
                 else if let item=selectedNative {reviewNative(item)}
-            } label: {ThemedLabel(combineCoins ? "Review combine" : assetSelection == "NOID" ? "Review payment" : "Review transfer", systemImage: "arrow.right")}
+            } label: {ThemedLabel(splitCoins ? "Review split" : combineCoins ? "Review combine" : assetSelection == "NOID" ? "Review payment" : "Review transfer", systemImage: "arrow.right")}
                 .buttonStyle(MintButtonStyle())
                 .disabled(!readyForReview || checkingContact != nil || !AddressValidator.valid(recipient) || (recipient == wallet.address && !combineCoins) || wallet.localWallet?.recoveryVerified != true || !fixedAmountOK || (assetSelection == "NOID" ? !noidAmountValid : live.savedSnapshotDate != nil || selectedNative == nil || (selectedNative?.type == "token" && !tokenAmountValid)))
         }
     }
     private var quickReviewDetails:some View {
         Panel {
-            Text(combineCoins && plan?["to"] as? String == wallet.address ? "Review combine" : "Review exact payment").font(Theme.headline).id("payment-review")
-            if combineCoins && plan?["to"] as? String == wallet.address, let pieces=(plan?["pieces"] as? NSNumber)?.intValue {
+            Text(combineCoins && plan?["to"] as? String == wallet.address ? (splitCoins ? "Review split" : "Review combine") : "Review exact payment").font(Theme.headline).id("payment-review")
+            if splitCoins && plan?["to"] as? String == wallet.address {
+                Label("Splits into 2 coins, in this same wallet", systemImage: "arrow.triangle.branch").font(Theme.subheadline)
+            } else if combineCoins && plan?["to"] as? String == wallet.address, let pieces=(plan?["pieces"] as? NSNumber)?.intValue {
                 Label("Combines \(pieces) pieces into 1, in this same wallet", systemImage: "arrow.triangle.merge").font(Theme.subheadline)
                 if let left=(plan?["left_pieces"] as? NSNumber)?.intValue, left>0 {
                     Text("\(left) smaller pieces stay as they are. One transfer can combine up to 504; run Combine again after this one confirms.").font(Theme.caption).foregroundStyle(Theme.secondary)
@@ -1392,7 +1491,7 @@ struct SendView:View {
             displayed["coins"]=result["coins"]; displayed["coin_count"]=result["coin_count"]; displayed["space"]=result["space"]; displayed["height"]=result["height"]
             displayed["left_pieces"]=result["left_pieces"]
             // Combine coins: one piece already is one piece; never sign a transfer that changes nothing.
-            if combineCoins && to==owner, let pieces=(result["pieces"] as? NSNumber)?.intValue, pieces<=1 {
+            if combineCoins && !splitCoins && to==owner, let pieces=(result["pieces"] as? NSNumber)?.intValue, pieces<=1 {
                 throw AppFailure("Your NOID is already in one piece. There's nothing to combine.")
             }
             return (displayed,checked)
@@ -1499,6 +1598,7 @@ struct SendView:View {
             let owner=plan["owner"] as? String ?? wallet.address
             guard authorized["txid"] as? String==expected,!wallet.locked,wallet.address==owner else{return}
             if let intent=authorized["intent_hex"] as? String {onAuthorized?(expected,intent)}
+            if splitCoins,plan["to"] as? String == owner {CoinSplit.remember(txid:expected)}
             if let root {try? await LocalPaymentHistory.shared.record(root:root,owner:owner,id:expected,kind:"NOID transfer",amount:plan["amount_micronoid"] as? String,recipient:plan["to"] as? String,status:"Authorized locally · settlement not verified")}
             NotificationCenter.default.post(name:LocalPaymentHistory.changed,object:nil)
             if valid(token) {await loadPending()}

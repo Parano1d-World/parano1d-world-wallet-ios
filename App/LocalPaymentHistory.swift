@@ -325,7 +325,11 @@ enum HistoryRows {
         }
         if row["local_kind"] as? String == "NOID transfer",let raw=row["local_amount"] as? String,let amount=Amounts.format(raw) {
             // a transfer to this same wallet is Combine coins, not a payment to someone.
-            if let to=row["recipient"] as? String,to == row["owner"] as? String {return hideAmounts ? "Combined coins" : "Combined coins · " + amount + " NOID"}
+            if let to=row["recipient"] as? String,to == row["owner"] as? String {
+                // Build 125: a split (half to this same wallet) isn't a combine.
+                if CoinSplit.isSplit(row["txid"] as? String) {return hideAmounts ? "Split coins" : "Split coins · " + amount + " NOID"}
+                return hideAmounts ? "Combined coins" : "Combined coins · " + amount + " NOID"
+            }
             return hideAmounts ? "Sent NOID" : "Sent " + amount + " NOID"
         }
         if let received=UInt64(row["address_received_micronoid"] as? String ?? ""),

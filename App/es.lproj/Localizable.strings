@@ -4135,3 +4135,21 @@
 "10 links at most." = "10 enlaces como máximo.";
 "The picture must be an NFT this wallet holds." = "La imagen debe ser un NFT que tenga esta billetera.";
 "Your chat invitation isn't ready yet. Open Chat once, then try again." = "Tu invitación de chat aún no está lista. Abre Chat una vez y vuelve a intentarlo.";
+
+/* Build 125: Split coins and queued send */
+"Split coins" = "Dividir monedas";
+"Keep two coins so back-to-back sends don't wait" = "Mantén dos monedas para que los envíos seguidos no esperen";
+"Review split" = "Revisar división";
+"Splits into 2 coins, in this same wallet" = "Se divide en 2 monedas, en esta misma billetera";
+"Splits your NOID into two coins in this same wallet for one network fee. With two coins, a second payment can go out while the first is still confirming. Nothing leaves your wallet." = "Divide tus NOID en dos monedas en esta misma billetera por una sola comisión de red. Con dos monedas, un segundo pago puede salir mientras el primero aún se confirma. Nada sale de tu billetera.";
+"New coin" = "Moneda nueva";
+"The rest stays as your second coin, minus the network fee." = "El resto queda como tu segunda moneda, menos la comisión de red.";
+"There isn't enough NOID free to split right now. Coins in a transfer that's still confirming are left out." = "Ahora no hay suficientes NOID libres para dividir. Las monedas de una transferencia que aún se confirma no se incluyen.";
+"For more coins, split again after this one confirms. Each split is its own small fee." = "Para tener más monedas, vuelve a dividir cuando esta se confirme. Cada división tiene su propia comisión pequeña.";
+"Queued" = "En cola";
+"Your last payment is still confirming and is using your NOID. This one opens for your approval as soon as it confirms, usually within a minute. Nothing is signed until you approve." = "Tu último pago aún se está confirmando y está usando tus NOID. Este se abrirá para tu aprobación en cuanto se confirme, normalmente en menos de un minuto. No se firma nada hasta que lo apruebes.";
+"Tip: More > Split coins keeps two coins ready, so back-to-back payments don't have to wait." = "Consejo: Más > Dividir monedas mantiene dos monedas listas para que los pagos seguidos no tengan que esperar.";
+"Cancel queued payment" = "Cancelar pago en cola";
+"Your queued payment is ready. Check it and approve." = "Tu pago en cola está listo. Revísalo y apruébalo.";
+"Your queued payment was cancelled after 30 minutes because your last payment still hasn't confirmed. Nothing was signed." = "Tu pago en cola se canceló después de 30 minutos porque tu último pago aún no se ha confirmado. No se firmó nada.";
+"You split your NOID into two coins in this wallet, so two payments can go out at once. Only the network fee left the wallet." = "Dividiste tus NOID en dos monedas en esta billetera para que puedan salir dos pagos a la vez. Solo la comisión de red salió de la billetera.";

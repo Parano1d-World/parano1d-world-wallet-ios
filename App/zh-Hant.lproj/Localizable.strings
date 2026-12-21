@@ -4135,3 +4135,21 @@
 "10 links at most." = "最多 10 個連結。";
 "The picture must be an NFT this wallet holds." = "圖片必須是此錢包持有的 NFT。";
 "Your chat invitation isn't ready yet. Open Chat once, then try again." = "你的聊天邀請還沒準備好。請先開啟一次聊天，然後再試。";
+
+/* Build 125: Split coins and queued send */
+"Split coins" = "拆分幣";
+"Keep two coins so back-to-back sends don't wait" = "保留兩個幣，連續傳送無需等待";
+"Review split" = "檢查拆分";
+"Splits into 2 coins, in this same wallet" = "拆分為 2 個幣，仍在此錢包中";
+"Splits your NOID into two coins in this same wallet for one network fee. With two coins, a second payment can go out while the first is still confirming. Nothing leaves your wallet." = "只需一筆網路手續費，即可把 NOID 拆分為此錢包中的兩個幣。有了兩個幣，第一筆付款確認期間也能送出第二筆付款。資金不會離開你的錢包。";
+"New coin" = "新幣";
+"The rest stays as your second coin, minus the network fee." = "其餘部分扣除網路手續費後成為你的第二個幣。";
+"There isn't enough NOID free to split right now. Coins in a transfer that's still confirming are left out." = "目前沒有足夠的可用 NOID 可拆分。仍在確認中的轉帳所用的幣不計入。";
+"For more coins, split again after this one confirms. Each split is its own small fee." = "如需更多幣，請在本次確認後再次拆分。每次拆分都有一筆小額手續費。";
+"Queued" = "已排隊";
+"Your last payment is still confirming and is using your NOID. This one opens for your approval as soon as it confirms, usually within a minute. Nothing is signed until you approve." = "你的上一筆付款仍在確認中，正在使用你的 NOID。確認後（通常一分鐘內）這筆付款會開啟等你核准。在你核准前不會簽署任何內容。";
+"Tip: More > Split coins keeps two coins ready, so back-to-back payments don't have to wait." = "提示：「更多 > 拆分幣」可保留兩個幣，連續付款無需等待。";
+"Cancel queued payment" = "取消排隊的付款";
+"Your queued payment is ready. Check it and approve." = "你排隊的付款已就緒。請檢查並核准。";
+"Your queued payment was cancelled after 30 minutes because your last payment still hasn't confirmed. Nothing was signed." = "由於上一筆付款仍未確認，你排隊的付款已在 30 分鐘後取消。未簽署任何內容。";
+"You split your NOID into two coins in this wallet, so two payments can go out at once. Only the network fee left the wallet." = "你把 NOID 拆分成此錢包中的兩個幣，這樣可以同時送出兩筆付款。只有網路手續費離開了錢包。";

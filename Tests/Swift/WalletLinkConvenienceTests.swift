@@ -616,4 +616,30 @@ final class WalletLinkConvenienceTests: XCTestCase {
         XCTAssertTrue(lines.contains { $0.hasPrefix("1308.1222 NOID to o1mkkwhlq") })
         XCTAssertTrue(lines.contains("Network fee: 0.0098 NOID"))
     }
+
+    /// Build 125: a payment blocked only by a confirming payment's coins is queued (never signed on its own), and
+    /// Split coins pays half of what's free to this same wallet.
+    func testQueuedSendAndSplitCoins() {
+        XCTAssertTrue(QueuedSend.heldError("All NOID here is already in a transfer that is confirming (a payment or take-back sent earlier). It finishes on its own; nothing new was signed"))
+        XCTAssertTrue(QueuedSend.heldError("Insufficient available NOID. Pending authorizations reserve their inputs until confirmed or expired"))
+        XCTAssertFalse(QueuedSend.heldError("Choose a valid recipient other than this wallet."))
+        XCTAssertFalse(QueuedSend.heldError(nil))
+        // Nothing free yet: keep waiting. Enough free: try. Nothing pending at all: try.
+        XCTAssertFalse(QueuedSend.ready(maxSend: false, amount: "5", free: 0, nothingPending: false))
+        XCTAssertFalse(QueuedSend.ready(maxSend: false, amount: "5", free: nil, nothingPending: false))
+        XCTAssertFalse(QueuedSend.ready(maxSend: false, amount: "5", free: 5_000_000, nothingPending: false))
+        XCTAssertTrue(QueuedSend.ready(maxSend: false, amount: "5", free: 1_432_967_796, nothingPending: false))
+        XCTAssertTrue(QueuedSend.ready(maxSend: true, amount: "", free: 1, nothingPending: false))
+        XCTAssertTrue(QueuedSend.ready(maxSend: false, amount: "5", free: nil, nothingPending: true))
+        XCTAssertEqual(CoinSplit.half(ofFree: 1_455_976_796), 727_988_398)
+        XCTAssertNil(CoinSplit.half(ofFree: 19_999))
+        XCTAssertNil(CoinSplit.half(ofFree: nil))
+        let id = "AB" + String(repeating: "c", count: 62)
+        XCTAssertFalse(CoinSplit.isSplit(id))
+        CoinSplit.remember(txid: id)
+        XCTAssertTrue(CoinSplit.isSplit(id.lowercased()))
+        var list = UserDefaults.standard.stringArray(forKey: CoinSplit.key) ?? []
+        list.removeAll { $0 == id.lowercased() }
+        UserDefaults.standard.set(list, forKey: CoinSplit.key)
+    }
 }

@@ -562,6 +562,7 @@ enum HistoryExplain {
         case "Token sent": return L10n.t("You sent tokens. Only the network fee left in NOID.")
         default: break
         }
+        if CombineCoinsIcon.isCombine(row), CoinSplit.isSplit(row["txid"] as? String) { return L10n.t("You split your NOID into two coins in this wallet, so two payments can go out at once. Only the network fee left the wallet.") }
         if CombineCoinsIcon.isCombine(row) { return L10n.t("You combined your coins into one. Only the network fee left the wallet.") }
         let received = micro(row, "address_received_micronoid") ?? 0, spent = micro(row, "address_spent_micronoid") ?? 0
         if received > spent, let amount = noid(received - spent) {
