@@ -1,4 +1,4 @@
-# Security review: Parano1d World Wallet 1.0.0 (build 122)
+# Security review: Parano1d World Wallet 1.0.0 (build 123)
 
 **Date:** 20 December 2026 · **Scope:** the source in this repository (App Store edition) and the Parano1d World alert service it can optionally use.
 
@@ -8,7 +8,7 @@
 
 | Area | How it was checked | Result |
 | --- | --- | --- |
-| App behaviour | The full XCTest suite (`Scripts/test-public.sh`) | 334 tests, 0 failures |
+| App behaviour | The full XCTest suite (`Scripts/test-public.sh`) | 335 tests, 0 failures |
 | Wallet core and on-device node | `cargo test --locked` for `Node/` and `Native/` | Node: 62 tests, 0 failures, run on the same planner files in the publisher's test edition for this build (the stake planning change below). Wallet core: 69 tests, 0 failures, including the stake lock checks and the trade receipt checks (shared test vectors). A dependency advisory gate (`Scripts/audit-deps.sh`) runs first and passed. The wallet core's tests run as part of every build |
 | Verifier additions | Verifier tests for the sealed verification record and the asset State guard | passed |
 | Live chain | A fresh sync from an empty folder, a second sync on saved data, and a peer-only balance check, all against mainnet | passed (see "What went wrong during this review") |
@@ -47,7 +47,7 @@ Without instant wallet alerts, nothing about your wallets is sent to the alert s
 
 ## What went wrong during this review, and what was done
 
-Problems found while preparing builds 36 to 122. Each was fixed before the build that carries it was released.
+Problems found while preparing builds 36 to 123. Each was fixed before the build that carries it was released.
 
 | Finding | Fix |
 | --- | --- |
@@ -57,6 +57,7 @@ Problems found while preparing builds 36 to 122. Each was fixed before the build
 | Editing records could have paid the wrong amount or address | The proof request must name this wallet as the payer, a valid address that isn't this wallet, and 0.01 to 0.019999 NOID; the payment goes through the normal locked Send review with the amount and recipient fixed |
 | A payment request from a site with payments switched off could have been allowed without the person seeing what it was for | The wallet asks in the moment and shows the amount and the full recipient first; allowing only turns the switch on, and the payment still opens the normal locked Send review with Face ID or the app code |
 | A history row could have been labelled from the explorer's word alone | Names rows are shown only when the money moved the way the kind says (an order out, a refund or fee in); site payments are only payments this phone sent because a site asked, never money coming in |
+| A web link could fill in a payment to the wrong name | Links to parano1dworld.com/@name only fill in Send. The name is resolved and checked on this phone's own node like a typed name, and nothing is sent without the normal review and Face ID. A link amount is locked like a payment request and must be a valid NOID amount |
 | A wallet could burn an NFT by mistake | The app has no burn button. Only the names website can ask for a burn, only for name NFTs (the current Parano1d Names collection and the two retired names collections), and the app shows a warning, a tick box and the normal review with Face ID first. A burned name is released by the names service only after its own node sees the burn on chain |
 | Names from a retired collection could still have shown or been paid | The two retired collection ids are refused by name checks, the picture fallback and payments; names this device confirmed in the old collection are forgotten once on update |
 | A name from another collection could have been accepted before the official one existed | The official Parano1d Names collection id is fixed in the app; names from any other collection are refused |

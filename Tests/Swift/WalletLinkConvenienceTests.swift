@@ -409,6 +409,17 @@ final class WalletLinkConvenienceTests: XCTestCase {
         XCTAssertFalse(NamesMediaHashes.shared.contains(String(repeating: "cd", count: 32)))
     }
 
+    @MainActor func testNameProfileAndPayLinks() {
+        let profile = NameLink.parse(URL(string: "https://parano1dworld.com/@noid_fan")!)
+        XCTAssertEqual(profile?.address, "@noid_fan"); XCTAssertEqual(profile?.amount, ""); XCTAssertEqual(profile?.fixedAmount, false)
+        let pay = NameLink.parse(URL(string: "https://parano1dworld.com/@noid_fan/pay?amount=12.5&note=hi")!)
+        XCTAssertEqual(pay?.address, "@noid_fan"); XCTAssertEqual(pay?.amount, "12.5"); XCTAssertEqual(pay?.fixedAmount, true)
+        XCTAssertNil(NameLink.parse(URL(string: "https://parano1dworld.com/@noid_fan/pay?amount=abc")!))
+        XCTAssertNil(NameLink.parse(URL(string: "https://evil.example/@noid_fan")!))
+        XCTAssertNil(NameLink.parse(URL(string: "https://parano1dworld.com/names")!))
+        XCTAssertNil(NameLink.parse(URL(string: "https://parano1dworld.com/@noid_fan/send")!))
+    }
+
     @MainActor func testParano1dNamesCollectionRetiredIDsAndBurn() {
         XCTAssertEqual(NameCheck.officialCollectionID, "abf6b83f460d38388ebb04499c82d081aba79f6d6aa97d089eb0ff569449ec23")
         XCTAssertEqual(NameCheck.officialCollection, NameCheck.officialCollectionID)

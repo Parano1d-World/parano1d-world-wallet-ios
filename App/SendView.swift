@@ -422,7 +422,7 @@ struct SendView:View {
             }.sheetDone()
         }}
         .task{
-            if recipient.isEmpty,AddressValidator.valid(initialRecipient){recipient=initialRecipient}
+            if recipient.isEmpty,AddressValidator.valid(initialRecipient) || NameRules.typedName(initialRecipient) != nil {recipient=initialRecipient}
             if combineCoins,AddressValidator.valid(wallet.address) {recipient=wallet.address;standardKind = .noid;assetSelection="NOID";sendMax=true;amount=""}
             if amount.isEmpty,Amounts.parse(initialAmount) != nil {amount=initialAmount}
             if assetSelection == "NOID",initialAsset != "NOID",let item=availableAssets.first(where:{$0.id==initialAsset || $0.sendSelectionID==initialAsset}){assetSelection=item.sendSelectionID}

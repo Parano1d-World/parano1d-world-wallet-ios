@@ -422,7 +422,7 @@ struct RootView: View {
     private var rootIntegrations: some View {
         rootLifecycle
         .sheet(item:$watchHandoff) { request in
-            NavigationStack {SendView(initialRecipient:request.address,initialAmount:request.amount).sheetDone()}
+            NavigationStack {SendView(initialRecipient:request.address,initialAmount:request.amount,fixedAmount:request.fixedAmount).sheetDone()}
         }
         .onReceive(NotificationCenter.default.publisher(for:WatchBridge.handoffOpened)) {_ in openWatchHandoff()}
         .onReceive(NotificationCenter.default.publisher(for:NearbyTransport.packetArrived)) {_ in Task {await importNearbyMessages()}}
@@ -499,6 +499,7 @@ struct RootView: View {
             if let url=activity.webpageURL,WalletLinkProtocol.parse(url.absoluteString) != nil { WalletLinkCenter.shared.open(url.absoluteString) }
             else if let url=activity.webpageURL,GiftCardCodec.parse(url.absoluteString) != nil { giftLink=url.absoluteString }
             else if let url=activity.webpageURL,let code=RigPairCode.parse(url.absoluteString) { openMiningPairing(code) }
+            else if let url=activity.webpageURL,let request=NameLink.parse(url) { if wallet.locked {pendingPayLink=request} else {watchHandoff=request} }
             else if let url=activity.webpageURL { UIApplication.shared.open(url) }
         }
         .onChange(of:wallet.locked) {_,locked in if !locked,let code=RigPairRequest.shared.code {openMiningPairing(code)}}
@@ -1607,11 +1608,31 @@ enum PayLink {
         return WatchHandoffRequest(address: to, amount: amount)
     }
 }
+/// Build 123 (names handoff 19 Dec §4): https://parano1dworld.com/@name opens Send with @name filled in, and
+/// /@name/pay?amount=…&note=… opens it ready to pay with the amount locked, as in a payment request. The name is
+/// still resolved and checked on this phone's own node before anything can be sent; the link only fills in Send.
+enum NameLink {
+    static func parse(_ url: URL) -> WatchHandoffRequest? {
+        guard url.scheme?.lowercased() == "https", ["parano1dworld.com", "www.parano1dworld.com"].contains(url.host?.lowercased() ?? ""),
+              url.absoluteString.count <= 300 else { return nil }
+        let parts = url.path.split(separator: "/").map(String.init)
+        guard (1...2).contains(parts.count), parts[0].hasPrefix("@"), let name = NameRules.typedName(parts[0]) else { return nil }
+        if parts.count == 2 {
+            guard parts[1] == "pay" else { return nil }
+            let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+            let raw = items.first(where: { $0.name == "amount" })?.value?.trimmingCharacters(in: .whitespaces) ?? ""
+            guard raw.isEmpty || (Amounts.parse(raw) != nil && raw.count <= 24) else { return nil }
+            return WatchHandoffRequest(address: "@" + name, amount: raw, fixedAmount: !raw.isEmpty)
+        }
+        return WatchHandoffRequest(address: "@" + name, amount: "")
+    }
+}
 /// A payment the Apple Watch couldn't approve alone, opened in the iPhone Send review.
 struct WatchHandoffRequest: Identifiable {
     let id = UUID()
     let address: String
     let amount: String
+    var fixedAmount = false
 }
 
 
