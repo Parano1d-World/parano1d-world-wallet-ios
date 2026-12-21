@@ -4108,3 +4108,30 @@
 "Name burned" = "名稱已銷毀";
 "Burn sent" = "銷毀已送出";
 "Burn confirmed" = "銷毀已確認";
+
+/* Build 124: names splits, links, picture, chat */
+"Pay @%@ (split %@ ways)" = "支付 @%@（分成 %@ 份）";
+"Message @%@" = "給 @%@ 傳訊息";
+"@%@ splits every payment between %@ subnames. Each share is its own payment with its own review." = "@%@ 會把每筆付款分給 %@ 個子名稱。每一份都是獨立的付款，需要獨立確認。";
+"Total NOID" = "NOID 總額";
+"Review share %@ of %@" = "確認第 %@ 份（共 %@ 份）";
+"All %@ shares sent." = "%@ 份已全部送出。";
+"Shares already sent stay sent if you stop here." = "如果在此停止，已送出的份額不會撤回。";
+"Enter an amount large enough for every share." = "請輸入足以分給每一份的金額。";
+"@%@ splits payments between %@ subnames, one payment each." = "@%@ 把付款分給 %@ 個子名稱，每個一筆。";
+"Pay with the split" = "按分配支付";
+"Label (40 characters)" = "標籤（40 個字元）";
+"Add link" = "新增連結";
+"Up to 10 https links. Swipe to remove one." = "最多 10 個 https 連結。滑動可刪除。";
+"Picture" = "圖片";
+"The name's own picture" = "名稱本身的圖片";
+"Collection %@ · #%@" = "系列 %@ · #%@";
+"Profile picture" = "大頭貼";
+"An NFT this wallet holds. It shows only while you still hold it." = "此錢包持有的 NFT。僅在你仍持有時顯示。";
+"Let people message me" = "允許別人傳訊息給我";
+"Adds your signed chat invitation to the profile, so people can start a private chat with you." = "在個人資料中加入你簽名的聊天邀請，別人就能和你開始私聊。";
+"Each link needs a label of 40 characters at most." = "每個連結都需要不超過 40 個字元的標籤。";
+"Each link must be a plain https:// address, 200 characters at most." = "每個連結必須是普通的 https:// 位址，最多 200 個字元。";
+"10 links at most." = "最多 10 個連結。";
+"The picture must be an NFT this wallet holds." = "圖片必須是此錢包持有的 NFT。";
+"Your chat invitation isn't ready yet. Open Chat once, then try again." = "你的聊天邀請還沒準備好。請先開啟一次聊天，然後再試。";

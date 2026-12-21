@@ -409,6 +409,34 @@ final class WalletLinkConvenienceTests: XCTestCase {
         XCTAssertFalse(NamesMediaHashes.shared.contains(String(repeating: "cd", count: 32)))
     }
 
+    @MainActor func testNameSplitsLinksPictureAndChatRecords() {
+        let addrA = "o1mkkwhlqj7hgaljlacl7lgrs7g7vshrectev6cxw3ccuja0up9flsu9hd7m", addrB = "o1alh2vxnxfqa3vxqptx24a2mxn9jugwe9gdas2y4ufgeyu6gjgfhq3s5u00"
+        XCTAssertTrue(AddressValidator.valid(addrA)); XCTAssertTrue(AddressValidator.valid(addrB))
+        let raw: [String: Any] = [
+            "subnames": ["ops": addrA, "art": addrB],
+            "splits": ["ops": 60, "art": 40],
+            "links": [["label": "Shop", "url": "https://example.com/shop"]],
+            "avatar": ["collectionId": String(repeating: "ab", count: 32), "serial": "7"],
+            "chat": "paramo1d://contact/" + String(repeating: "A", count: 60),
+        ]
+        let set = NameRecordSet(raw)
+        XCTAssertEqual(set.splits, ["ops": 60, "art": 40])
+        XCTAssertEqual(set.links.count, 1); XCTAssertEqual(set.avatar?.serial, "7"); XCTAssertNotNil(set.chat)
+        let payload = set.payload()
+        XCTAssertNotNil(payload["links"]); XCTAssertNotNil(payload["avatar"]); XCTAssertNotNil(payload["chat"])
+        // 1.000001 NOID: 60% and 40%, rounded down, with the 1 micro left over going to the largest share.
+        let parts = NameSplit.parts(set, totalMicro: 1_000_001)
+        XCTAssertEqual(parts?.map(\.label), ["art", "ops"])
+        XCTAssertEqual(parts?.map(\.micro), [400_000, 600_001])
+        XCTAssertEqual(parts?.reduce(0) { $0 + $1.micro }, 1_000_001)
+        // Invalid splits are ignored: not 100, one subname only, or a label that isn't a subname.
+        XCTAssertTrue(NameRecordSet(["subnames": ["ops": addrA, "art": addrB], "splits": ["ops": 60, "art": 30]]).splits.isEmpty)
+        XCTAssertTrue(NameRecordSet(["subnames": ["ops": addrA], "splits": ["ops": 100]]).splits.isEmpty)
+        XCTAssertTrue(NameRecordSet(["subnames": ["ops": addrA, "art": addrB], "splits": ["ops": 50, "xyz": 50]]).splits.isEmpty)
+        XCTAssertNil(NameRecordSet(["chat": "https://evil.example"]).chat)
+        XCTAssertNil(NameSplit.parts(set, totalMicro: 1))
+    }
+
     @MainActor func testNameProfileAndPayLinks() {
         let profile = NameLink.parse(URL(string: "https://parano1dworld.com/@noid_fan")!)
         XCTAssertEqual(profile?.address, "@noid_fan"); XCTAssertEqual(profile?.amount, ""); XCTAssertEqual(profile?.fixedAmount, false)

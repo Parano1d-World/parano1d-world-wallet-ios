@@ -221,6 +221,8 @@ struct NameLookupCard: View {
     @State private var checking = false
     @State private var picture: UIImage?
     @State private var parent: VerifiedName?
+    /// Build 124: the name's proved records when they set a team split; paying it then goes through the split.
+    @State private var splitRecords: NameRecordSet?
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             if let name = NameRules.typedName(typed) {
@@ -271,6 +273,11 @@ struct NameLookupCard: View {
         }
         if v.address == wallet.address {
             Text("This name belongs to this wallet.").font(Theme.caption).foregroundStyle(.orange)
+        } else if let splitRecords, parent == nil {
+            Text(L10n.f("@%@ splits payments between %@ subnames, one payment each.", v.record.name, String(splitRecords.splits.count)))
+                .font(Theme.caption).foregroundStyle(Theme.secondary)
+            NavigationLink { SplitPayView(name: v.record.name, records: splitRecords) } label: { Text("Pay with the split") }
+                .buttonStyle(.borderedProminent).tint(look == nil ? Theme.mint : .red)
         } else {
             Button { onUse(v) } label: {
                 Text(look == nil ? L10n.f("Send to @%@", v.record.name) : L10n.t("It's the right name, use it"))
@@ -280,13 +287,19 @@ struct NameLookupCard: View {
     }
     private func check(_ name: String) async {
         guard !wallet.locked else { return }
-        checking = true; problem = nil; picture = nil; parent = nil
+        checking = true; problem = nil; picture = nil; parent = nil; splitRecords = nil
         defer { checking = false }
         do {
             let v: VerifiedName
             if name.contains(".") { let found = try await NameCheck.verifySubname(name, live: live); v = found.0; parent = found.parent }
             else { v = try await NameCheck.verify(name, live: live) }
             guard NameRules.typedName(typed) == name else { return }
+            if parent == nil, let body = try? await NameResolver.shared.body(name), body["holder"] as? String == v.address {
+                let records = NameRecordSet(body["records"] as? [String: Any] ?? [:])
+                if !records.splits.isEmpty, await NameRecordsCheck.proofOK(NameRecordsProof(body["records_proof"]), holder: v.address, verifiedHeight: v.height) {
+                    splitRecords = records
+                }
+            }
             result = v
             if artwork, !wallet.offlineMode, let hash = v.record.imageHash, let data = await NameResolver.shared.image(hash) {
                 picture = UIImage(data: data)

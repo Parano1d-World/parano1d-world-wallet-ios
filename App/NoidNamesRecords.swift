@@ -194,15 +194,20 @@ struct NameRecordSet: Equatable {
     var subnames: [String: String] = [:]
     var links: [(label: String, url: String)] = []
     var avatar: (collection: String, serial: String)?
+    /// Build 124: team splits (`{subname: share}`, whole numbers adding up to 100, at least two of this name's subnames).
+    var splits: [String: Int] = [:]
+    /// Build 124: the holder's signed chat invitation (`paramo1d://contact/…`). Offered only after the phone checks it.
+    var chat: String?
     /// Fields this edition doesn't edit (subnames, links, picture, splits, chat and the rest), kept exactly as they are
     /// when the holder saves the fields edited here.
     var untouched: [String: Any] = [:]
-    var isEmpty: Bool { addresses.isEmpty && social.isEmpty && url == nil && description == nil && location == nil && email == nil && subnames.isEmpty && links.isEmpty && avatar == nil }
+    var isEmpty: Bool { addresses.isEmpty && social.isEmpty && url == nil && description == nil && location == nil && email == nil && subnames.isEmpty && links.isEmpty && avatar == nil && splits.isEmpty && chat == nil }
 
     static func == (a: NameRecordSet, b: NameRecordSet) -> Bool {
         a.addresses == b.addresses && a.social == b.social && a.url == b.url && a.description == b.description && a.location == b.location &&
         a.email == b.email && a.primary == b.primary && a.subnames == b.subnames && a.links.map(\.url) == b.links.map(\.url) &&
-        a.avatar?.serial == b.avatar?.serial
+        a.avatar?.serial == b.avatar?.serial && a.avatar?.collection == b.avatar?.collection && a.links.map(\.label) == b.links.map(\.label) &&
+        a.splits == b.splits && a.chat == b.chat
     }
 
     init() {}
@@ -231,7 +236,14 @@ struct NameRecordSet: Equatable {
             return serial.range(of: "^[0-9]{1,12}$", options: .regularExpression) != nil ? (collection: c, serial: serial) : nil
         }
         avatar = nft(raw["avatar"])
-        let edited: Set<String> = ["addresses", "social", "url", "description", "location", "email", "primary"]
+        var sp: [String: Int] = [:]
+        for (label, v) in raw["splits"] as? [String: Any] ?? [:] {
+            guard subnames[label] != nil, let n = (v as? NSNumber)?.intValue, (v as? NSNumber)?.doubleValue == Double(n), (1...100).contains(n) else { sp = [:]; break }
+            sp[label] = n
+        }
+        if sp.count >= 2, sp.values.reduce(0, +) == 100 { splits = sp }
+        if let c = raw["chat"] as? String, c.range(of: "^paramo1d://contact/[A-Za-z0-9_-]{40,1600}$", options: .regularExpression) != nil { chat = c }
+        let edited: Set<String> = ["addresses", "social", "url", "description", "location", "email", "primary", "links", "avatar", "chat"]
         for (key, value) in raw where !edited.contains(key) { untouched[key] = value }
     }
     /// The edited fields plus everything this edition doesn't edit, for `/api/names/records`.
@@ -244,6 +256,9 @@ struct NameRecordSet: Equatable {
         if let location { out["location"] = location }
         if let email { out["email"] = email }
         if primary { out["primary"] = true }
+        if !links.isEmpty { out["links"] = links.map { ["label": $0.label, "url": $0.url] } }
+        if let avatar { out["avatar"] = ["collectionId": avatar.collection, "serial": avatar.serial] }
+        if let chat { out["chat"] = chat }
         return out
     }
 }
@@ -258,6 +273,28 @@ struct NameRecordsProof: Equatable {
               let from = d["from"] as? String, AddressValidator.valid(from) else { return nil }
         self.txid = txid; self.from = from
         height = (d["height"] as? NSNumber)?.uint64Value ?? 0
+    }
+}
+
+/// Build 124: one payment per share, the same arithmetic as the website's `splitPayment`: each share gets
+/// total × share ÷ 100 (rounded down), and the few micro-NOID left over go to the largest share
+/// (on a tie, the first label in alphabetical order).
+enum NameSplit {
+    struct Part: Equatable { let label: String; let address: String; let share: Int; let micro: UInt64 }
+    static func parts(_ records: NameRecordSet, totalMicro: UInt64) -> [Part]? {
+        guard totalMicro > 0, records.splits.count >= 2, records.splits.values.reduce(0, +) == 100 else { return nil }
+        var parts: [Part] = []
+        for label in records.splits.keys.sorted() {
+            guard let share = records.splits[label], let address = records.subnames[label], AddressValidator.valid(address) else { return nil }
+            let (m, overflow) = totalMicro.multipliedReportingOverflow(by: UInt64(share))
+            guard !overflow else { return nil }
+            parts.append(Part(label: label, address: address, share: share, micro: m / 100))
+        }
+        let rest = totalMicro - parts.reduce(0) { $0 + $1.micro }
+        if let big = parts.indices.max(by: { parts[$0].share < parts[$1].share || (parts[$0].share == parts[$1].share && $0 > $1) }) {
+            parts[big] = Part(label: parts[big].label, address: parts[big].address, share: parts[big].share, micro: parts[big].micro + rest)
+        }
+        return parts.contains(where: { $0.micro == 0 }) ? nil : parts
     }
 }
 
@@ -344,6 +381,9 @@ struct NameProfileView: View {
     @State private var problem: String?
     @State private var loading = true
     @State private var editing = false
+    /// The holder's chat invitation, kept only after this phone checked its signature and that it belongs to the holder.
+    @State private var chatInvitation: String?
+    @State private var messaging = false
     private func short(_ a: String) -> String { String(a.prefix(9)) + "…" + String(a.suffix(6)) }
 
     var body: some View {
@@ -371,7 +411,16 @@ struct NameProfileView: View {
                     if let description = records.description, proved { Text(description).font(Theme.body) }
                     if let location = records.location, proved { Label(location, systemImage: "mappin.and.ellipse").font(Theme.caption).foregroundStyle(Theme.secondary) }
                     if v.address != wallet.address {
-                        NavigationLink { SendView(initialRecipient: v.address) } label: { ThemedLabel(L10n.f("Pay @%@", v.record.name), systemImage: "arrow.up.right") }
+                        if proved, !records.splits.isEmpty {
+                            NavigationLink { SplitPayView(name: v.record.name, records: records) } label: {
+                                ThemedLabel(L10n.f("Pay @%@ (split %@ ways)", v.record.name, String(records.splits.count)), systemImage: "arrow.triangle.branch")
+                            }
+                        } else {
+                            NavigationLink { SendView(initialRecipient: v.address) } label: { ThemedLabel(L10n.f("Pay @%@", v.record.name), systemImage: "arrow.up.right") }
+                        }
+                        if chatInvitation != nil {
+                            Button { messaging = true } label: { ThemedLabel(L10n.f("Message @%@", v.record.name), systemImage: "bubble.left.and.bubble.right") }
+                        }
                     } else {
                         Button { editing = true } label: { ThemedLabel("Edit records", systemImage: "square.and.pencil") }
                     }
@@ -411,7 +460,7 @@ struct NameProfileView: View {
                 if proved, !records.subnames.isEmpty {
                     Section {
                         ForEach(records.subnames.keys.sorted(), id: \.self) { label in
-                            LabeledContent(label + "." + v.record.name, value: short(records.subnames[label] ?? ""))
+                            LabeledContent(label + "." + v.record.name + (records.splits[label].map { " · \($0)%" } ?? ""), value: short(records.subnames[label] ?? ""))
                         }
                     } header: { Text("Subnames") } footer: { Text(L10n.f("Set by @%@. Each one pays the address shown.", v.record.name)) }.themedRow()
                 }
@@ -432,6 +481,9 @@ struct NameProfileView: View {
         .task(id: name) { await load() }
         .sheet(isPresented: $editing) {
             if let v = verified { NavigationStack { NameRecordsEditor(name: v.record.name, holder: v.address, current: records) } }
+        }
+        .sheet(isPresented: $messaging) {
+            if let chatInvitation { NavigationStack { MessagingView(initialInvitation: chatInvitation).sheetDone() } }
         }
     }
     /// Badges read from this phone's own checks only: the tier, the first 100 serials, and records proved.
@@ -470,6 +522,8 @@ struct NameProfileView: View {
             if !records.isEmpty { proofOK = await NameRecordsCheck.proofOK(proof, holder: v.address, verifiedHeight: v.height) }
             proved = proofOK
             proofTx = proved ? proof?.txid : nil
+            // "Message @name" only for a signed invitation whose address is the holder's.
+            if proved, let chat = records.chat, let contact = try? await ConnectedContact.inspect(chat), contact.address == v.address { chatInvitation = chat }
             // The picture shows only while the holder still holds that NFT, re-checked here.
             if proved, records.avatar != nil, let held = try? await live.localHoldings(owner: v.address) {
                 func find(_ c: String, _ s: String) -> NativeItem? {
@@ -480,6 +534,69 @@ struct NameProfileView: View {
         } catch { problem = error.localizedDescription }
     }
 }
+
+struct EditLink: Identifiable { let id = UUID(); var label = ""; var url = "" }
+
+// MARK: - Team splits (build 124)
+
+/// Paying a name that splits payments: one payment per share, each through the normal Send review with its address and
+/// amount locked. Shares already sent stay sent if the person stops partway; the screen says so.
+struct SplitPayView: View {
+    let name: String
+    let records: NameRecordSet
+    @EnvironmentObject private var wallet: WalletState
+    @State private var total = ""
+    @State private var paid: [String: String] = [:]       // label → txid
+    @State private var paying: NameSplit.Part?
+    private var parts: [NameSplit.Part]? { Amounts.parse(total).flatMap(UInt64.init).flatMap { NameSplit.parts(records, totalMicro: $0) } }
+    private var started: Bool { !paid.isEmpty }
+
+    var body: some View {
+        Form {
+            Section {
+                Text(L10n.f("@%@ splits every payment between %@ subnames. Each share is its own payment with its own review.", name, String(records.splits.count)))
+                    .font(Theme.caption)
+                TextField("Total NOID", text: $total).keyboardType(.decimalPad).disabled(started).font(.title3.monospacedDigit())
+            }.themedRow()
+            if let parts {
+                Section("Shares") {
+                    ForEach(parts, id: \.label) { part in
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(part.label + "." + name + " · \(part.share)%").font(Theme.subheadline)
+                                Text(String(part.address.prefix(9)) + "…" + String(part.address.suffix(6))).font(.caption.monospaced()).foregroundStyle(Theme.secondary)
+                            }
+                            Spacer()
+                            Text((Amounts.format(String(part.micro)) ?? "") + " NOID").font(.subheadline.monospacedDigit())
+                            if paid[part.label] != nil { Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.mint).accessibilityLabel("Sent") }
+                        }
+                    }
+                }.themedRow()
+                if let next = parts.first(where: { paid[$0.label] == nil }) {
+                    Button { paying = next } label: {
+                        Text(L10n.f("Review share %@ of %@", String(parts.firstIndex(of: next).map { $0 + 1 } ?? 1), String(parts.count))).frame(maxWidth: .infinity)
+                    }.buttonStyle(MintButtonStyle()).disabled(wallet.locked || wallet.offlineMode).themedRow()
+                } else {
+                    Label(L10n.f("All %@ shares sent.", String(parts.count)), systemImage: "checkmark.seal.fill").foregroundStyle(Theme.mint).themedRow()
+                }
+                if started, parts.contains(where: { paid[$0.label] == nil }) {
+                    Text("Shares already sent stay sent if you stop here.").font(Theme.caption).foregroundStyle(.orange).themedRow()
+                }
+            } else if !total.isEmpty {
+                Text("Enter an amount large enough for every share.").font(Theme.caption).foregroundStyle(.orange).themedRow()
+            }
+        }
+        .navigationTitle(L10n.f("Pay @%@", name)).navigationBarTitleDisplayMode(.inline)
+        .scrollContentBackground(.hidden).background(AmbientBackground())
+        .sheet(item: Binding(get: { paying.map(SplitPaying.init) }, set: { if $0 == nil { paying = nil } })) { item in
+            NavigationStack {
+                SendView(initialRecipient: item.part.address, initialAmount: Amounts.format(String(item.part.micro)) ?? "", returnsHome: false,
+                         fixedAmount: true, onSent: { txid in paid[item.part.label] = txid; paying = nil }, fixedRecipient: true).sheetDone()
+            }
+        }
+    }
+}
+private struct SplitPaying: Identifiable { let part: NameSplit.Part; var id: String { part.label } }
 
 // MARK: - Editing records (holder only)
 
@@ -499,6 +616,13 @@ struct NameRecordsEditor: View {
     @State private var location = ""
     @State private var email = ""
     @State private var primary = false
+    /// Build 124: links, the profile picture (an NFT this wallet holds) and "Let people message me".
+    @State private var linkRows: [EditLink] = []
+    @State private var pictureKey = ""                     // "collection:serial", or "" for the name's own picture
+    @State private var heldNFTs: [NativeItem] = []
+    @State private var chatOn = false
+    @State private var ownInvitation: String?
+    @EnvironmentObject private var live: LiveData
     @State private var problem: String?
     @State private var sending = false
     @State private var proof: (id: String, payTo: String, amount: String)?
@@ -532,6 +656,29 @@ struct NameRecordsEditor: View {
                 TextField("Email (shown publicly)", text: $email).textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.emailAddress)
                 Toggle("Primary name for this address", isOn: $primary)
             }.themedRow()
+            Section {
+                ForEach($linkRows) { $row in
+                    VStack(spacing: 6) {
+                        TextField("Label (40 characters)", text: $row.label)
+                        TextField("https://…", text: $row.url).textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
+                    }
+                }.onDelete { linkRows.remove(atOffsets: $0) }
+                if linkRows.count < 10 { Button { linkRows.append(EditLink()) } label: { Label("Add link", systemImage: "plus.circle") } }
+            } header: { Text("Links") } footer: { Text("Up to 10 https links. Swipe to remove one.") }.themedRow()
+            Section {
+                Picker("Picture", selection: $pictureKey) {
+                    Text("The name's own picture").tag("")
+                    ForEach(heldNFTs, id: \.id) { item in
+                        Text(L10n.f("Collection %@ · #%@", String(item.collection.prefix(8)) + "…", item.text("serial")))
+                            .tag(item.collection.lowercased() + ":" + item.text("serial"))
+                    }
+                }
+            } header: { Text("Profile picture") } footer: { Text("An NFT this wallet holds. It shows only while you still hold it.") }.themedRow()
+            if ownInvitation != nil || chatOn {
+                Section {
+                    Toggle("Let people message me", isOn: $chatOn).disabled(ownInvitation == nil)
+                } footer: { Text("Adds your signed chat invitation to the profile, so people can start a private chat with you.") }.themedRow()
+            }
             if let problem { Text(problem).foregroundStyle(.orange).themedRow() }
             if let proof {
                 Section {
@@ -556,6 +703,18 @@ struct NameRecordsEditor: View {
             started = true
             addresses = current.addresses; social = current.social; url = current.url ?? ""; about = current.description ?? ""
             location = current.location ?? ""; email = current.email ?? ""; primary = current.primary
+            linkRows = current.links.map { EditLink(label: $0.label, url: $0.url) }
+            pictureKey = current.avatar.map { $0.collection + ":" + $0.serial } ?? ""
+            chatOn = current.chat != nil
+        }
+        .task {
+            if let held = try? await live.localHoldings(owner: holder) {
+                heldNFTs = held.items.filter { $0.type == "nft" && $0.text("owner") == holder && !$0.text("serial").isEmpty }
+            }
+            // The chat invitation belongs to the wallet's first account; offered only when that account holds the name.
+            if let root = wallet.accounts.first(where: { $0.index == 0 })?.address, root == holder,
+               let own = try? await MessagingProfileStore.shared.invitation(for: root),
+               let checked = try? await ConnectedContact.inspect(own), checked.address == holder { ownInvitation = own }
         }
     }
     /// The same rules as the website's `cleanRecords` for these fields; the first problem is named.
@@ -584,6 +743,26 @@ struct NameRecordsEditor: View {
         let e = email.trimmingCharacters(in: .whitespacesAndNewlines)
         if e.isEmpty { out.email = nil } else if NameRecordRules.emailOK(e) { out.email = e } else { problem = L10n.t("That is not a valid email address."); return nil }
         out.primary = primary
+        var links: [(label: String, url: String)] = []
+        for row in linkRows {
+            let label = row.label.trimmingCharacters(in: .whitespacesAndNewlines), u = row.url.trimmingCharacters(in: .whitespacesAndNewlines)
+            if label.isEmpty && u.isEmpty { continue }
+            guard let okLabel = NameRecordRules.plainText(label, max: 40) else { problem = L10n.t("Each link needs a label of 40 characters at most."); return nil }
+            guard let okURL = NameRecordRules.httpsURL(u) else { problem = L10n.t("Each link must be a plain https:// address, 200 characters at most."); return nil }
+            links.append((label: okLabel, url: okURL))
+        }
+        guard links.count <= 10 else { problem = L10n.t("10 links at most."); return nil }
+        out.links = links
+        if pictureKey.isEmpty { out.avatar = nil }
+        else {
+            let parts = pictureKey.split(separator: ":").map(String.init)
+            guard parts.count == 2, heldNFTs.contains(where: { $0.collection.lowercased() == parts[0] && $0.text("serial") == parts[1] }) else {
+                problem = L10n.t("The picture must be an NFT this wallet holds."); return nil
+            }
+            out.avatar = (collection: parts[0], serial: parts[1])
+        }
+        if chatOn { guard let ownInvitation else { problem = L10n.t("Your chat invitation isn't ready yet. Open Chat once, then try again."); return nil }; out.chat = ownInvitation }
+        else { out.chat = nil }
         return out
     }
     private func save() async {
