@@ -4153,3 +4153,8 @@
 "Your queued payment is ready. Check it and approve." = "你排隊的付款已就緒。請檢查並核准。";
 "Your queued payment was cancelled after 30 minutes because your last payment still hasn't confirmed. Nothing was signed." = "由於上一筆付款仍未確認，你排隊的付款已在 30 分鐘後取消。未簽署任何內容。";
 "You split your NOID into two coins in this wallet, so two payments can go out at once. Only the network fee left the wallet." = "你把 NOID 拆分成此錢包中的兩個幣，這樣可以同時送出兩筆付款。只有網路手續費離開了錢包。";
+
+/* Build 127: nearby relay while the app is open */
+"Mesh connected · relays while the app is open" = "網狀網路已連線 · App 開啟時中繼";
+"The relay runs across wallet screens while the app is open. It carries encrypted signed packets. Written packets are not read receipts or proof of payment." = "App 開啟時，中繼在各錢包頁面中執行。它攜帶加密的簽名資料包。寫入的資料包不代表已讀，也不是付款證明。";
+"This wallet's BLE protocol is not compatible with Bitchat or Android RFCOMM. Relaying pauses when the app is in the background and picks up again when you open it. Three-phone forwarding still requires physical testing." = "本錢包的 BLE 協議與 Bitchat 或 Android RFCOMM 不相容。App 在後臺時中繼會暫停，開啟 App 後繼續。三部手機之間的轉發仍需實機測試。";

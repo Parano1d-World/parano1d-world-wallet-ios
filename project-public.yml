@@ -27,9 +27,9 @@ targets:
           - CyberMono-Bold.ttf
           - DepartureMono-Regular.ttf
           - CyberSans-Regular.ttf
+        # Build 127 (App Review 2.1, owner 22 Dec): background Bluetooth removed for now; add bluetooth-central and
+        # bluetooth-peripheral back here to restore it (NearbyTransport follows this list).
         UIBackgroundModes:
-          - bluetooth-central
-          - bluetooth-peripheral
           - processing
           - fetch
         BGTaskSchedulerPermittedIdentifiers:
@@ -90,7 +90,7 @@ targets:
         INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription: Save NFT artwork you own to Photos. Parano1d only adds images and never reads your library.
         INFOPLIST_KEY_NSCameraUsageDescription: Scan a Parano1d address, a gift card or a contact's invitation QR code. Photos are not saved or uploaded.
         INFOPLIST_KEY_NSLocalNetworkUsageDescription: Move your wallet to your own other device directly over this Wi-Fi. Nothing goes through a server.
-        INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription: If you turn on nearby relay, Bluetooth carries encrypted messages between nearby Parano1d wallets, including while the app is in the background.
+        INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription: "Bluetooth is used only while the app is open, when you use a nearby feature: tap to pay, refreshing through a nearby phone, the nearby chat relay if you turn it on, and checking that Bluetooth is off before cold wallet signing. Everything sent is encrypted or signed."
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone: UIInterfaceOrientationPortrait
@@ -100,7 +100,7 @@ targets:
         HEADER_SEARCH_PATHS: ["$(inherited)", "$(BUILT_PRODUCTS_DIR)/include/ParanoidCore", "$(BUILT_PRODUCTS_DIR)/include/ParanoidNode"]
         OTHER_LDFLAGS: ["$(inherited)", "-liconv"]
         MARKETING_VERSION: 1.0.0
-        CURRENT_PROJECT_VERSION: 126
+        CURRENT_PROJECT_VERSION: 127
   Parano1dWatch:
     type: application
     platform: watchOS
@@ -127,7 +127,7 @@ targets:
         SKIP_INSTALL: YES
         TARGETED_DEVICE_FAMILY: '4'
         MARKETING_VERSION: 1.0.0
-        CURRENT_PROJECT_VERSION: 126
+        CURRENT_PROJECT_VERSION: 127
   Parano1dWatchWidgets:
     type: app-extension
     platform: watchOS
@@ -154,7 +154,7 @@ targets:
         SKIP_INSTALL: YES
         TARGETED_DEVICE_FAMILY: '4'
         MARKETING_VERSION: 1.0.0
-        CURRENT_PROJECT_VERSION: 126
+        CURRENT_PROJECT_VERSION: 127
   Parano1dPhoneWidgets:
     type: app-extension
     platform: iOS
@@ -181,7 +181,7 @@ targets:
         SKIP_INSTALL: YES
         TARGETED_DEVICE_FAMILY: '1,2'
         MARKETING_VERSION: 1.0.0
-        CURRENT_PROJECT_VERSION: 126
+        CURRENT_PROJECT_VERSION: 127
   Parano1dPublicTests:
     type: bundle.unit-test
     platform: iOS

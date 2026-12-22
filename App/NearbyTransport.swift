@@ -7,6 +7,26 @@ import Combine
 /// All delegates use the main queue. A link is a carrier, NOT an authenticated person.
 @MainActor final class NearbyTransport:NSObject,ObservableObject,CBCentralManagerDelegate,CBPeripheralManagerDelegate,CBPeripheralDelegate {
     static let serviceID=CBUUID(string:"65D68A2D-F65A-4A18-AC79-D9DC654AE110")
+    /// Build 127 (App Review, 19 Dec, guideline 2.1: background Bluetooth needs a demo video on every submission; owner,
+    /// 22 Dec: "Drop it from this build but put it back in later build dont break it"). The App Store edition no longer
+    /// declares the bluetooth-central/-peripheral background modes, so the relay runs while the app is open. Everything
+    /// here follows the Info.plist: CoreBluetooth state restoration is only asked for when both modes are declared (asking
+    /// without them stops the app). To bring background relaying back, add the two modes to UIBackgroundModes again.
+    static func backgroundBluetooth(_ modes:[String]?) -> Bool {
+        let declared=Set(modes ?? [])
+        return declared.contains("bluetooth-central") && declared.contains("bluetooth-peripheral")
+    }
+    static let runsInBackground=backgroundBluetooth(Bundle.main.object(forInfoDictionaryKey:"UIBackgroundModes") as? [String])
+    static func centralOptions(background:Bool) -> [String:Any]? {
+        background ? [CBCentralManagerOptionRestoreIdentifierKey:"Parano1d.mesh.central.v1"] : nil
+    }
+    static func peripheralOptions(background:Bool) -> [String:Any]? {
+        background ? [CBPeripheralManagerOptionRestoreIdentifierKey:"Parano1d.mesh.peripheral.v1"] : nil
+    }
+    /// What the connected line says, so it never promises background relaying this edition doesn't have.
+    static var connectedStatus:String {
+        runsInBackground ? "Mesh connected · background availability is managed by iOS" : "Mesh connected · relays while the app is open"
+    }
     static let packetID=CBUUID(string:"65D68A2D-F65A-4A18-AC79-D9DC654AE111")
     /// Build 55/251 (owner's test: one phone's messages arrived, the other's never did). Until now each phone had to open
     /// its own connection to the other, so a chat needed two links and broke one way when only one formed. These two let
@@ -81,8 +101,8 @@ import Combine
     func start(identity:String,carryOthers:Bool) {
         guard !enabled,identity.count==64 else{return}
         generation=UUID();ownID=identity;relayOthers=carryOthers;enabled=true;status="Starting Bluetooth…"
-        central=CBCentralManager(delegate:self,queue:.main,options:[CBCentralManagerOptionRestoreIdentifierKey:"Parano1d.mesh.central.v1"])
-        peripheral=CBPeripheralManager(delegate:self,queue:.main,options:[CBPeripheralManagerOptionRestoreIdentifierKey:"Parano1d.mesh.peripheral.v1"])
+        central=CBCentralManager(delegate:self,queue:.main,options:Self.centralOptions(background:Self.runsInBackground))
+        peripheral=CBPeripheralManager(delegate:self,queue:.main,options:Self.peripheralOptions(background:Self.runsInBackground))
         reloadStoredPackets()
         timer=Timer.scheduledTimer(withTimeInterval:2.5,repeats:true){[weak self] _ in Task { @MainActor [weak self] in self?.maintenance() }}
     }
@@ -264,7 +284,7 @@ import Combine
     func peripheralManager(_ manager:CBPeripheralManager,central:CBCentral,didSubscribeTo characteristic:CBCharacteristic) {
         guard enabled,characteristic.uuid==Self.notifyID else{return}
         subscribers[central.identifier]=central;outSent[central.identifier]=outSent[central.identifier] ?? [];outTransfers.removeValue(forKey:central.identifier)
-        updateLinks();status="Mesh connected · background availability is managed by iOS"
+        updateLinks();status=Self.connectedStatus
         pumpOut(central.identifier)
     }
     func peripheralManager(_ manager:CBPeripheralManager,central:CBCentral,didUnsubscribeFrom characteristic:CBCharacteristic) {
@@ -375,7 +395,7 @@ import Combine
             ackWriters[device.identifier]=ack;inbound[device.identifier]=NearbyFrameDecoder();inboundQueue[device.identifier]=[]
             device.setNotifyValue(true,for:out)
         }
-        status="Mesh connected · background availability is managed by iOS";pump(device.identifier)
+        status=Self.connectedStatus;pump(device.identifier)
     }
     /// Build 53/249: when the other phone restarts Bluetooth (airplane mode, Settings) its service is added again and the
     /// one this phone found stops working, so writes go nowhere. Find it again on the same link.

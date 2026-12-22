@@ -1128,8 +1128,14 @@ struct MessagingView:View {
             Text(L10n.t(nearby.status))
             Text("Links: \(nearby.links) · Received: \(nearby.receivedCount) · Written: \(nearby.writtenCount)").font(Theme.caption)
             if !nearby.diagnostic.isEmpty {Text(nearby.diagnostic).font(Theme.caption2).foregroundStyle(Theme.secondary)}
-            Text("The relay runs across wallet screens and requests iOS background Bluetooth execution. It carries encrypted signed packets. Written packets are not read receipts or proof of payment.").font(Theme.footnote)
-            Text("This wallet's BLE protocol is not compatible with Bitchat or Android RFCOMM. Background availability is controlled by iOS; force-quitting stops reliable relaying. Three-phone forwarding still requires physical testing.").font(Theme.caption)
+            if NearbyTransport.runsInBackground {
+                Text("The relay runs across wallet screens and requests iOS background Bluetooth execution. It carries encrypted signed packets. Written packets are not read receipts or proof of payment.").font(Theme.footnote)
+                Text("This wallet's BLE protocol is not compatible with Bitchat or Android RFCOMM. Background availability is controlled by iOS; force-quitting stops reliable relaying. Three-phone forwarding still requires physical testing.").font(Theme.caption)
+            } else {
+                // Build 127: this edition relays only while the app is open (no background Bluetooth).
+                Text("The relay runs across wallet screens while the app is open. It carries encrypted signed packets. Written packets are not read receipts or proof of payment.").font(Theme.footnote)
+                Text("This wallet's BLE protocol is not compatible with Bitchat or Android RFCOMM. Relaying pauses when the app is in the background and picks up again when you open it. Three-phone forwarding still requires physical testing.").font(Theme.caption)
+            }
             Button("Clear stored nearby packets",role:.destructive) {perform {_ in try await nearby.clearStoredPackets()}}.disabled(nearby.enabled)
         }.themedRow()
     }

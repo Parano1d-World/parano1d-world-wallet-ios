@@ -589,6 +589,22 @@ final class WalletLinkConvenienceTests: XCTestCase {
         XCTAssertEqual(image?.size.height, 628)
     }
 
+    /// Build 127 (App Review 2.1): the App Store edition declares no background Bluetooth, so the nearby relay asks for no
+    /// CoreBluetooth state restoration (asking without the modes stops the app). Adding both modes back restores it.
+    @MainActor func testNearbyRelayFollowsDeclaredBackgroundModes() {
+        let modes = Bundle.main.object(forInfoDictionaryKey: "UIBackgroundModes") as? [String] ?? []
+        XCTAssertFalse(modes.contains("bluetooth-central"))
+        XCTAssertFalse(modes.contains("bluetooth-peripheral"))
+        XCTAssertFalse(NearbyTransport.runsInBackground)
+        XCTAssertNil(NearbyTransport.centralOptions(background: NearbyTransport.runsInBackground))
+        XCTAssertNil(NearbyTransport.peripheralOptions(background: NearbyTransport.runsInBackground))
+        XCTAssertEqual(NearbyTransport.connectedStatus, "Mesh connected · relays while the app is open")
+        XCTAssertTrue(NearbyTransport.backgroundBluetooth(["processing", "bluetooth-central", "bluetooth-peripheral"]))
+        XCTAssertFalse(NearbyTransport.backgroundBluetooth(["bluetooth-central"]))
+        XCTAssertNotNil(NearbyTransport.centralOptions(background: true))
+        XCTAssertNotNil(NearbyTransport.peripheralOptions(background: true))
+    }
+
     @MainActor func testNoidNameRulesAndRecord() {
         XCTAssertEqual(NameRules.normalize("@Neo"), "neo")
         XCTAssertEqual(NameRules.normalize("noid_fan"), "noid_fan")
