@@ -4158,3 +4158,11 @@
 "Mesh connected · relays while the app is open" = "網狀網路已連線 · App 開啟時中繼";
 "The relay runs across wallet screens while the app is open. It carries encrypted signed packets. Written packets are not read receipts or proof of payment." = "App 開啟時，中繼在各錢包頁面中執行。它攜帶加密的簽名資料包。寫入的資料包不代表已讀，也不是付款證明。";
 "This wallet's BLE protocol is not compatible with Bitchat or Android RFCOMM. Relaying pauses when the app is in the background and picks up again when you open it. Three-phone forwarding still requires physical testing." = "本錢包的 BLE 協議與 Bitchat 或 Android RFCOMM 不相容。App 在後臺時中繼會暫停，開啟 App 後繼續。三部手機之間的轉發仍需實機測試。";
+
+/* Build 128: stakes marked unlocked */
+"Staked %@ %@ · unlocked" = "已質押 %@ %@ · 已解鎖";
+"Staked %@ · unlocked" = "已質押 %@ · 已解鎖";
+"You locked %@ until block %@. The lock has ended: they're spendable again, with nothing to claim." = "你將 %@ 鎖定到區塊 %@。鎖定已結束：它們可以再次使用，無需領取。";
+"Unlocked · spendable again, nothing to claim" = "已解鎖 · 可再次使用，無需領取";
+"Unlocked" = "已解鎖";
+"Unlocked #%@" = "已於 #%@ 解鎖";

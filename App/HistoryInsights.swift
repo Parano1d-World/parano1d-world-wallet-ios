@@ -554,6 +554,9 @@ enum HistoryExplain {
         case "Stake":
             if let units = row["stake_units"] as? String, let shown = Amounts.format(units), let unlock = row["stake_unlock"] as? String {
                 let asset = (row["stake_asset"] as? String) ?? (row["asset_id"] as? String)
+                if StakeUnlock.unlocked(row) {
+                    return L10n.f("You locked %@ until block %@. The lock has ended: they're spendable again, with nothing to claim.", shown + " " + (TokenNames.name(asset) ?? L10n.t("tokens")), unlock)
+                }
                 return L10n.f("You locked %@ until block %@. They stay in your wallet.", shown + " " + (TokenNames.name(asset) ?? L10n.t("tokens")), unlock)
             }
             return L10n.t("You locked tokens in your own wallet until their unlock block.")

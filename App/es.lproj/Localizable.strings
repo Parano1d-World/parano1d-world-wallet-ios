@@ -4158,3 +4158,11 @@
 "Mesh connected · relays while the app is open" = "Malla conectada · retransmite mientras la app está abierta";
 "The relay runs across wallet screens while the app is open. It carries encrypted signed packets. Written packets are not read receipts or proof of payment." = "El relé funciona en las pantallas de la billetera mientras la app está abierta. Transporta paquetes cifrados y firmados. Los paquetes escritos no son confirmaciones de lectura ni prueba de pago.";
 "This wallet's BLE protocol is not compatible with Bitchat or Android RFCOMM. Relaying pauses when the app is in the background and picks up again when you open it. Three-phone forwarding still requires physical testing." = "El protocolo BLE de esta billetera no es compatible con Bitchat ni con RFCOMM de Android. La retransmisión se pausa cuando la app está en segundo plano y se reanuda al abrirla. El reenvío entre tres teléfonos aún requiere pruebas físicas.";
+
+/* Build 128: stakes marked unlocked */
+"Staked %@ %@ · unlocked" = "%@ %@ en staking · desbloqueado";
+"Staked %@ · unlocked" = "%@ en staking · desbloqueado";
+"You locked %@ until block %@. The lock has ended: they're spendable again, with nothing to claim." = "Bloqueaste %@ hasta el bloque %@. El bloqueo terminó: vuelven a estar disponibles, sin nada que reclamar.";
+"Unlocked · spendable again, nothing to claim" = "Desbloqueado · disponible de nuevo, nada que reclamar";
+"Unlocked" = "Desbloqueado";
+"Unlocked #%@" = "Desbloqueado en #%@";

@@ -89,7 +89,10 @@ enum NodeWork {
 }
 @MainActor final class DeviceNode:ObservableObject {
     @Published var phase="Stopped"
-    @Published var verifiedHeight:UInt64?
+    @Published var verifiedHeight:UInt64? {
+        // Build 128: history marks a stake unlocked from the last block this phone verified.
+        didSet { if let height=verifiedHeight {StakeUnlock.tip=height} }
+    }
     @Published var verifiedHash:String?
     @Published private(set) var nativeStateHeight:UInt64?
     @Published private(set) var nativeStateHash:String?

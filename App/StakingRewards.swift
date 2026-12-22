@@ -23,6 +23,24 @@ struct StakingSummary {
     var recent: [Payout] = []
 }
 
+/// Build 128 (owner, 22 Dec: "mark the locked tokens unlocked cleanly"). An unlock is not a transaction: the lock ends by
+/// itself at its block. History marks the stake unlocked once this phone has verified that block, the same rule as the
+/// "unlocked" alert and Send (spendable when unlock <= verified tip + 1).
+enum StakeUnlock {
+    static let key = "staking.verifiedTip.v1"
+    static var tip: UInt64? {
+        get { (UserDefaults.standard.object(forKey: key) as? NSNumber)?.uint64Value }
+        set { if let newValue { UserDefaults.standard.set(NSNumber(value: newValue), forKey: key) } }
+    }
+    static func unlocked(unlock: UInt64?, tip: UInt64?) -> Bool {
+        guard let unlock, unlock > 0, let tip else { return false }
+        return unlock <= tip &+ 1
+    }
+    static func unlocked(_ row: [String: Any], tip: UInt64? = StakeUnlock.tip) -> Bool {
+        unlocked(unlock: UInt64(row["stake_unlock"] as? String ?? ""), tip: tip)
+    }
+}
+
 enum StakingRewards {
     static let fund = "o1r3djxaz54k47kr54x76cwqkhl6xqucescv943m5m8uvc5w6x7euqct3h07"
     static let fundName = "O1 Network Fund"

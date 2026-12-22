@@ -605,6 +605,23 @@ final class WalletLinkConvenienceTests: XCTestCase {
         XCTAssertNotNil(NearbyTransport.peripheralOptions(background: true))
     }
 
+    /// Build 128: an ended stake is marked unlocked in history (same rule as the alert: unlock <= verified tip + 1).
+    @MainActor func testStakeMarkedUnlocked() {
+        XCTAssertFalse(StakeUnlock.unlocked(unlock: 500, tip: 498))
+        XCTAssertTrue(StakeUnlock.unlocked(unlock: 500, tip: 499))
+        XCTAssertTrue(StakeUnlock.unlocked(unlock: 500, tip: 900))
+        XCTAssertFalse(StakeUnlock.unlocked(unlock: nil, tip: 900))
+        XCTAssertFalse(StakeUnlock.unlocked(unlock: 500, tip: nil))
+        let row: [String: Any] = ["local_kind": "Stake", "stake_units": "100000000", "stake_unlock": "500", "stake_asset": "aa"]
+        let saved = StakeUnlock.tip
+        StakeUnlock.tip = 900
+        XCTAssertTrue(HistoryRows.summary(row).hasSuffix("· unlocked"))
+        StakeUnlock.tip = 100
+        XCTAssertFalse(HistoryRows.summary(row).contains("unlocked"))
+        if let saved { StakeUnlock.tip = saved } else { UserDefaults.standard.removeObject(forKey: StakeUnlock.key) }
+        XCTAssertEqual(StakeHistoryCard.remaining(unlock: 500, tip: 499), "Unlocked · spendable again")
+    }
+
     @MainActor func testNoidNameRulesAndRecord() {
         XCTAssertEqual(NameRules.normalize("@Neo"), "neo")
         XCTAssertEqual(NameRules.normalize("noid_fan"), "noid_fan")

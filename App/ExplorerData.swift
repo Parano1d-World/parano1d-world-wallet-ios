@@ -795,12 +795,12 @@ struct StakeHistoryCard: View {
     @EnvironmentObject private var wallet: WalletState
     static func progress(start: UInt64?, unlock: UInt64, tip: UInt64?) -> Double {
         guard let start, let tip, unlock > start else { return 0 }
-        if tip >= unlock { return 1 }
+        if StakeUnlock.unlocked(unlock: unlock, tip: tip) { return 1 }
         return tip <= start ? 0 : Double(tip - start) / Double(unlock - start)
     }
     static func remaining(unlock: UInt64, tip: UInt64?, now: Date = Date()) -> String {
         guard let tip else { return L10n.f("Unlocks at block %@", unlock.formatted()) }
-        if tip >= unlock { return L10n.t("Unlocked · spendable again") }
+        if StakeUnlock.unlocked(unlock: unlock, tip: tip) { return L10n.t("Unlocked · spendable again") }
         let blocks = unlock - tip
         let date = now.addingTimeInterval(Double(blocks) * 30)
         let days = Double(blocks) * 30 / 86_400
@@ -811,23 +811,25 @@ struct StakeHistoryCard: View {
         let asset = (row["stake_asset"] as? String) ?? (row["asset_id"] as? String)
         let unlock = UInt64(row["stake_unlock"] as? String ?? "")
         let start = (row["height"] as? NSNumber)?.uint64Value
+        // Build 128 (owner, 22 Dec): an ended lock reads as unlocked, with an open lock.
+        let unlocked = StakeUnlock.unlocked(unlock: unlock, tip: tip ?? StakeUnlock.tip)
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 10) {
                 HistoryAssetIcon(asset: asset, size: 34)
                     .overlay(alignment: .bottomTrailing) {
-                        Image(systemName: "lock.fill").font(.system(size: 9, weight: .bold)).foregroundStyle(Theme.background)
+                        Image(systemName: unlocked ? "lock.open.fill" : "lock.fill").font(.system(size: 9, weight: .bold)).foregroundStyle(Theme.background)
                             .padding(3).background(Circle().fill(Theme.mint)).offset(x: 4, y: 4)
                     }
                 VStack(alignment: .leading, spacing: 2) {
                     Text(HistoryRows.summary(row)).font(Theme.subheadline.weight(.semibold))
-                    Text("Stays in your wallet").font(Theme.caption2).foregroundStyle(Theme.secondary)
+                    Text(unlocked ? "Unlocked · spendable again, nothing to claim" : "Stays in your wallet").font(Theme.caption2).foregroundStyle(unlocked ? Theme.mint : Theme.secondary)
                 }
             }
             if let unlock {
                 HStack {
                     Text(start.map { L10n.f("Locked at #%@", $0.formatted()) } ?? L10n.t("Waiting for its block"))
                     Spacer()
-                    Text(L10n.f("Unlocks #%@", unlock.formatted()))
+                    Text(L10n.f(unlocked ? "Unlocked #%@" : "Unlocks #%@", unlock.formatted()))
                 }.font(Theme.caption2).foregroundStyle(Theme.secondary)
                 ProgressView(value: Self.progress(start: start, unlock: unlock, tip: tip)).tint(Theme.mint)
                 Text(Self.remaining(unlock: unlock, tip: tip)).font(Theme.caption2).foregroundStyle(Theme.secondary)
@@ -843,7 +845,8 @@ struct StakeHistoryCard: View {
                 }
                 if let unlock { LabeledContent("Unlocks", value: L10n.f("block %@", unlock.formatted()) + " · " + StakeHistoryCard.remaining(unlock: unlock, tip: tip)) }
                 LabeledContent("Stays at", value: L10n.t("Your wallet"))
-                LabeledContent("Early unlock", value: L10n.t("Not possible"))
+                if unlocked { LabeledContent("Status", value: L10n.t("Unlocked")) }
+                else { LabeledContent("Early unlock", value: L10n.t("Not possible")) }
             }.font(Theme.caption).padding(10).background(Theme.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
         }
     }

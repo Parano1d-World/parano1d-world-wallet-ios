@@ -306,8 +306,12 @@ enum HistoryRows {
         // Build 98/295 (owner 14 Dec): a stake reads as what it is; "Staked" since 101/298 (owner: "call it staked").
         if row["local_kind"] as? String == "Stake" {
             let name=TokenNames.name((row["stake_asset"] as? String) ?? (row["asset_id"] as? String)) ?? L10n.t("tokens")
-            if !hideAmounts,let shown=Amounts.format(row["stake_units"] as? String ?? "") {return L10n.f("Staked %@ %@",shown,name)}
-            return L10n.f("Staked %@",name)
+            // Build 128: once its unlock block is verified, the same row says so.
+            let unlocked=StakeUnlock.unlocked(row)
+            if !hideAmounts,let shown=Amounts.format(row["stake_units"] as? String ?? "") {
+                return unlocked ? L10n.f("Staked %@ %@ · unlocked",shown,name) : L10n.f("Staked %@ %@",shown,name)
+            }
+            return unlocked ? L10n.f("Staked %@ · unlocked",name) : L10n.f("Staked %@",name)
         }
         if row["local_kind"] as? String == "Swap",let side=row["swap_side"] as? String {
             // Build 94/292 (owner 13 Dec): the amount shown is the one verified on this phone, never the quote. The quote
