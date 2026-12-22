@@ -571,6 +571,24 @@ final class WalletLinkConvenienceTests: XCTestCase {
         XCTAssertTrue(url.contains("parano1dworld.com"))
     }
 
+    /// Build 126: Social shares attach a rendered 1200×628 card, and the text ends with the real /social path.
+    @MainActor func testSocialShareCardImage() async {
+        XCTAssertEqual(SocialShare.withLink("Hi."), "Hi. parano1dworld.com/social")
+        XCTAssertEqual(SocialCard.windowLabel("1d"), "24 HOURS")
+        XCTAssertEqual(SocialCard.windowLabel("all"), "ALL TIME")
+        XCTAssertEqual(SocialCard.windowLabel("other"), "7 DAYS")
+        let long = String(repeating: "word ", count: 60)
+        let cut = SocialCard.excerpt(long)
+        XCTAssertTrue(cut.hasSuffix("…"))
+        XCTAssertLessThanOrEqual(cut.count, 121)
+        guard let post = SocialPost(["id": "123", "handle": "noid_fan", "name": "Noid Fan", "text": "Hello $NOID", "likes": 3, "reposts": 2]) else { return XCTFail("post") }
+        XCTAssertEqual(SocialCard.pill(.post(post), window: "30d"), "TOP POST · 30 DAYS")
+        XCTAssertTrue(SocialCardKind.post(post).valid)
+        let image = await SocialCard.render(.post(post), window: "7d")
+        XCTAssertEqual(image?.size.width, 1200)
+        XCTAssertEqual(image?.size.height, 628)
+    }
+
     @MainActor func testNoidNameRulesAndRecord() {
         XCTAssertEqual(NameRules.normalize("@Neo"), "neo")
         XCTAssertEqual(NameRules.normalize("noid_fan"), "noid_fan")

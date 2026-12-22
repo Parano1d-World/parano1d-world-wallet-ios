@@ -347,7 +347,9 @@ struct SocialView: View {
         .sheet(item: $profile) { voice in
             let ranked = byInfluence
             let position = ranked.firstIndex(where: { $0.handle == voice.handle })
-            SocialProfileSheet(voice: voice, share: feed.sample ? nil : position.flatMap { SocialShare.rank(voice.handle, rank: $0 + 1, of: ranked.count, window: window) })
+            let total = max(ranked.reduce(0) { $0 + $1.influence }, 1)
+            SocialProfileSheet(voice: voice, share: feed.sample ? nil : position.flatMap { SocialShare.rank(voice.handle, rank: $0 + 1, of: ranked.count, window: window) },
+                               card: position.map { .rank(voice, rank: $0 + 1, of: ranked.count, pct: Double(voice.influence) / Double(total) * 100) }, window: window)
         }
         .navigationTitle("Social").navigationBarTitleDisplayMode(.inline)
     }
@@ -425,7 +427,8 @@ struct SocialView: View {
             ShareOnXButton(title: "Share top influencers",
                            text: "Top $NOID influencers on X in \(SocialShare.windowPhrase(window)): " +
                                  leaders.enumerated().map { "\($0.offset + 1). @\($0.element.handle)" }.joined(separator: " ") +
-                                 ". Ranked on Parano1d World.")
+                                 ". Ranked on Parano1d World.",
+                           card: .top3(Array(leaders)), window: window)
                 .frame(maxWidth: .infinity)
         }
     }
@@ -523,7 +526,8 @@ struct SocialView: View {
             tiles(likes: post.likes, reposts: post.reposts, replies: post.replies, quotes: post.quotes)
             HStack(spacing: 10) {
                 viewOnX(post.link)
-                ShareOnXButton(title: "Share", text: feed.sample ? nil : SocialShare.post(post.handle, interactions: post.interactions, window: window))
+                ShareOnXButton(title: "Share", text: feed.sample ? nil : SocialShare.post(post.handle, interactions: post.interactions, window: window),
+                               card: .post(post), window: window)
             }
         }
     }
@@ -578,7 +582,8 @@ struct SocialView: View {
                         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Pulse.stroke))
                 }.buttonStyle(.plain)
                 viewOnX(voice.profile)
-                ShareOnXButton(title: "Share", text: feed.sample ? nil : SocialShare.influencer(voice.handle, pct: share.formatted(.number.precision(.fractionLength(1))), window: window))
+                ShareOnXButton(title: "Share", text: feed.sample ? nil : SocialShare.influencer(voice.handle, pct: share.formatted(.number.precision(.fractionLength(1))), window: window),
+                               card: .influencer(voice, pct: share), window: window)
             }
         }
     }
@@ -652,7 +657,8 @@ struct SocialView: View {
                     ForEach(["posts", "likes", "reposts", "replies", "influence", "engagement"], id: \.self) { key in compareBar(key, a.value(key), b.value(key)) }
                 }
                 HStack { Spacer()
-                    ShareOnXButton(title: "Share matchup", text: feed.sample ? nil : SocialShare.matchup(a.handle, a.influence, b.handle, b.influence, window: window))
+                    ShareOnXButton(title: "Share matchup", text: feed.sample ? nil : SocialShare.matchup(a.handle, a.influence, b.handle, b.influence, window: window),
+                               card: .matchup(a, b), window: window)
                 }
             }
         }
@@ -1005,6 +1011,9 @@ struct SocialView: View {
 /// itself and loads nothing from X; the person edits and presses Post there.
 enum SocialShare {
     static let link = "https://parano1dworld.com/#Social"
+    /// Build 126: the text that goes with the card ends with the real /social path.
+    static let cardLink = "parano1dworld.com/social"
+    static func withLink(_ text: String) -> String { text + " " + cardLink }
     /// X counts any link as 23 characters; keep the text inside the rest of the 280.
     static func clip(_ text: String) -> String {
         let room = 280 - 24
@@ -1042,11 +1051,27 @@ enum SocialShare {
 struct ShareOnXButton: View {
     let title: String
     let text: String?
+    /// Build 126: the stats card attached to the share (nil on sample data: nothing is shared then).
+    var card: SocialCardKind? = nil
+    var window: String = "7d"
+    @State private var preparing = false
     var body: some View {
-        if text != nil {
-            Button { SocialShare.open(text) } label: {
+        if let text {
+            Button {
+                guard !preparing else { return }
+                preparing = true
+                Task { @MainActor in
+                    defer { preparing = false }
+                    let full = SocialShare.withLink(text)
+                    if let card, let image = await SocialCard.render(card, window: window) {
+                        SocialCard.present([image, full])
+                    } else {
+                        SocialCard.present([full])
+                    }
+                }
+            } label: {
                 HStack(spacing: 5) {
-                    Text("𝕏").font(.system(size: 15, weight: .heavy))
+                    if preparing { ProgressView().controlSize(.small) } else { Text("𝕏").font(.system(size: 15, weight: .heavy)) }
                     Text(L10n.t(title)).font(Theme.subheadline.weight(.semibold))
                 }
                 .padding(.horizontal, 14).frame(height: 42)
@@ -1072,6 +1097,8 @@ private struct SocialScrollOffset: PreferenceKey {
 struct SocialProfileSheet: View {
     let voice: SocialVoice
     var share: String? = nil
+    var card: SocialCardKind? = nil
+    var window: String = "7d"
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
     var body: some View {
@@ -1104,7 +1131,7 @@ struct SocialProfileSheet: View {
                         Button { openURL(url) } label: { Label("Open on X", systemImage: "arrow.up.right").frame(maxWidth: .infinity) }
                             .buttonStyle(.borderedProminent).tint(Theme.mint)
                     }
-                    ShareOnXButton(title: "Share rank", text: share)
+                    ShareOnXButton(title: "Share rank", text: share, card: card, window: window)
                 }.padding(16)
             }
             .navigationTitle("Profile").navigationBarTitleDisplayMode(.inline)
@@ -1136,17 +1163,23 @@ struct SocialAvatar: View {
         .task(id: handle) { await load() }
     }
     private func load() async {
-        guard has, artwork, !NodeEndpoints.paranoid, SocialFeed.validHandle(handle) else { image = nil; return }
-        if let hit = Self.cache.object(forKey: handle as NSString) { image = hit; return }
-        guard let url = URL(string: "https://parano1dworld.com/api/social/avatar?h=\(handle)") else { return }
+        guard has, artwork else { image = nil; return }
+        image = await Self.picture(handle: handle, has: has)
+    }
+    /// Build 126: the same checked, cached picture, also used to draw share cards.
+    @MainActor static func picture(handle: String, has: Bool) async -> UIImage? {
+        let artwork = UserDefaults.standard.object(forKey: "externalMedia") as? Bool ?? true
+        guard has, artwork, !NodeEndpoints.paranoid, SocialFeed.validHandle(handle) else { return nil }
+        if let hit = cache.object(forKey: handle as NSString) { return hit }
+        guard let url = URL(string: "https://parano1dworld.com/api/social/avatar?h=\(handle)") else { return nil }
         var request = URLRequest(url: url, cachePolicy: .returnCacheDataElseLoad, timeoutInterval: 12)
         request.httpShouldHandleCookies = false
         guard let (data, response) = try? await URLSession(configuration: .ephemeral).data(for: request),
               let http = response as? HTTPURLResponse, http.statusCode == 200,
               ["image/png", "image/jpeg"].contains((http.mimeType ?? "").lowercased()), data.count <= 400_000,
-              let picture = UIImage(data: data), picture.size.width <= 1024, picture.size.height <= 1024 else { return }
-        Self.cache.setObject(picture, forKey: handle as NSString)
-        image = picture
+              let picture = UIImage(data: data), picture.size.width <= 1024, picture.size.height <= 1024 else { return nil }
+        cache.setObject(picture, forKey: handle as NSString)
+        return picture
     }
 }
 
