@@ -4261,3 +4261,10 @@
 "New NOID created by blocks this wallet mined, added up for this day. Each block is listed below." = "NOID nuevo creado por bloques que minó esta billetera, sumado para este día. Cada bloque aparece abajo.";
 "Explain this reward" = "Explicar esta recompensa";
 "and %@ more" = "y %@ más";
+
+/* Build 134 */
+"Want back-to-back payments without waiting? Split your NOID into two coins once it's free." = "¿Quieres hacer pagos seguidos sin esperar? Divide tu NOID en dos monedas cuando esté libre.";
+"Includes %@ NOID for 1 new coin slot. The network destroys this part; it isn't paid to anyone." = "Incluye %@ NOID por 1 nuevo espacio de moneda. La red destruye esta parte; no se paga a nadie.";
+"Includes %@ NOID for %@ new coin slots. The network destroys this part; it isn't paid to anyone." = "Incluye %@ NOID por %@ nuevos espacios de moneda. La red destruye esta parte; no se paga a nadie.";
+"This made 1 new coin slot, so part of the fee was destroyed by the network instead of going to the miner." = "Esto creó 1 nuevo espacio de moneda, así que la red destruyó parte de la comisión en lugar de dársela al minero.";
+"This made %@ new coin slots, so part of the fee was destroyed by the network instead of going to the miner." = "Esto creó %@ nuevos espacios de moneda, así que la red destruyó parte de la comisión en lugar de dársela al minero.";

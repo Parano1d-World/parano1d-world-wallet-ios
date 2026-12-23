@@ -120,7 +120,6 @@ struct SendView:View {
     /// Build 130: Settings > Send screen > Allow sending to this same wallet (off by default).
     @AppStorage(SelfSend.key) private var allowSelfSend=false
     @State private var queuedTriedHeight:UInt64?
-    @AppStorage("send.splitTipShown.v125") private var splitTipShown=false
     @State private var status:String?
     @State private var generation=UUID()
     @State private var visible=false
@@ -633,11 +632,13 @@ struct SendView:View {
                 Text("Your last payment is still confirming and is using your NOID. This one opens for your approval as soon as it confirms, usually within a minute. Nothing is signed until you approve.")
                     .font(Theme.subheadline).foregroundStyle(Theme.secondary)
                 LabeledContent("Amount", value: queued.max ? "Max" : wallet.amount((Amounts.parse(queued.amount).flatMap{Amounts.format($0)} ?? queued.amount)+" NOID"))
-                if !splitTipShown {
-                    Text("Tip: More > Split coins keeps two coins ready, so back-to-back payments don't have to wait.")
-                        .font(Theme.caption).foregroundStyle(Theme.secondary)
-                        .onDisappear {splitTipShown=true}
-                }
+                // Build 134 (owner, 23 Dec: "if someone tries multiple sends and needs it, they get a split coin link"):
+                // whenever a payment has to wait for a confirming one, Split coins is one tap away.
+                Text("Want back-to-back payments without waiting? Split your NOID into two coins once it's free.")
+                    .font(Theme.caption).foregroundStyle(Theme.secondary)
+                NavigationLink {SendView(combineCoins:true,splitCoins:true)} label: {
+                    ThemedLabel("Split coins", systemImage:"arrow.triangle.branch")
+                }.font(Theme.subheadline.weight(.semibold)).foregroundStyle(Theme.mint)
                 Button("Cancel queued payment", role:.cancel) {queuedSend=nil;status=nil}
                     .font(Theme.subheadline.weight(.semibold))
             }.id("payment-queued")
@@ -970,6 +971,20 @@ struct SendView:View {
                 .disabled(!readyForReview || checkingContact != nil || !AddressValidator.valid(recipient) || (recipient == wallet.address && !combineCoins && !(allowSelfSend && assetSelection == "NOID" && standardKind == .noid)) || wallet.localWallet?.recoveryVerified != true || !fixedAmountOK || (assetSelection == "NOID" ? !noidAmountValid : live.savedSnapshotDate != nil || selectedNative == nil || (selectedNative?.type == "token" && !tokenAmountValid)))
         }
     }
+    /// Build 134 (owner, 23 Dec, after a tester added up a split): when a transfer makes a new coin, part of the fee is
+    /// destroyed by the network for the new coin slot. It's already in the fee above; this line says how much.
+    @ViewBuilder private var slotBurnNote:some View {
+        if let text=Self.slotBurnText(newSlots:(plan?["new_slots"] as? NSNumber)?.intValue,burn:plan?["slot_burn_micronoid"] as? String) {
+            Text(text).font(Theme.caption).foregroundStyle(Theme.secondary)
+        }
+    }
+    static func slotBurnText(newSlots:Int?,burn:String?)->String? {
+        guard let newSlots,newSlots>0,let burn,let micro=UInt64(burn),micro>0,let shown=Amounts.format(burn) else {return nil}
+        _=micro
+        return newSlots == 1
+            ? L10n.f("Includes %@ NOID for 1 new coin slot. The network destroys this part; it isn't paid to anyone.",shown)
+            : L10n.f("Includes %@ NOID for %@ new coin slots. The network destroys this part; it isn't paid to anyone.",shown,String(newSlots))
+    }
     private var quickReviewDetails:some View {
         Panel {
             Text(combineCoins && plan?["to"] as? String == wallet.address ? (splitCoins ? "Review split" : "Review combine") : "Review exact payment").font(Theme.headline).id("payment-review")
@@ -984,6 +999,7 @@ struct SendView:View {
             Text(review?["to"] as? String ?? "").font(.caption.monospaced()).textSelection(.enabled)
             LabeledContent("Amount",value:(Amounts.format(review?["amount_micronoid"] as? String ?? "") ?? "—")+" NOID")
             LabeledContent("Network fee",value:(Amounts.format(review?["fee_micronoid"] as? String ?? "") ?? "—")+" NOID")
+            slotBurnNote
             LabeledContent("Total",value:(Amounts.format(review?["total_micronoid"] as? String ?? "") ?? "—")+" NOID")
             if let raw=review?["amount_micronoid"] as? String,let usd=usdForAmount(raw) {LabeledContent("Estimated value",value:wallet.amount(usd))}
             if let expiry=plan?["valid_through_height"] as? NSNumber {LabeledContent("Last eligible block",value:expiry.stringValue)}
@@ -1194,6 +1210,7 @@ struct SendView:View {
                         if let raw=review["amount_micronoid"] as? String,let usd=usdForAmount(raw){LabeledContent("Estimated value",value:wallet.amount(usd))}
                         LabeledContent("Network fee",value:(Amounts.format(review["fee_micronoid"] as? String ?? "") ?? "—")+" NOID")
                         if let raw=review["fee_micronoid"] as? String,let usd=usdForAmount(raw){LabeledContent("Fee value",value:wallet.amount(usd))}
+                        slotBurnNote
                         if plan?["busy_fee"] as? Bool == true {
                             Label("The network is busy, so the fee is higher than usual.",systemImage:"gauge.with.dots.needle.67percent").font(Theme.caption).foregroundStyle(.orange)
                         }
@@ -1499,6 +1516,8 @@ struct SendView:View {
             // iOS 107: the Combine coins map (this wallet's coins and the verified header's coin space).
             displayed["coins"]=result["coins"]; displayed["coin_count"]=result["coin_count"]; displayed["space"]=result["space"]; displayed["height"]=result["height"]
             displayed["left_pieces"]=result["left_pieces"]
+            // Build 134: the part of the fee the network destroys for new coin slots (shown under Network fee).
+            displayed["new_slots"]=result["new_slots"]; displayed["slot_burn_micronoid"]=result["slot_burn_micronoid"]
             // Combine coins: one piece already is one piece; never sign a transfer that changes nothing.
             if combineCoins && !splitCoins && to==owner, let pieces=(result["pieces"] as? NSNumber)?.intValue, pieces<=1 {
                 throw AppFailure("Your NOID is already in one piece. There's nothing to combine.")

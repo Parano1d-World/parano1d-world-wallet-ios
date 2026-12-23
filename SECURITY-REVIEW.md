@@ -1,4 +1,4 @@
-# Security review: Parano1d World Wallet 1.0.0 (build 133)
+# Security review: Parano1d World Wallet 1.0.0 (build 134)
 
 **Date:** 22 December 2026 · **Scope:** the source in this repository (App Store edition) and the Parano1d World alert service it can optionally use.
 
@@ -8,7 +8,7 @@
 
 | Area | How it was checked | Result |
 | --- | --- | --- |
-| App behaviour | The full XCTest suite (`Scripts/test-public.sh`) | 346 tests, 0 failures |
+| App behaviour | The full XCTest suite (`Scripts/test-public.sh`) | 347 tests, 0 failures |
 | Wallet core and on-device node | `cargo test --locked` for `Node/` and `Native/` | Node: 62 tests, 0 failures, run on the same planner files in the publisher's test edition for this build (the stake planning change below). Wallet core: 69 tests, 0 failures, including the stake lock checks and the trade receipt checks (shared test vectors). A dependency advisory gate (`Scripts/audit-deps.sh`) runs first and passed. The wallet core's tests run as part of every build |
 | Verifier additions | Verifier tests for the sealed verification record and the asset State guard | passed |
 | Live chain | A fresh sync from an empty folder, a second sync on saved data, and a peer-only balance check, all against mainnet | passed (see "What went wrong during this review") |
@@ -47,7 +47,7 @@ Without instant wallet alerts, nothing about your wallets is sent to the alert s
 
 ## What went wrong during this review, and what was done
 
-Problems found while preparing builds 36 to 133. Each was fixed before the build that carries it was released.
+Problems found while preparing builds 36 to 134. Each was fixed before the build that carries it was released.
 
 | Finding | Fix |
 | --- | --- |
@@ -65,6 +65,7 @@ Problems found while preparing builds 36 to 133. Each was fixed before the build
 | An expired swap could have been called "didn't go through" from a guess | It is decided only from this phone's verified coins: the swap's own funding inputs must all still be unspent at a verified block after its window and finality. If another swap or payment used any of the same coins, it stays undecided |
 | Explain called a filled DEX swap "Not on the chain", because a swap's history entry is its order, which is never itself a block transaction | Explain now says when an ID is this phone's swap order. When the phone has found and checked the trade that filled it, that trade is shown; otherwise the order is shown as completed, waiting or expired from the phone's own record. Display only |
 | A linked site's request that arrived while the app was locked failed at once | It now waits up to 2 minutes on the lock screen, which names the site; after unlocking, the same review and Face ID or app code are needed. Quiet reads (balance, accounts) still answer "locked" at once. Timeout or offline mode answers 4100 with a plain message |
+| A tester added up a split and found 0.0025 NOID "burned" that the review didn't explain | When a transfer makes a new coin, the review says how much of the network fee the network destroys for the new coin slot (worked out by the chain's own fee rules, already included in the fee shown). Explain says when a transaction made new coin slots |
 | Mining rewards showed in history with no amount, under the Sent filter, and rows from the node's explorer had no date (it sends the time as `ts`) | Rewards show as "Mining reward" with the amount earned, a mining icon and a card with the block, time and confirmations; a Mining filter appears for wallets that mine, and a day's run of rewards reads as one entry with its total and blocks. Rows now carry their block time. Display only |
 | On iPad and Mac, the payment confirmation showed as a small blank bubble under the title, and tapping it sent the payment (reported by a tester splitting coins) | The confirmation is now a centered alert with its title, the full payment line and two labelled buttons on every device |
 | A site that gave up on a request could be refused later with "already waiting" | A newer request from the same site replaces an older one that nothing has authorized yet; the older one is answered as rejected |

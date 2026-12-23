@@ -744,6 +744,14 @@ final class WalletLinkConvenienceTests: XCTestCase {
         XCTAssertEqual(row?["coinbase"] as? Bool, true)
     }
 
+    /// Build 134: the review names the part of the fee destroyed for new coin slots, only when there is one.
+    @MainActor func testSlotBurnNote() {
+        XCTAssertEqual(SendView.slotBurnText(newSlots: 1, burn: "2500"), "Includes 0.0025 NOID for 1 new coin slot. The network destroys this part; it isn't paid to anyone.")
+        XCTAssertNotNil(SendView.slotBurnText(newSlots: 2, burn: "5000"))
+        XCTAssertNil(SendView.slotBurnText(newSlots: 0, burn: "0"), "combining makes no new slot")
+        XCTAssertNil(SendView.slotBurnText(newSlots: nil, burn: nil))
+    }
+
     @MainActor func testNoidNameRulesAndRecord() {
         XCTAssertEqual(NameRules.normalize("@Neo"), "neo")
         XCTAssertEqual(NameRules.normalize("noid_fan"), "noid_fan")

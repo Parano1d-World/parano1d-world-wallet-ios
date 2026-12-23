@@ -4261,3 +4261,10 @@
 "New NOID created by blocks this wallet mined, added up for this day. Each block is listed below." = "這個錢包當天挖出的區塊新產生的 NOID 合計。下方列出每個區塊。";
 "Explain this reward" = "解釋這筆獎勵";
 "and %@ more" = "還有 %@ 個";
+
+/* Build 134 */
+"Want back-to-back payments without waiting? Split your NOID into two coins once it's free." = "想連續付款而不用等待？等 NOID 可用後把它拆成兩枚幣。";
+"Includes %@ NOID for 1 new coin slot. The network destroys this part; it isn't paid to anyone." = "其中 %@ NOID 用於 1 個新幣位。這部分由網路銷毀，不支付給任何人。";
+"Includes %@ NOID for %@ new coin slots. The network destroys this part; it isn't paid to anyone." = "其中 %@ NOID 用於 %@ 個新幣位。這部分由網路銷毀，不支付給任何人。";
+"This made 1 new coin slot, so part of the fee was destroyed by the network instead of going to the miner." = "這筆交易新增了 1 個幣位，所以部分手續費被網路銷毀，而不是給礦工。";
+"This made %@ new coin slots, so part of the fee was destroyed by the network instead of going to the miner." = "這筆交易新增了 %@ 個幣位，所以部分手續費被網路銷毀，而不是給礦工。";

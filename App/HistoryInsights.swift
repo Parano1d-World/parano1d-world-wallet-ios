@@ -836,6 +836,13 @@ struct TransactionExplainView: View {
         }
         Panel {
             LabeledContent("Network fee", value: Self.noid(fee))
+            // Build 134: a transaction with more outputs than inputs made new coin slots; part of its fee was destroyed.
+            let newSlots = outputs.count - (body["inputs"] as? [[String: Any]] ?? []).count
+            if fee > 0, newSlots > 0, tx["coinbase"] as? Bool != true {
+                Text(newSlots == 1 ? L10n.t("This made 1 new coin slot, so part of the fee was destroyed by the network instead of going to the miner.")
+                                   : L10n.f("This made %@ new coin slots, so part of the fee was destroyed by the network instead of going to the miner.", String(newSlots)))
+                    .font(Theme.caption).foregroundStyle(Theme.secondary)
+            }
             if height > 0 { LabeledContent("Block", value: height.formatted()) }
             if let stamp { LabeledContent("Time", value: Date(timeIntervalSince1970: stamp).formatted(date: .abbreviated, time: .shortened)) }
             if let confirmations { LabeledContent("Confirmations", value: confirmations.formatted()) }
