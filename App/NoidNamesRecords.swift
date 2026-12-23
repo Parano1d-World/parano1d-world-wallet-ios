@@ -384,6 +384,9 @@ struct NameProfileView: View {
     /// The holder's chat invitation, kept only after this phone checked its signature and that it belongs to the holder.
     @State private var chatInvitation: String?
     @State private var messaging = false
+    /// Build 132: badges earned now (before the holder's choices) and the NOID Holder bracket's block.
+    @State private var earned: [NameBadge] = []
+    @State private var rankHeight: UInt64?
     private func short(_ a: String) -> String { String(a.prefix(9)) + "…" + String(a.suffix(6)) }
 
     var body: some View {
@@ -480,32 +483,51 @@ struct NameProfileView: View {
         .scrollContentBackground(.hidden).background(AmbientBackground())
         .task(id: name) { await load() }
         .sheet(isPresented: $editing) {
-            if let v = verified { NavigationStack { NameRecordsEditor(name: v.record.name, holder: v.address, current: records) } }
+            if let v = verified { NavigationStack { NameRecordsEditor(name: v.record.name, holder: v.address, current: records, badges: earned) } }
         }
         .sheet(isPresented: $messaging) {
             if let chatInvitation { NavigationStack { MessagingView(initialInvitation: chatInvitation).sheetDone() } }
         }
     }
     /// Badges read from this phone's own checks only: the tier, the first 100 serials, and records proved.
-    private func badgeList(_ v: VerifiedName) -> [(String, String)] {
-        let tier = NameRules.tier(v.record.name)
-        var list: [(String, String)] = []
-        if tier == "Legendary" || tier == "Epic" { list.append((tier, "crown")) }
-        if (UInt64(v.record.serial) ?? .max) <= 100 { list.append(("First 100", "1.circle")) }
-        if proved { list.append(("Records proved", "checkmark.shield")) }
-        return list
-    }
     @ViewBuilder private func badges(_ v: VerifiedName) -> some View {
-        let list = badgeList(v)
+        let list = NameBadges.visible(earned, records: records.untouched)
         if !list.isEmpty {
-            HStack(spacing: 6) {
-                ForEach(list.indices, id: \.self) { i in
-                    let b = list[i]
-                    Label(L10n.t(b.0), systemImage: b.1).font(Theme.caption2.weight(.semibold)).padding(.horizontal, 8).padding(.vertical, 4)
-                        .foregroundStyle(Theme.mint).background(Theme.mint.opacity(0.12), in: Capsule())
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(list) { b in
+                        Label(L10n.t(b.label), systemImage: b.icon).font(Theme.caption2.weight(.semibold)).padding(.horizontal, 8).padding(.vertical, 4)
+                            .foregroundStyle(Theme.mint).background(Theme.mint.opacity(0.12), in: Capsule())
+                    }
                 }
             }
+            if let rankHeight, list.contains(where: { $0.optIn }) {
+                Text(L10n.f("NOID Holder rank as of block %@", rankHeight.formatted())).font(Theme.caption2).foregroundStyle(Theme.secondary)
+            }
         }
+    }
+    /// Holding badges come from this phone's verified node; mining and staking from the explorer (display only).
+    private func loadBadges(_ v: VerifiedName) async {
+        var f = NameBadges.Facts(name: v.record.name, proved: proved)
+        if let held = try? await live.localHoldings(owner: v.address) {
+            let mine = held.items.filter { $0.type == "nft" && $0.text("owner") == v.address }
+            f.nameSerials = mine.filter { $0.collection.lowercased() == NameCheck.officialCollectionID }.compactMap { UInt64($0.text("serial")) }
+            f.noOneSerials = mine.filter { $0.collection.lowercased() == NameBadges.noOneCollection }.compactMap { UInt64($0.text("serial")) }
+        }
+        if !wallet.offlineMode, !NodeEndpoints.paranoid {
+            if let answer = try? await ExplorerClient.shared.address(v.address),
+               let list = (answer["activity"] as? [String: Any])?["transactions"] as? [[String: Any]] {
+                f.mined = list.contains { $0["coinbase"] as? Bool == true }
+            }
+            if let staking = await StakingRewards.peek(owner: v.address) {
+                f.staked = (staking.lockedUnits ?? 0) > 0 || staking.payoutCount > 0
+            }
+            let c = NameBadges.choices(records.untouched)
+            if c.shown.contains("noid-holder") || v.address == wallet.address, let rank = await NameBadges.bracket(for: v.address) {
+                f.bracket = rank.id; rankHeight = rank.height
+            }
+        }
+        earned = NameBadges.earned(f)
     }
     private func load() async {
         guard !wallet.locked else { return }
@@ -524,6 +546,7 @@ struct NameProfileView: View {
             proofTx = proved ? proof?.txid : nil
             // "Message @name" only for a signed invitation whose address is the holder's.
             if proved, let chat = records.chat, let contact = try? await ConnectedContact.inspect(chat), contact.address == v.address { chatInvitation = chat }
+            await loadBadges(v)
             // The picture shows only while the holder still holds that NFT, re-checked here.
             if proved, records.avatar != nil, let held = try? await live.localHoldings(owner: v.address) {
                 func find(_ c: String, _ s: String) -> NativeItem? {
@@ -607,6 +630,9 @@ struct NameRecordsEditor: View {
     let name: String
     let holder: String
     let current: NameRecordSet
+    /// Build 132: the badges this wallet has now, each with its own switch.
+    var badges: [NameBadge] = []
+    @State private var badgeOn: [String: Bool] = [:]
     @EnvironmentObject private var wallet: WalletState
     @Environment(\.dismiss) private var dismiss
     @State private var addresses: [String: String] = [:]
@@ -679,6 +705,16 @@ struct NameRecordsEditor: View {
                     Toggle("Let people message me", isOn: $chatOn).disabled(ownInvitation == nil)
                 } footer: { Text("Adds your signed chat invitation to the profile, so people can start a private chat with you.") }.themedRow()
             }
+            if !badges.isEmpty {
+                Section {
+                    ForEach(badges) { b in
+                        VStack(alignment: .leading, spacing: 3) {
+                            Toggle(isOn: Binding(get: { badgeOn[b.id] ?? false }, set: { badgeOn[b.id] = $0 })) { Label(L10n.t(b.label), systemImage: b.icon) }
+                            if b.optIn { Text(NameBadges.holderNote).font(Theme.caption).foregroundStyle(Theme.secondary) }
+                        }
+                    }
+                } header: { Text("Badges") } footer: { Text("Badges you have now. Each shows on your profile while you still meet it.") }.themedRow()
+            }
             if let problem { Text(problem).foregroundStyle(.orange).themedRow() }
             if let proof {
                 Section {
@@ -706,6 +742,8 @@ struct NameRecordsEditor: View {
             linkRows = current.links.map { EditLink(label: $0.label, url: $0.url) }
             pictureKey = current.avatar.map { $0.collection + ":" + $0.serial } ?? ""
             chatOn = current.chat != nil
+            let c = NameBadges.choices(current.untouched)
+            for b in badges { badgeOn[b.id] = b.optIn ? c.shown.contains(b.id) : !c.hidden.contains(b.id) }
         }
         .task {
             if let held = try? await live.localHoldings(owner: holder) {
@@ -763,6 +801,12 @@ struct NameRecordsEditor: View {
         }
         if chatOn { guard let ownInvitation else { problem = L10n.t("Your chat invitation isn't ready yet. Open Chat once, then try again."); return nil }; out.chat = ownInvitation }
         else { out.chat = nil }
+        // Build 132: badge switches change only the profile's two badge lists; every other key is kept.
+        let c = NameBadges.choices(current.untouched)
+        for b in badges {
+            let was = b.optIn ? c.shown.contains(b.id) : !c.hidden.contains(b.id)
+            if let on = badgeOn[b.id], on != was { out.untouched = NameBadges.setting(out.untouched, badge: b, on: on) }
+        }
         return out
     }
     private func save() async {

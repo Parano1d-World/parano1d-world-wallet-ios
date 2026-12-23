@@ -254,6 +254,11 @@ struct WalletLinkOffer: Identifiable {
     @Published var notice: String?
     /// "Back to <site>" after linking or approving, on the same phone only (owner 8 Dec, one-tap connect).
     @Published var backTo: URL?
+    /// Build 132 (website handoff 22 Dec, "wallet does not open to connect unless it's unlocked already"): a site whose
+    /// request arrived while the app was locked. The lock screen names it; the request waits for the unlock.
+    @Published private(set) var waitingUnlock: String?
+    nonisolated static let unlockFirst = "Unlock the Parano1d Wallet app, then try again."
+    nonisolated static let unlockWait: Double = 120
     /// Where each link's reading left off and when it last did something; kept while the wallet is locked, so the
     /// link resumes quietly after unlock instead of asking for a new code (owner 8 Dec: as convenient as possible).
     private var cursors: [String: Int] = [:]
@@ -583,11 +588,24 @@ struct WalletLinkOffer: Identifiable {
     }
 
     private func error(_ code: Int, _ message: String) -> [String: Any] { ["error": ["code": code, "message": message]] }
+    /// Requests the person answers themselves wait for an unlock; quiet reads answer at once.
+    nonisolated static func waitsForUnlock(_ method: String) -> Bool { method == "p1w_nativeRequest" || method == "p1w_requestAccounts" }
 
     /// Same answers as the in-app browser: the address only after approval, trades only through the app's own review.
     private func answer(sid: String, origin: String, method: String, params: Any?) async -> [String: Any] {
-        guard let wallet else { return error(4100, "Unlock the wallet first") }
-        guard !wallet.locked, !wallet.offlineMode else { return error(4100, "Unlock the wallet first") }
+        guard let wallet else { return error(4100, Self.unlockFirst) }
+        guard !wallet.offlineMode else { return error(4100, "The wallet is in offline mode. Turn it off, then try again.") }
+        if wallet.locked {
+            // A request that needs the person waits on the lock screen for up to 2 minutes instead of failing at once.
+            guard WalletLinkCenter.waitsForUnlock(method) else { return error(4100, Self.unlockFirst) }
+            waitingUnlock = origin
+            defer { if waitingUnlock == origin { waitingUnlock = nil } }
+            let deadline = Date().addingTimeInterval(Self.unlockWait)
+            while wallet.locked, Date() < deadline, !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 400_000_000)
+            }
+            guard !wallet.locked else { return error(4100, Self.unlockFirst) }
+        }
         let list = params as? [Any] ?? []
         switch method {
         case "p1w_chainId": return ["result": "parano1d:mainnet"]
@@ -653,6 +671,12 @@ struct WalletLinkOffer: Identifiable {
             if TradingRules.gated(request) {
                 await TradingRules.refresh()
                 guard !(await TradingRules.tradingOff()) else { return error(4200, TradingRules.message) }
+            }
+            // Build 132: an older request from this same site that is still only waiting (nothing authorized) is
+            // replaced, so a site that gave up on it isn't refused with -32002 next time. The older one is answered 4001.
+            if let waiting = pending, waiting.origin == origin, !WalletLinkCenter.authorizing {
+                waiting.finish(nil); pending = nil
+                try? await Task.sleep(nanoseconds: 300_000_000)
             }
             guard pending == nil, SiteRequestCenter.shared.pending == nil else { return error(-32002, "A request from this site is already waiting in the wallet.") }
             guard wallet.localWallet?.recoveryVerified == true else { return error(4100, "This wallet can't sign. Import a signing wallet and verify its backup first.") }

@@ -60,6 +60,7 @@ struct AppLockView:View {
     @AppStorage(DisplayStyle.storageKey) private var appDisplayStyle="system"
     @AppStorage(CodeRain.styleKey) private var codeRainStyle="dense"
     @EnvironmentObject private var wallet:WalletState
+    @ObservedObject private var linkCenter = WalletLinkCenter.shared
     @Environment(\.scenePhase) private var phase
     @State private var code=""
     @State private var passphrase=""
@@ -82,6 +83,11 @@ struct AppLockView:View {
                     Image("Brand").resizable().scaledToFit().frame(width:58,height:58).padding(.top,24).accessibilityHidden(true)
                 }
                 Text("Welcome back.").font(Theme.editorial(Theme.terminal ? 26 : 34))
+                // Build 132: a linked site asked while the app was locked; its request opens right after unlocking.
+                if let site = linkCenter.waitingUnlock {
+                    Label(L10n.f("%@ is waiting for your approval. Unlock to see the request.", WalletLinkProtocol.displayName(site)), systemImage: "link")
+                        .font(Theme.subheadline).foregroundStyle(Theme.mint).multilineTextAlignment(.center).frame(maxWidth: 360)
+                }
                 Text(wallet.appCodeKind.map{"Enter your \($0.label.lowercased())."} ?? "Unlock with your device authentication.").font(Theme.subheadline).foregroundStyle(Theme.secondary)
                 // Build 68: the key passphrase, a second seal on the stored wallet (asked every unlock when it is on).
                 if wallet.keyPassphraseNeeded {

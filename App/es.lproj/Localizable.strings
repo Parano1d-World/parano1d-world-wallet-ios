@@ -4237,3 +4237,17 @@
 "If its window closes first, it doesn't go through and its coins stay in your wallet." = "Si su plazo cierra antes, no se realiza y sus monedas se quedan en tu billetera.";
 "This swap order was never filled, so no trade for it was added to a block." = "Esta orden de intercambio nunca se completó, así que no se añadió ninguna operación suya a un bloque.";
 "If it was just sent, it may still be waiting to be mined. A DEX swap's order ID is never in a block itself: look up the trade that filled it instead. A payment or swap whose time ran out never went through and nothing was spent." = "Si se acaba de enviar, puede que aún esté esperando a ser minada. El ID de orden de un intercambio en el DEX nunca está en un bloque: busca la operación que la completó. Un pago o intercambio cuyo plazo venció nunca se realizó y no se gastó nada.";
+
+/* Build 132: name badges, waiting while locked */
+"%@ is waiting for your approval. Unlock to see the request." = "%@ espera tu aprobación. Desbloquea para ver la solicitud.";
+"NOID Holder rank as of block %@" = "Rango de NOID Holder al bloque %@";
+"Badges" = "Insignias";
+"Badges you have now. Each shows on your profile while you still meet it." = "Las insignias que tienes ahora. Cada una se muestra en tu perfil mientras sigas cumpliéndola.";
+"Shows roughly how much you hold compared with others. Exchanges, team and project wallets are not counted." = "Muestra aproximadamente cuánto tienes en comparación con otros. No se cuentan los exchanges ni las billeteras del equipo o de proyectos.";
+"First 500" = "Primeros 500";
+"First 1000" = "Primeros 1000";
+"Flight Deck" = "Flight Deck";
+"First Crew" = "First Crew";
+"No One" = "No One";
+"Collector" = "Coleccionista";
+"Staker" = "Staker";

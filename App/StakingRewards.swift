@@ -211,6 +211,11 @@ enum StakingRewards {
         return body
     }
 
+    /// Build 132: another address's staking summary, read only for its profile badge. Never remembered or alerted.
+    static func peek(owner: String) async -> StakingSummary? {
+        guard AddressValidator.valid(owner), let mine = try? await get(owner) else { return nil }
+        return parse(mine: mine, network: nil)
+    }
     static func load(owner: String) async -> StakingSummary? {
         guard AddressValidator.valid(owner), let mine = try? await get(owner) else { return nil }
         let network = try? await get(nil)

@@ -1,4 +1,4 @@
-# Security review: Parano1d World Wallet 1.0.0 (build 131)
+# Security review: Parano1d World Wallet 1.0.0 (build 132)
 
 **Date:** 22 December 2026 · **Scope:** the source in this repository (App Store edition) and the Parano1d World alert service it can optionally use.
 
@@ -8,7 +8,7 @@
 
 | Area | How it was checked | Result |
 | --- | --- | --- |
-| App behaviour | The full XCTest suite (`Scripts/test-public.sh`) | 344 tests, 0 failures |
+| App behaviour | The full XCTest suite (`Scripts/test-public.sh`) | 345 tests, 0 failures |
 | Wallet core and on-device node | `cargo test --locked` for `Node/` and `Native/` | Node: 62 tests, 0 failures, run on the same planner files in the publisher's test edition for this build (the stake planning change below). Wallet core: 69 tests, 0 failures, including the stake lock checks and the trade receipt checks (shared test vectors). A dependency advisory gate (`Scripts/audit-deps.sh`) runs first and passed. The wallet core's tests run as part of every build |
 | Verifier additions | Verifier tests for the sealed verification record and the asset State guard | passed |
 | Live chain | A fresh sync from an empty folder, a second sync on saved data, and a peer-only balance check, all against mainnet | passed (see "What went wrong during this review") |
@@ -47,7 +47,7 @@ Without instant wallet alerts, nothing about your wallets is sent to the alert s
 
 ## What went wrong during this review, and what was done
 
-Problems found while preparing builds 36 to 131. Each was fixed before the build that carries it was released.
+Problems found while preparing builds 36 to 132. Each was fixed before the build that carries it was released.
 
 | Finding | Fix |
 | --- | --- |
@@ -64,6 +64,10 @@ Problems found while preparing builds 36 to 131. Each was fixed before the build
 | Turning off background Bluetooth could have stopped the app, because iOS refuses Bluetooth state restoration without those modes | The nearby relay asks for state restoration only when the app declares both Bluetooth background modes, which this edition no longer does; it relays while the app is open |
 | An expired swap could have been called "didn't go through" from a guess | It is decided only from this phone's verified coins: the swap's own funding inputs must all still be unspent at a verified block after its window and finality. If another swap or payment used any of the same coins, it stays undecided |
 | Explain called a filled DEX swap "Not on the chain", because a swap's history entry is its order, which is never itself a block transaction | Explain now says when an ID is this phone's swap order. When the phone has found and checked the trade that filled it, that trade is shown; otherwise the order is shown as completed, waiting or expired from the phone's own record. Display only |
+| A linked site's request that arrived while the app was locked failed at once | It now waits up to 2 minutes on the lock screen, which names the site; after unlocking, the same review and Face ID or app code are needed. Quiet reads (balance, accounts) still answer "locked" at once. Timeout or offline mode answers 4100 with a plain message |
+| On iPad and Mac, the payment confirmation showed as a small blank bubble under the title, and tapping it sent the payment (reported by a tester splitting coins) | The confirmation is now a centered alert with its title, the full payment line and two labelled buttons on every device |
+| A site that gave up on a request could be refused later with "already waiting" | A newer request from the same site replaces an older one that nothing has authorized yet; the older one is answered as rejected |
+| @name profiles showed only a few fixed badges | Badges follow the website's rules, one per category. Holding badges (names, No One) are read from this phone's own verified node; the NOID Holder bracket comes from the website and is labelled with its block, and shows only when the holder turns it on; another wallet's staking data is read for display only and never remembered or alerted. Display only: badges never affect a payment or signature |
 | A payment to this same wallet could waste a fee by mistake | It is refused unless the person turns on Settings > Send screen > Allow sending to this same wallet (off by default); when on, Send says only the fee is spent, and it goes through the normal review and approval. Tokens and NFTs can't be sent to the same wallet |
 | A fake chat invitation could open a chat with someone else | "Message @name" appears only when the invitation's signature checks and its address is the name's holder |
 | A web link could fill in a payment to the wrong name | Links to parano1dworld.com/@name only fill in Send. The name is resolved and checked on this phone's own node like a typed name, and nothing is sent without the normal review and Face ID. A link amount is locked like a payment request and must be a valid NOID amount |

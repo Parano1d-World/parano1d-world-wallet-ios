@@ -682,6 +682,39 @@ final class WalletLinkConvenienceTests: XCTestCase {
         XCTAssertNil(TransactionExplainView.orderState(nil))
     }
 
+    /// Build 132: @name badges, one per category, filtered by the holder's choices; nothing when private.
+    @MainActor func testNameBadgesRulesAndChoices() {
+        var f = NameBadges.Facts(name: "neo", proved: true)
+        f.nameSerials = [420, 37, 900]; f.noOneSerials = [12, 1]; f.mined = true; f.staked = true; f.bracket = "top50"
+        let earned = NameBadges.earned(f)
+        XCTAssertEqual(earned.map(\.id), ["legendary", "proved", "first-100", "flight-deck", "noid-holder", "collector", "miner", "staker"])
+        XCTAssertEqual(Set(earned.map(\.category)).count, earned.count, "one badge per category")
+        XCTAssertEqual(earned.first { $0.id == "noid-holder" }?.label, "NOID Holder · Top 50")
+        let none: [String: Any] = [:]
+        XCTAssertFalse(NameBadges.visible(earned, records: none).contains { $0.id == "noid-holder" }, "NOID Holder is opt-in")
+        var records = NameBadges.setting(none, badge: earned.first { $0.id == "noid-holder" }!, on: true)
+        records = NameBadges.setting(records, badge: earned.first { $0.id == "miner" }!, on: false)
+        let profile = records["profile"] as? [String: Any]
+        XCTAssertEqual(profile?["shownBadges"] as? [String], ["noid-holder"])
+        XCTAssertEqual(profile?["hiddenBadges"] as? [String], ["miner"])
+        let shown = NameBadges.visible(earned, records: records).map(\.id)
+        XCTAssertTrue(shown.contains("noid-holder")); XCTAssertFalse(shown.contains("miner"))
+        var kept = records; var p = kept["profile"] as! [String: Any]; p["layout"] = "stats"; kept["profile"] = p
+        kept = NameBadges.setting(kept, badge: earned.first { $0.id == "staker" }!, on: false)
+        XCTAssertEqual((kept["profile"] as? [String: Any])?["layout"] as? String, "stats", "other profile keys are kept")
+        XCTAssertEqual((kept["profile"] as? [String: Any])?["shownBadges"] as? [String], ["noid-holder"], "shownBadges is kept")
+        XCTAssertTrue(NameBadges.visible(earned, records: ["profile": ["private": true]]).isEmpty)
+        var later = f; later.nameSerials = [600]; later.noOneSerials = [77]; later.bracket = nil
+        XCTAssertEqual(NameBadges.earned(later).map(\.id), ["legendary", "proved", "first-1000", "noone", "miner", "staker"])
+        XCTAssertEqual(NameBadges.parseBracket(["ok": true, "provenance": "node-verified", "height": 322512, "bracket": "top50"])?.id, "top50")
+        XCTAssertNil(NameBadges.parseBracket(["ok": true, "height": 322512, "bracket": NSNull()]))
+        XCTAssertNil(NameBadges.parseBracket(["ok": true, "height": 322512, "bracket": "top3"]))
+        XCTAssertTrue(WalletLinkCenter.waitsForUnlock("p1w_nativeRequest"))
+        XCTAssertTrue(WalletLinkCenter.waitsForUnlock("p1w_requestAccounts"))
+        XCTAssertFalse(WalletLinkCenter.waitsForUnlock("p1w_balanceState"))
+        XCTAssertEqual(WalletLinkCenter.unlockFirst, "Unlock the Parano1d Wallet app, then try again.")
+    }
+
     @MainActor func testNoidNameRulesAndRecord() {
         XCTAssertEqual(NameRules.normalize("@Neo"), "neo")
         XCTAssertEqual(NameRules.normalize("noid_fan"), "noid_fan")

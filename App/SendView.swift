@@ -450,7 +450,10 @@ struct SendView:View {
             LargePaymentHoldView(amount:Amounts.format(plan?["amount_micronoid"] as? String ?? "") ?? "—",recipient:plan?["to"] as? String ?? "",
                                  remaining:holdRemaining ?? 0) {holdCancelled=true}
         }
-        .confirmationDialog("Confirm this payment",isPresented:$confirmSend,titleVisibility:.visible) {
+        // Build 132 (tester on iPad, 23 Dec: after Confirm payment a blank bubble appeared under the title and tapping it
+        // sent the split). A confirmation dialog shows as a popover on iPad and Mac; an alert is a centered box with
+        // clear buttons on every device.
+        .alert("Confirm this payment",isPresented:$confirmSend) {
             Button(offlineSend ? "Authenticate and save" : "Authenticate and send") {authorize()}
             Button("Cancel",role:.cancel) {}
         } message: {

@@ -4237,3 +4237,17 @@
 "If its window closes first, it doesn't go through and its coins stay in your wallet." = "如果期限先结束，它就不会成交，币会留在你的钱包里。";
 "This swap order was never filled, so no trade for it was added to a block." = "这个兑换订单从未成交，所以没有它的交易被加入区块。";
 "If it was just sent, it may still be waiting to be mined. A DEX swap's order ID is never in a block itself: look up the trade that filled it instead. A payment or swap whose time ran out never went through and nothing was spent." = "如果刚刚发送，它可能还在等待被打包。DEX 兑换的订单 ID 本身不会出现在区块中：请改为查询成交它的交易。期限已过的付款或兑换从未完成，也没有花费任何东西。";
+
+/* Build 132: name badges, waiting while locked */
+"%@ is waiting for your approval. Unlock to see the request." = "%@ 正在等待你的批准。解锁后即可查看请求。";
+"NOID Holder rank as of block %@" = "截至区块 %@ 的 NOID 持有者排名";
+"Badges" = "徽章";
+"Badges you have now. Each shows on your profile while you still meet it." = "你现在拥有的徽章。只要你仍符合条件，它就会显示在你的资料上。";
+"Shows roughly how much you hold compared with others. Exchanges, team and project wallets are not counted." = "大致显示你与他人相比持有多少。不计算交易所、团队和项目钱包。";
+"First 500" = "前 500";
+"First 1000" = "前 1000";
+"Flight Deck" = "Flight Deck";
+"First Crew" = "First Crew";
+"No One" = "No One";
+"Collector" = "收藏家";
+"Staker" = "质押者";
