@@ -629,6 +629,9 @@ struct TransactionExplainView: View {
     @State private var body_: [String: Any]?
     @State private var missing = false
     @State private var mine: [String: Any]?
+    /// Build 131 (owner 22 Dec: a DEX swap "worked" but Explain said "Not on the chain"). A swap's history id is its order
+    /// id, which is never itself a block transaction; the trade that filled it is. When that fill is known, it is shown.
+    @State private var fillID: String?
     private enum Kind { case mining, marketTrade, nftPurchase, stake, swap, assetTransfer, payment
         var title: String {
             switch self {
@@ -686,7 +689,8 @@ struct TransactionExplainView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                if missing { notOnChain }
+                if let fillID, let body = body_ { filledOrderNote(fillID); content(body) }
+                else if missing { notOnChain }
                 else if let body = body_ { content(body) }
                 else if failed {
                     Panel { Label("Couldn't reach the explorer", systemImage: "wifi.exclamationmark").font(Theme.headline)
@@ -708,19 +712,67 @@ struct TransactionExplainView: View {
             }
             if let body = await ExplorerClient.shared.transactionBody(txid) {
                 body_ = body; lines = Self.explain(body) ?? []
-            } else if await ExplorerClient.shared.transactionMissing(txid) { missing = true }
+            } else if await ExplorerClient.shared.transactionMissing(txid) {
+                if let fill = Self.fill(of: mine), let body = await ExplorerClient.shared.transactionBody(fill) {
+                    fillID = fill; body_ = body; lines = Self.explain(body) ?? []
+                } else { missing = true }
+            }
             else { failed = true }
         }
     }
-    private var notOnChain: some View {
+    /// The trade that filled this wallet's swap order, if the phone has found and checked it.
+    static func fill(of row: [String: Any]?) -> String? {
+        guard let row, row["local_kind"] as? String == "Swap", let fill = row["swap_received_txid"] as? String,
+              fill.count == 64, fill.allSatisfy(\.isHexDigit), fill != row["txid"] as? String else { return nil }
+        return fill.lowercased()
+    }
+    /// What a swap order that isn't in a block is, from this phone's own record of it.
+    enum OrderState: Equatable { case filled, waiting, expired }
+    static func orderState(_ row: [String: Any]?) -> OrderState? {
+        guard let row, row["local_kind"] as? String == "Swap" else { return nil }
+        let status = row["local_status"] as? String ?? ""
+        if status.hasPrefix("Didn't go through") { return .expired }
+        if status.hasPrefix("Completed") || row["swap_received_units"] != nil || row["swap_received_noid"] != nil { return .filled }
+        return .waiting
+    }
+    private func filledOrderNote(_ fill: String) -> some View {
+        Panel {
+            Label("Your swap order was filled", systemImage: "checkmark.seal.fill").font(Theme.headline).foregroundStyle(Theme.mint)
+            Text("The ID you looked up is the swap order this phone signed. An order isn't added to a block itself: the trade that filled it is. That trade is shown below.").font(Theme.subheadline).foregroundStyle(Theme.secondary)
+            Text(L10n.f("Trade %@", Self.short(fill))).font(.caption.monospaced()).foregroundStyle(Theme.secondary)
+        }
+    }
+    @ViewBuilder private var notOnChain: some View {
+        switch Self.orderState(mine) {
+        case .filled?:
+            Panel {
+                Label("Swap order · completed", systemImage: "checkmark.seal.fill").font(Theme.headline).foregroundStyle(Theme.mint)
+                Text("This is the swap order this phone signed, not a block transaction. Orders are filled by a separate trade, and that trade is what goes on the chain.").font(Theme.body)
+                Text("Your verified balance shows this swap completed. The trade that filled it hasn't been matched to a transaction ID yet; it is looked for again as new blocks arrive.").font(Theme.subheadline).foregroundStyle(Theme.secondary)
+            }
+            if let mine { SwapHistoryCard(row: mine).padding(12).themedCard(14) }
+        case .waiting?:
+            Panel {
+                Label("Swap order · waiting to be filled", systemImage: "clock").font(Theme.headline).foregroundStyle(.orange)
+                Text("This is the swap order this phone signed, not a block transaction. It goes on the chain only when a trade fills it, before its window closes.").font(Theme.body)
+                Text("If its window closes first, it doesn't go through and its coins stay in your wallet.").font(Theme.subheadline).foregroundStyle(Theme.secondary)
+            }
+            if let mine { SwapHistoryCard(row: mine).padding(12).themedCard(14) }
+        default:
+            notOnChainPanel
+        }
+    }
+    private var notOnChainPanel: some View {
         Panel {
             Label("Not on the chain", systemImage: "xmark.octagon").font(Theme.headline).foregroundStyle(.orange)
-            Text("Our node's index has no record of this transaction, so it was never added to a block.").font(Theme.body)
+            Text(Self.orderState(mine) == .expired
+                 ? "This swap order was never filled, so no trade for it was added to a block."
+                 : "Our node's index has no record of this transaction, so it was never added to a block.").font(Theme.body)
             if let mine, mine["local_kind"] != nil {
                 Text("It was signed on this phone but never went through: its window closed before it was included. Its coins were not spent, so nothing left your wallet except what other transactions used.")
                     .font(Theme.subheadline).foregroundStyle(Theme.secondary)
             } else {
-                Text("If it was just sent, it may still be waiting to be mined. If it was a payment or swap whose time ran out, it never went through and nothing was spent.")
+                Text("If it was just sent, it may still be waiting to be mined. A DEX swap's order ID is never in a block itself: look up the trade that filled it instead. A payment or swap whose time ran out never went through and nothing was spent.")
                     .font(Theme.subheadline).foregroundStyle(Theme.secondary)
             }
         }

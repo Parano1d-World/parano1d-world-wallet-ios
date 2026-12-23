@@ -4224,3 +4224,16 @@
 "Sending to this same wallet: the NOID stays here and only the network fee is spent." = "Envío a esta misma billetera: el NOID se queda aquí y solo se gasta la comisión de red.";
 "That's this wallet's own address, so nothing would move. Pick another wallet, use More > Split coins, or allow it in Settings > Send screen." = "Es la dirección de esta misma billetera, así que no se movería nada. Elige otra billetera, usa Más > Dividir monedas o permítelo en Ajustes > Pantalla de envío.";
 "You sent NOID to this same wallet. It stayed here; only the network fee left the wallet." = "Enviaste NOID a esta misma billetera. Se quedó aquí; solo salió la comisión de red.";
+
+/* Build 131: swap orders in Explain */
+"Your swap order was filled" = "Tu orden de intercambio se completó";
+"The ID you looked up is the swap order this phone signed. An order isn't added to a block itself: the trade that filled it is. That trade is shown below." = "El ID que buscaste es la orden de intercambio que firmó este teléfono. Una orden no se añade a un bloque: lo que se añade es la operación que la completó. Esa operación se muestra abajo.";
+"Trade %@" = "Operación %@";
+"Swap order · completed" = "Orden de intercambio · completada";
+"This is the swap order this phone signed, not a block transaction. Orders are filled by a separate trade, and that trade is what goes on the chain." = "Esta es la orden de intercambio que firmó este teléfono, no una transacción de un bloque. Las órdenes se completan con una operación aparte, y esa operación es la que va a la cadena.";
+"Your verified balance shows this swap completed. The trade that filled it hasn't been matched to a transaction ID yet; it is looked for again as new blocks arrive." = "Tu saldo verificado muestra que este intercambio se completó. La operación que lo completó aún no se ha vinculado a un ID de transacción; se vuelve a buscar con cada bloque nuevo.";
+"Swap order · waiting to be filled" = "Orden de intercambio · esperando completarse";
+"This is the swap order this phone signed, not a block transaction. It goes on the chain only when a trade fills it, before its window closes." = "Esta es la orden de intercambio que firmó este teléfono, no una transacción de un bloque. Solo llega a la cadena cuando una operación la completa, antes de que cierre su plazo.";
+"If its window closes first, it doesn't go through and its coins stay in your wallet." = "Si su plazo cierra antes, no se realiza y sus monedas se quedan en tu billetera.";
+"This swap order was never filled, so no trade for it was added to a block." = "Esta orden de intercambio nunca se completó, así que no se añadió ninguna operación suya a un bloque.";
+"If it was just sent, it may still be waiting to be mined. A DEX swap's order ID is never in a block itself: look up the trade that filled it instead. A payment or swap whose time ran out never went through and nothing was spent." = "Si se acaba de enviar, puede que aún esté esperando a ser minada. El ID de orden de un intercambio en el DEX nunca está en un bloque: busca la operación que la completó. Un pago o intercambio cuyo plazo venció nunca se realizó y no se gastó nada.";

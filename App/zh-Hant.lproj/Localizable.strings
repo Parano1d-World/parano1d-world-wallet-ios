@@ -4224,3 +4224,16 @@
 "Sending to this same wallet: the NOID stays here and only the network fee is spent." = "傳送到此錢包本身：NOID 留在這裡，只花費網路手續費。";
 "That's this wallet's own address, so nothing would move. Pick another wallet, use More > Split coins, or allow it in Settings > Send screen." = "這是本錢包自己的地址，資金不會移動。請選擇其他錢包、使用「更多 > 拆分幣」，或在「設定 > 傳送頁面」中允許。";
 "You sent NOID to this same wallet. It stayed here; only the network fee left the wallet." = "你將 NOID 傳送到此錢包本身。它留在這裡，只有網路手續費離開了錢包。";
+
+/* Build 131: swap orders in Explain */
+"Your swap order was filled" = "你的兌換訂單已成交";
+"The ID you looked up is the swap order this phone signed. An order isn't added to a block itself: the trade that filled it is. That trade is shown below." = "你查詢的 ID 是這支手機簽署的兌換訂單。訂單本身不會被加入區塊，成交它的交易才會。下方顯示的就是那筆交易。";
+"Trade %@" = "交易 %@";
+"Swap order · completed" = "兌換訂單 · 已完成";
+"This is the swap order this phone signed, not a block transaction. Orders are filled by a separate trade, and that trade is what goes on the chain." = "這是這支手機簽署的兌換訂單，不是區塊中的交易。訂單由另一筆交易成交，上鏈的是那筆交易。";
+"Your verified balance shows this swap completed. The trade that filled it hasn't been matched to a transaction ID yet; it is looked for again as new blocks arrive." = "你已驗證的餘額顯示這次兌換已完成。成交它的交易還沒有對應到交易 ID；新區塊到來時會再次查找。";
+"Swap order · waiting to be filled" = "兌換訂單 · 等待成交";
+"This is the swap order this phone signed, not a block transaction. It goes on the chain only when a trade fills it, before its window closes." = "這是這支手機簽署的兌換訂單，不是區塊中的交易。只有在期限結束前被一筆交易成交，它才會上鏈。";
+"If its window closes first, it doesn't go through and its coins stay in your wallet." = "如果期限先結束，它就不會成交，幣會留在你的錢包裡。";
+"This swap order was never filled, so no trade for it was added to a block." = "這個兌換訂單從未成交，所以沒有它的交易被加入區塊。";
+"If it was just sent, it may still be waiting to be mined. A DEX swap's order ID is never in a block itself: look up the trade that filled it instead. A payment or swap whose time ran out never went through and nothing was spent." = "如果剛剛送出，它可能還在等待被打包。DEX 兌換的訂單 ID 本身不會出現在區塊中：請改為查詢成交它的交易。期限已過的付款或兌換從未完成，也沒有花費任何東西。";

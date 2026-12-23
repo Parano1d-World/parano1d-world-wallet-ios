@@ -663,6 +663,25 @@ final class WalletLinkConvenienceTests: XCTestCase {
         UserDefaults.standard.set(list, forKey: SelfSend.txKey)
     }
 
+    /// Build 131: a DEX swap's history id is its order; Explain shows the trade that filled it, or what the order is.
+    @MainActor func testExplainSwapOrderIsNotCalledMissing() {
+        let order = String(repeating: "6", count: 64), fill = String(repeating: "f", count: 64)
+        var row: [String: Any] = ["txid": order, "local_kind": "Swap", "local_status": "Pending"]
+        XCTAssertEqual(TransactionExplainView.orderState(row), .waiting)
+        XCTAssertNil(TransactionExplainView.fill(of: row))
+        row["local_status"] = "Completed · from your verified balance"
+        XCTAssertEqual(TransactionExplainView.orderState(row), .filled)
+        row["swap_received_txid"] = fill.uppercased()
+        XCTAssertEqual(TransactionExplainView.fill(of: row), fill)
+        row["swap_received_txid"] = order
+        XCTAssertNil(TransactionExplainView.fill(of: row), "an order is never its own fill")
+        row["local_status"] = "Didn't go through · the coins are back in your balance"
+        row["swap_received_txid"] = nil
+        XCTAssertEqual(TransactionExplainView.orderState(row), .expired)
+        XCTAssertNil(TransactionExplainView.orderState(["txid": order, "local_kind": "NOID transfer"]))
+        XCTAssertNil(TransactionExplainView.orderState(nil))
+    }
+
     @MainActor func testNoidNameRulesAndRecord() {
         XCTAssertEqual(NameRules.normalize("@Neo"), "neo")
         XCTAssertEqual(NameRules.normalize("noid_fan"), "noid_fan")
