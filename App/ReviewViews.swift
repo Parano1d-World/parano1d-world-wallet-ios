@@ -66,6 +66,10 @@ struct NFTDetail: View {
     @State private var selectedRequest:[String:Any]=[:]
     @State private var pendingWalletReservation=true
     @State private var thisNFTReserved=false
+    /// Build 135 (owner, 23 Dec: "view profile and share within app by clicking on @name nft"): a Parano1d Names NFT
+    /// opens its @name profile. Shown only when the names service's record for that name has this NFT's serial and
+    /// metadata; the profile then checks the holder on the chain itself.
+    @State private var profileName:String?
     /// Public edition: view and send only. No listing, purchase or offers.
     var body:some View {
         ScrollView { VStack(alignment:.leading,spacing:20) {
@@ -79,6 +83,13 @@ struct NFTDetail: View {
             VStack(alignment:.leading,spacing:6) {
                 CollectionNameLabel(id:item.collection).font(Theme.editorial(26))
                 Text("NFT #"+item.text("serial")).font(Theme.subheadline).foregroundStyle(Theme.secondary)
+            }
+            if let profileName {
+                NavigationLink { NameProfileView(name:profileName) } label: {ThemedLabel(L10n.f("View @%@'s profile",profileName), systemImage:"person.crop.circle").frame(maxWidth:.infinity)}
+                    .buttonStyle(ThemedButtonStyle()).tint(Theme.mint)
+                if let link=URL(string:"https://parano1dworld.com/@"+profileName) {
+                    ShareLink(item:link) {ThemedLabel("Share profile", systemImage:"square.and.arrow.up")}.font(Theme.subheadline).foregroundStyle(Theme.mint)
+                }
             }
             if thisNFTReserved {
                 Label("Transfer pending · held until confirmed",systemImage:"clock.arrow.circlepath").font(Theme.headline).foregroundStyle(.orange)
@@ -102,6 +113,21 @@ struct NFTDetail: View {
         }.padding(22).frame(maxWidth:720).frame(maxWidth:.infinity) }
         .background(AmbientBackground()).navigationTitle("NFT").fullScreenCover(isPresented:$fullScreen) {NFTFullScreenView(item:item,canSave:item.text("owner") == wallet.address || item.text("seller") == wallet.address)}.navigationBarTitleDisplayMode(.inline)
         .task(id:"\(wallet.address)-\(wallet.locked)-\(item.collection)-\(item.text("serial"))") { await loadReservation() }
+        .task(id:item.id) { await loadProfileName() }
+    }
+    private func loadProfileName() async {
+        guard NFTDetail.isNameNFT(item),!wallet.offlineMode,!wallet.locked,!NodeEndpoints.paranoid,
+              let raw=try? await AssetMedia.shared.loadName(hash:item.text("metadata_hash").lowercased()),
+              let name=NFTDetail.nameFromMetadata(raw),
+              let record=try? await NameResolver.shared.lookup(name),
+              record.serial==item.text("serial"),record.metadataHash.lowercased()==item.text("metadata_hash").lowercased() else {return}
+        profileName=record.name
+    }
+    static func isNameNFT(_ item:NativeItem)->Bool {item.type=="nft" && item.collection.lowercased()==NameCheck.officialCollectionID}
+    /// The metadata's name ("@neo", "neo" or "@neo · Parano1d Names") as a name, or nil.
+    static func nameFromMetadata(_ raw:String)->String? {
+        let first=raw.trimmingCharacters(in:.whitespacesAndNewlines).split(whereSeparator:{$0==" " || $0=="·" || $0=="#"}).first.map(String.init) ?? ""
+        return NameRules.normalize(first)
     }
     private func detailRow(_ title:String,_ value:String)->some View {
         VStack(alignment:.leading,spacing:4) {

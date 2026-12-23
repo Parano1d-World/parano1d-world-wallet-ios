@@ -752,6 +752,14 @@ final class WalletLinkConvenienceTests: XCTestCase {
         XCTAssertNil(SendView.slotBurnText(newSlots: nil, burn: nil))
     }
 
+    /// Build 135: a Parano1d Names NFT's metadata name becomes the profile it opens.
+    @MainActor func testNameNFTOpensProfile() {
+        XCTAssertEqual(NFTDetail.nameFromMetadata("@neo"), "neo")
+        XCTAssertEqual(NFTDetail.nameFromMetadata("neo"), "neo")
+        XCTAssertEqual(NFTDetail.nameFromMetadata("@Neo · Parano1d Names"), "neo")
+        XCTAssertNil(NFTDetail.nameFromMetadata(""))
+    }
+
     @MainActor func testNoidNameRulesAndRecord() {
         XCTAssertEqual(NameRules.normalize("@Neo"), "neo")
         XCTAssertEqual(NameRules.normalize("noid_fan"), "noid_fan")
