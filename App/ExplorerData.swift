@@ -332,9 +332,11 @@ struct ActivityView: View {
     /// Build 99/296 (owner 14 Dec, approved mockup): filter chips and day groups.
     @State private var filter:HistoryFilter = .all
     private var filteredRows:[[String:Any]] {
-        let rows=displayedRows.filter {filter.matches($0)}
-        // Build 115 (owner, 17 Dec): tiny deposits from unknown senders fold into one "Small deposits" row; they
-        // are often bait for copying a look-alike address.
+        // Build 129 (owner, 22 Dec: "i want to see the staking rewards deposit and unlock info in tx history"): each
+        // ended stake also gets its own "Unlocked" entry, placed at its unlock block.
+        let rows=StakeUnlock.withUnlockEvents(displayedRows,tip:node.verifiedHeight ?? StakeUnlock.tip).filter {filter.matches($0)}
+        // Build 129 (owner, 22 Dec: "not random useless info"): tiny deposits from unknown senders are hidden, not
+        // pinned at the top. A quiet link at the end of the list shows them in place, with their date and sender.
         return showDust ? rows : rows.filter {!HistoryRows.isDust($0)}
     }
     private var dustCount:Int {displayedRows.filter {filter.matches($0) && HistoryRows.isDust($0)}.count}
@@ -409,27 +411,14 @@ struct ActivityView: View {
                     else { Label("Couldn’t update just now · showing saved history", systemImage: "clock.arrow.circlepath").font(Theme.caption).foregroundStyle(Theme.secondary) }
                 }
                 HistoryFilterChips(filter:$filter)
-                if dustCount > 0 {
-                    Button {withAnimation {showDust.toggle()}} label: {
-                        HStack(spacing:12) {
-                            Image(systemName:"tray.full").font(.system(size:15,weight:.semibold)).foregroundStyle(Theme.secondary)
-                                .frame(width:32,height:32).background(Circle().fill(Theme.soft))
-                            VStack(alignment:.leading,spacing:2) {
-                                Text(L10n.f("Small deposits · %@",String(dustCount))).font(Theme.subheadline.weight(.semibold))
-                                Text(showDust ? "Shown in the list · tap to fold them away" : "Under 1 NOID from unknown senders · tap to show").font(Theme.caption2).foregroundStyle(Theme.secondary)
-                            }
-                            Spacer()
-                            Image(systemName:showDust ? "chevron.up" : "chevron.down").font(Theme.caption).foregroundStyle(Theme.secondary)
-                        }.padding(.horizontal,12).padding(.vertical,8).themedCard(14)
-                    }.buttonStyle(.plain)
-                    .accessibilityHint("Tiny deposits are often sent from look-alike addresses. Never copy an address from your history.")
-                }
                 let shownRows=Array(filteredRows.prefix(embedded ? 5 : visibleCount))
                 ForEach(Array(shownRows.enumerated()), id: \.element.stableRowID) { index, transaction in
                     if index==0 || HistoryRows.dayLabel(transaction) != HistoryRows.dayLabel(shownRows[index-1]) {
                         Text(L10n.t(HistoryRows.dayLabel(transaction))).font(Theme.caption.weight(.semibold)).foregroundStyle(Theme.secondary).padding(.top,4)
                     }
-                    if let id = transaction["txid"] as? String, id.count == 64, Data(hex: id)?.count == 32 {
+                    if transaction[StakeUnlock.eventKey] as? Bool == true {
+                        StakeUnlockEventRow(row:transaction,hideAmounts:wallet.hideBalances).transaction { $0.animation = nil }
+                    } else if let id = transaction["txid"] as? String, id.count == 64, Data(hex: id)?.count == 32 {
                         ActivityTransactionRow(transaction:transaction,id:id,hideAmounts:wallet.hideBalances,isExpanded:Binding(
                             get:{expandedIDs.contains(id)},
                             set:{if $0 {expandedIDs.insert(id)} else {expandedIDs.remove(id)}}
@@ -448,6 +437,15 @@ struct ActivityView: View {
                             Button {withAnimation {visibleCount += 20}} label: {showMoreLabel(remaining)}
                         }
                     }.buttonStyle(.plain)
+                }
+                // Build 129: hidden small deposits are one quiet line at the end, never pinned at the top.
+                if !embedded,dustCount > 0 {
+                    Button {withAnimation {showDust.toggle()}} label: {
+                        Text(showDust ? L10n.t("Hide small deposits from unknown senders")
+                                      : L10n.f("Show %@ small deposits from unknown senders",String(dustCount)))
+                            .font(Theme.caption).foregroundStyle(Theme.secondary)
+                    }.buttonStyle(.plain)
+                    .accessibilityHint("Tiny deposits are often sent from look-alike addresses. Never copy an address from your history.")
                 }
                 if loaded && displayedRows.isEmpty && error == nil {
                     Text(embedded ? "No recent activity in the available history." : "No activity found.")
@@ -764,7 +762,7 @@ private struct ActivityTransactionDetails:View {
 
 /// rows keep their identity across refreshes (txid), so the list doesn't redraw every row when one moves.
 extension Dictionary where Key == String, Value == Any {
-    var stableRowID: String { (self["txid"] as? String) ?? (self["timestamp"].map { "\($0)" } ?? UUID().uuidString) }
+    var stableRowID: String { (self["row_id"] as? String) ?? (self["txid"] as? String) ?? (self["timestamp"].map { "\($0)" } ?? UUID().uuidString) }
 }
 
 /// Build 98/295: the asset's own icon (validated on-chain metadata image), NOID's coin, or a neutral mark.
@@ -852,6 +850,46 @@ struct StakeHistoryCard: View {
     }
 }
 
+/// Build 129 (owner, 22 Dec): the history entry for an ended stake. Not a transaction: the lock ended by itself.
+struct StakeUnlockEventRow: View {
+    let row: [String: Any]
+    let hideAmounts: Bool
+    @State private var open = false
+    var body: some View {
+        let asset = (row["stake_asset"] as? String) ?? (row["asset_id"] as? String)
+        let name = TokenNames.name(asset) ?? L10n.t("tokens")
+        let amount = Amounts.format(row["stake_units"] as? String ?? "")
+        let unlock = UInt64(row["stake_unlock"] as? String ?? "")
+        VStack(alignment: .leading, spacing: 8) {
+            Button { withAnimation { open.toggle() } } label: {
+                HStack(spacing: 12) {
+                    HistoryAssetIcon(asset: asset, size: 32)
+                        .overlay(alignment: .bottomTrailing) {
+                            Image(systemName: "lock.open.fill").font(.system(size: 8, weight: .bold)).foregroundStyle(Theme.background)
+                                .padding(3).background(Circle().fill(Theme.mint)).offset(x: 4, y: 4)
+                        }
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(!hideAmounts && amount != nil ? L10n.f("Unlocked %@ %@", amount!, name) : L10n.f("Unlocked %@", name))
+                            .font(Theme.subheadline.weight(.semibold))
+                        Text(unlock.map { L10n.f("Block %@ · spendable again", $0.formatted()) } ?? L10n.t("Spendable again"))
+                            .font(Theme.caption2).foregroundStyle(Theme.secondary)
+                    }
+                    Spacer()
+                    Image(systemName: open ? "chevron.up" : "chevron.down").font(Theme.caption).foregroundStyle(Theme.secondary)
+                }
+            }.buttonStyle(.plain)
+            if open {
+                Text("The lock ended by itself at its block. Nothing was sent and there is nothing to claim: the tokens never left your wallet and can be sent again. Staking rewards are paid separately by the O1 Network Fund and show as their own entries.")
+                    .font(Theme.caption).foregroundStyle(Theme.secondary)
+                if let stamp = (row["timestamp"] as? NSNumber)?.doubleValue {
+                    LabeledContent("When", value: L10n.f("About %@", Date(timeIntervalSince1970: stamp).formatted(date: .abbreviated, time: .shortened)))
+                        .font(Theme.caption)
+                }
+            }
+        }.padding(12).themedCard(14)
+    }
+}
+
 /// Build 98/295: a swap in the history: what was paid and what arrived, each with its icon. "Got" is the amount this
 /// phone verified; until then it shows the quote with "about" and says it isn't verified yet.
 struct SwapHistoryCard: View {
@@ -916,9 +954,10 @@ enum HistoryFilter: String, CaseIterable, Identifiable {
         switch self {
         case .all: return true
         case .swaps: return kind == "Swap"
-        case .stakes: return kind == "Stake"
+        // Build 129: Stakes also lists unlocks and staking rewards.
+        case .stakes: return kind == "Stake" || row[StakeUnlock.eventKey] as? Bool == true || StakingRewards.isReward(row: row)
         case .received: return kind.isEmpty ? title.hasPrefix("received") : false
-        case .sent: return kind != "Swap" && kind != "Stake" && !title.hasPrefix("received")
+        case .sent: return kind != "Swap" && kind != "Stake" && row[StakeUnlock.eventKey] == nil && !title.hasPrefix("received")
         }
     }
 }

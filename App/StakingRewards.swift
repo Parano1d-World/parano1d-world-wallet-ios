@@ -39,7 +39,39 @@ enum StakeUnlock {
     static func unlocked(_ row: [String: Any], tip: UInt64? = StakeUnlock.tip) -> Bool {
         unlocked(unlock: UInt64(row["stake_unlock"] as? String ?? ""), tip: tip)
     }
+    /// Build 129 (owner, 22 Dec: "i want to see the staking rewards deposit and unlock info in tx history"). An ended
+    /// stake also gets its own history entry at its unlock block. It is not a transaction (nothing was sent), so it
+    /// carries no txid; its time is the stake's time plus the blocks in between (30 s each), shown as "about".
+    static let eventKey = "stake_unlock_event"
+    static func withUnlockEvents(_ rows: [[String: Any]], tip: UInt64?) -> [[String: Any]] {
+        var events: [[String: Any]] = []
+        for row in rows where row["local_kind"] as? String == "Stake" {
+            guard let id = row["txid"] as? String, unlocked(row, tip: tip),
+                  let unlock = UInt64(row["stake_unlock"] as? String ?? "") else { continue }
+            var event: [String: Any] = [eventKey: true, "local_kind": "Unlock", "row_id": "unlock-" + id, "stake_txid": id,
+                                        "height": NSNumber(value: unlock), "stake_unlock": String(unlock)]
+            for key in ["stake_asset", "stake_units", "asset_id"] { if let value = row[key] { event[key] = value } }
+            if let start = (row["height"] as? NSNumber)?.uint64Value, unlock > start,
+               let time = (row["timestamp"] as? NSNumber)?.doubleValue, time > 0 {
+                event["timestamp"] = NSNumber(value: time + Double(unlock - start) * 30)
+            }
+            events.append(event)
+        }
+        guard !events.isEmpty else { return rows }
+        // Newest first, like the list: each entry goes before the first row from an earlier block.
+        var out = rows
+        for event in events.sorted(by: { ($0["height"] as! NSNumber).uint64Value > ($1["height"] as! NSNumber).uint64Value }) {
+            let unlock = (event["height"] as! NSNumber).uint64Value
+            let index = out.firstIndex { other in
+                guard other[eventKey] == nil, HistoryRows.phase(other) != "Pending", let height = (other["height"] as? NSNumber)?.uint64Value else { return false }
+                return height < unlock
+            } ?? out.count
+            out.insert(event, at: index)
+        }
+        return out
+    }
 }
+
 
 enum StakingRewards {
     static let fund = "o1r3djxaz54k47kr54x76cwqkhl6xqucescv943m5m8uvc5w6x7euqct3h07"

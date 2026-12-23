@@ -622,6 +622,24 @@ final class WalletLinkConvenienceTests: XCTestCase {
         XCTAssertEqual(StakeHistoryCard.remaining(unlock: 500, tip: 499), "Unlocked · spendable again")
     }
 
+    /// Build 129: an ended stake gets its own "Unlocked" entry at its unlock block; a running one doesn't.
+    @MainActor func testStakeUnlockEntries() {
+        let stake: [String: Any] = ["txid": String(repeating: "a", count: 64), "local_kind": "Stake", "height": NSNumber(value: 100),
+                                    "timestamp": NSNumber(value: 1_000), "stake_unlock": "500", "stake_units": "5", "stake_asset": "aa"]
+        let later: [String: Any] = ["txid": String(repeating: "b", count: 64), "height": NSNumber(value: 800)]
+        let earlier: [String: Any] = ["txid": String(repeating: "c", count: 64), "height": NSNumber(value: 300)]
+        let rows = [later, earlier, stake]
+        XCTAssertEqual(StakeUnlock.withUnlockEvents(rows, tip: 400).count, 3)
+        let out = StakeUnlock.withUnlockEvents(rows, tip: 900)
+        XCTAssertEqual(out.count, 4)
+        XCTAssertEqual(out[1][StakeUnlock.eventKey] as? Bool, true)
+        XCTAssertEqual((out[1]["timestamp"] as? NSNumber)?.doubleValue, 1_000 + 400 * 30)
+        XCTAssertNil(out[1]["txid"])
+        XCTAssertTrue(HistoryFilter.stakes.matches(out[1]))
+        XCTAssertFalse(HistoryFilter.sent.matches(out[1]))
+        XCTAssertFalse(HistoryFilter.received.matches(out[1]))
+    }
+
     @MainActor func testNoidNameRulesAndRecord() {
         XCTAssertEqual(NameRules.normalize("@Neo"), "neo")
         XCTAssertEqual(NameRules.normalize("noid_fan"), "noid_fan")

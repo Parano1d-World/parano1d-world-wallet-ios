@@ -4166,3 +4166,14 @@
 "Unlocked · spendable again, nothing to claim" = "Desbloqueado · disponible de nuevo, nada que reclamar";
 "Unlocked" = "Desbloqueado";
 "Unlocked #%@" = "Desbloqueado en #%@";
+
+/* Build 129: unlock entries, small deposits at the end */
+"Unlocked %@ %@" = "Desbloqueado %@ %@";
+"Unlocked %@" = "%@ desbloqueado";
+"Block %@ · spendable again" = "Bloque %@ · disponible de nuevo";
+"Spendable again" = "Disponible de nuevo";
+"The lock ended by itself at its block. Nothing was sent and there is nothing to claim: the tokens never left your wallet and can be sent again. Staking rewards are paid separately by the O1 Network Fund and show as their own entries." = "El bloqueo terminó por sí solo en su bloque. No se envió nada y no hay nada que reclamar: los tokens nunca salieron de tu billetera y se pueden volver a enviar. Las recompensas de staking las paga aparte el O1 Network Fund y aparecen como entradas propias.";
+"When" = "Cuándo";
+"About %@" = "Hacia %@";
+"Hide small deposits from unknown senders" = "Ocultar depósitos pequeños de remitentes desconocidos";
+"Show %@ small deposits from unknown senders" = "Mostrar %@ depósitos pequeños de remitentes desconocidos";

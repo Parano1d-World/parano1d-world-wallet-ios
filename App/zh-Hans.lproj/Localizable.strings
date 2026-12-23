@@ -4166,3 +4166,14 @@
 "Unlocked · spendable again, nothing to claim" = "已解锁 · 可再次使用，无需领取";
 "Unlocked" = "已解锁";
 "Unlocked #%@" = "已于 #%@ 解锁";
+
+/* Build 129: unlock entries, small deposits at the end */
+"Unlocked %@ %@" = "已解锁 %@ %@";
+"Unlocked %@" = "已解锁 %@";
+"Block %@ · spendable again" = "区块 %@ · 可再次使用";
+"Spendable again" = "可再次使用";
+"The lock ended by itself at its block. Nothing was sent and there is nothing to claim: the tokens never left your wallet and can be sent again. Staking rewards are paid separately by the O1 Network Fund and show as their own entries." = "锁定在其区块自动结束。没有发送任何内容，也无需领取：代币从未离开你的钱包，可以再次发送。质押奖励由 O1 Network Fund 另行支付，并作为单独的记录显示。";
+"When" = "时间";
+"About %@" = "约 %@";
+"Hide small deposits from unknown senders" = "隐藏来自未知发送者的小额存入";
+"Show %@ small deposits from unknown senders" = "显示 %@ 笔来自未知发送者的小额存入";
