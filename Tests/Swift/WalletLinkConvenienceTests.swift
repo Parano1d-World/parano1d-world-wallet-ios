@@ -715,6 +715,35 @@ final class WalletLinkConvenienceTests: XCTestCase {
         XCTAssertEqual(WalletLinkCenter.unlockFirst, "Unlock the Parano1d Wallet app, then try again.")
     }
 
+    /// Build 133: mining rewards read as rewards with their amount, have their own filter, and a day's run groups.
+    @MainActor func testMiningRewardsInHistory() {
+        let day = Date().timeIntervalSince1970
+        func reward(_ n: Int) -> [String: Any] {
+            ["txid": String(format: "%064x", n), "height": NSNumber(value: 421500 + n), "timestamp": NSNumber(value: day - Double(n)),
+             "address_received_micronoid": "14400000", "address_spent_micronoid": "0", "coinbase": true]
+        }
+        let one = reward(1)
+        let c = HistoryRows.compact(one)
+        XCTAssertEqual(c.title, "Mining reward"); XCTAssertEqual(c.amount, "+14.4 NOID"); XCTAssertTrue(c.incoming)
+        XCTAssertTrue(HistoryFilter.mining.matches(one)); XCTAssertTrue(HistoryFilter.received.matches(one)); XCTAssertFalse(HistoryFilter.sent.matches(one))
+        XCTAssertFalse(HistoryRows.isDust(one))
+        let pay: [String: Any] = ["txid": String(repeating: "b", count: 64), "timestamp": NSNumber(value: day), "address_received_micronoid": "5000000", "address_spent_micronoid": "0"]
+        XCTAssertFalse(HistoryFilter.chips([pay]).contains(.mining)); XCTAssertTrue(HistoryFilter.chips([pay, one]).contains(.mining))
+        let rows = [pay, reward(1), reward(2), reward(3), reward(4), pay, reward(5), reward(6)]
+        let g = MiningRewards.grouped(rows)
+        XCTAssertEqual(g.count, 5, "a run of 4 groups; a run of 2 stays")
+        XCTAssertEqual(g[1]["mining_count"] as? Int, 4)
+        XCTAssertEqual(g[1]["mining_total_micronoid"] as? String, "57600000")
+        XCTAssertEqual((g[1]["mining_from"] as? NSNumber)?.intValue, 421501)
+        XCTAssertTrue(MiningRewards.isMining(g[3]))
+        let mapped = ExplorerClient.fromOwnExplorer(["ok": true, "address": "o1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqzd5kxq",
+            "history": [["txid": String(repeating: "a", count: 64), "height": 421503, "ts": 1798030125, "receivedMicro": "14400000", "spentMicro": "0", "coinbase": true, "feeMicro": 0, "confirmations": 1]]],
+            address: "o1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqzd5kxq")
+        let row = ((mapped?["activity"] as? [String: Any])?["transactions"] as? [[String: Any]])?.first
+        XCTAssertEqual((row?["timestamp"] as? NSNumber)?.intValue, 1798030125, "the gateway's ts becomes the row's date")
+        XCTAssertEqual(row?["coinbase"] as? Bool, true)
+    }
+
     @MainActor func testNoidNameRulesAndRecord() {
         XCTAssertEqual(NameRules.normalize("@Neo"), "neo")
         XCTAssertEqual(NameRules.normalize("noid_fan"), "noid_fan")

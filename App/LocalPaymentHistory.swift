@@ -185,6 +185,11 @@ enum HistoryRows {
     /// reads "50 NOID → 558.89 ONE" (the received side only once verified on this phone, "about" while pending).
     static func compact(_ row:[String:Any],hideAmounts:Bool=false)->(title:String,amount:String?,incoming:Bool) {
         if row["local_kind"] as? String == "Swap",let line=swapLine(row,hideAmounts:hideAmounts) {return (line,nil,false)}
+        // Build 133: a block reward shows what was earned, like any deposit.
+        if MiningRewards.isMining(row) {
+            let amount=Amounts.format(row["address_received_micronoid"] as? String ?? "")
+            return (L10n.t("Mining reward"),hideAmounts ? nil : amount.map {"+"+$0+" NOID"},true)
+        }
         let text=summary(row,hideAmounts:hideAmounts)
         for (word,incoming) in [("Received ",true),("Sent ",false)] where text.hasPrefix(word) {
             let rest=String(text.dropFirst(word.count))

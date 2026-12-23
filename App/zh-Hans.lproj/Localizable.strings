@@ -4251,3 +4251,13 @@
 "No One" = "No One";
 "Collector" = "收藏家";
 "Staker" = "质押者";
+
+/* Build 133: mining rewards in history */
+"Mined" = "挖出时间";
+"New NOID created by a block this wallet mined. Nobody sent it: the network paid it to the block's miner." = "由这个钱包挖出的区块新产生的 NOID。不是别人转来的：网络把它支付给该区块的矿工。";
+"Mining rewards · %@ blocks" = "挖矿奖励 · %@ 个区块";
+"Blocks %@ to %@" = "区块 %@ 至 %@";
+"Block rewards" = "区块奖励";
+"New NOID created by blocks this wallet mined, added up for this day. Each block is listed below." = "这个钱包当天挖出的区块新产生的 NOID 合计。下方列出每个区块。";
+"Explain this reward" = "解释这笔奖励";
+"and %@ more" = "还有 %@ 个";

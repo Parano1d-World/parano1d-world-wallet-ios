@@ -4251,3 +4251,13 @@
 "No One" = "No One";
 "Collector" = "Coleccionista";
 "Staker" = "Staker";
+
+/* Build 133: mining rewards in history */
+"Mined" = "Minado";
+"New NOID created by a block this wallet mined. Nobody sent it: the network paid it to the block's miner." = "NOID nuevo creado por un bloque que minó esta billetera. Nadie lo envió: la red se lo pagó al minero del bloque.";
+"Mining rewards · %@ blocks" = "Recompensas de minería · %@ bloques";
+"Blocks %@ to %@" = "Bloques %@ a %@";
+"Block rewards" = "Recompensas de bloque";
+"New NOID created by blocks this wallet mined, added up for this day. Each block is listed below." = "NOID nuevo creado por bloques que minó esta billetera, sumado para este día. Cada bloque aparece abajo.";
+"Explain this reward" = "Explicar esta recompensa";
+"and %@ more" = "y %@ más";
