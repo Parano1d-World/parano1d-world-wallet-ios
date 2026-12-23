@@ -90,6 +90,7 @@ enum TradeReceived {
             // Without the order's funding inputs, the execution must instead come within 120 blocks after the order's
             // own verified block, and pay this wallet new outputs of this token; its receipt is still checked here.
             var window = parseFunding(row["swap_funding"] as? String)
+            if let window { SwapFundingIndex.remember(id: id, funding: window) }
             if window == nil { window = await orderWindow(id: id, node: node) }
             guard let funding = window else { continue }
             if let name = names[asset], row["swap_token_name"] == nil {
@@ -339,5 +340,31 @@ enum TradeReceived {
         let target = FileManager.default.temporaryDirectory.appendingPathComponent("trade-proof-\(id.prefix(8)).json")
         try? FileManager.default.removeItem(at: target)
         return (try? data.write(to: target, options: .atomic)) != nil ? target : nil
+    }
+}
+
+/// Build 130: each swap's own funding inputs ([slot, creation]), so an expired swap can be settled from its coins like
+/// a payment (PaymentReconciliation.settleFromCoins). Display only; from this phone's own history rows.
+enum SwapFundingIndex {
+    static let key = "swap.fundingInputs.v1"
+    static func all() -> [String: [[UInt64]]] {
+        guard let raw = UserDefaults.standard.dictionary(forKey: key) as? [String: [[NSNumber]]] else { return [:] }
+        return raw.mapValues { $0.map { $0.map(\.uint64Value) } }
+    }
+    static func pairs(_ funding: TradeReceived.Funding) -> [[UInt64]] {
+        funding.inputs.sorted().compactMap { text in
+            let parts = text.split(separator: ":")
+            guard parts.count == 2, let slot = UInt64(parts[0]), slot <= UInt64(UInt32.max), let creation = UInt64(parts[1]) else { return nil }
+            return [slot, creation]
+        }
+    }
+    static func remember(id: String, funding: TradeReceived.Funding) {
+        let list = pairs(funding)
+        guard id.count == 64, !list.isEmpty, list.count == funding.inputs.count else { return }
+        var raw = UserDefaults.standard.dictionary(forKey: key) ?? [:]
+        guard raw[id] == nil else { return }
+        if raw.count >= 300, let oldest = raw.keys.sorted().first { raw[oldest] = nil }
+        raw[id] = list.map { $0.map { NSNumber(value: $0) } }
+        UserDefaults.standard.set(raw, forKey: key)
     }
 }

@@ -93,7 +93,16 @@ pub fn outcome(request:&Value)->Result<Value> {
     let unknown=|why:&str|json!({"txid":txid,"outcome":"unknown","reason":why});
     // Build 38/237: a token, NFT or trade record has no plain coin list to read. That is a final "can't tell from
     // coins" answer (its receipt check still decides), not a failure to be retried and reported each time.
-    let Some(inputs)=input_claims(&pending) else {return Ok(unknown("settled by its receipt, not its coins"))};
+    // Build 130 (owner, 22 Dec: two DEX swaps stuck on "checking whether it went through" for 9 days, absent from the
+    // explorer). A trade record holds its coins exclusively and lists no inputs, but the order's own funding inputs are
+    // kept with its history row; the app passes them as `record_inputs` (and other trades' as `other_inputs`). Only a
+    // record with no input claims of its own may use them. The answer is still read from this phone's verified coins.
+    let supplied=|value:&Value|->Option<Vec<(u32,u64)>>{
+        let list=value.as_array()?;
+        let pairs:Vec<(u32,u64)>=list.iter().filter_map(|item|{let pair=item.as_array()?;Some((u32::try_from(pair.first()?.as_u64()?).ok()?,pair.get(1)?.as_u64()?))}).collect();
+        (pairs.len()==list.len() && !pairs.is_empty() && pairs.len()<=504).then_some(pairs)
+    };
+    let Some(inputs)=input_claims(&pending).or_else(||supplied(&request["record_inputs"])) else {return Ok(unknown("settled by its receipt, not its coins"))};
     // Any other payment of this wallet that used one of these coins makes the answer ambiguous.
     let mut others:Vec<Value>=journal.entries().into_iter().filter(|e|e["txid"]!=txid).collect();
     if let Ok(files)=std::fs::read_dir(directory) {
@@ -106,7 +115,14 @@ pub fn outcome(request:&Value)->Result<Value> {
         }
     }
     let mine:std::collections::BTreeSet<(u32,u64)>=inputs.iter().copied().collect();
-    if others.iter().any(|other|other["claims"]["exclusive"]==true && other["owner"]==owner || input_claims(other).is_some_and(|theirs|theirs.iter().any(|pair|mine.contains(pair)))) {
+    let clash=|other:&Value|->bool{
+        let theirs=input_claims(other).or_else(||other["txid"].as_str().and_then(|id|supplied(&request["other_inputs"][id])));
+        match theirs {
+            Some(theirs)=>theirs.iter().any(|pair|mine.contains(pair)),
+            None=>other["claims"]["exclusive"]==true && other["owner"]==owner,
+        }
+    };
+    if others.iter().any(clash) {
         return Ok(unknown("another payment used the same coins"));
     }
     let (height,unspent)=crate::balance::inputs_unspent(request,owner,&inputs,last)?;

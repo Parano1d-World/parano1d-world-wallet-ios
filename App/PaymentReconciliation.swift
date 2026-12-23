@@ -138,11 +138,23 @@ import UIKit
     // MARK: Outcome from the payment's own coins (build 228)
     private static let decidedKey="payments.coinOutcome.v1"
     private static var outcomeTried:[String:Date]=[:]
-    private static func decided() -> Set<String> { Set(UserDefaults.standard.stringArray(forKey:decidedKey) ?? []) }
+    /// Build 130: trade records were marked "decided" (can't tell from coins) before their funding inputs could be used,
+    /// so a swap that never went through stayed on "checking whether it went through". A swap with known funding is
+    /// decided only once this phone has actually read its coins.
+    private static let swapDecidedKey="payments.coinOutcome.swaps.v130"
+    private static func decided() -> Set<String> {
+        let all=Set(UserDefaults.standard.stringArray(forKey:decidedKey) ?? [])
+        let swaps=Set(SwapFundingIndex.all().keys), done=Set(UserDefaults.standard.stringArray(forKey:swapDecidedKey) ?? [])
+        return all.subtracting(swaps.subtracting(done))
+    }
     private static func markDecided(_ id:String) {
         var all=UserDefaults.standard.stringArray(forKey:decidedKey) ?? []
         guard !all.contains(id) else{return}
         all.append(id); UserDefaults.standard.set(Array(all.suffix(2000)),forKey:decidedKey)
+        if SwapFundingIndex.all()[id] != nil {
+            var swaps=UserDefaults.standard.stringArray(forKey:swapDecidedKey) ?? []
+            if !swaps.contains(id) { swaps.append(id); UserDefaults.standard.set(Array(swaps.suffix(500)),forKey:swapDecidedKey) }
+        }
     }
     /// After a payment's window closes, the phone checks the exact coins it used at a verified block: all spent means it
     /// went through, all still there means it didn't. Display only; reservations and the journal stay as they are, and a
@@ -152,7 +164,12 @@ import UIKit
         if !force,let last=outcomeTried[id],Date().timeIntervalSince(last)<1800 {return false}
         outcomeTried[id]=Date()
         // Background checks use node proofs only; a manual check (peers) may also download from mainnet peers.
-        guard let result=try? await node.paymentOperation(["op":"payment_outcome","expected_txid":id,"journal_directory":directory,"allow_peers":peers]),
+        var request:[String:Any]=["op":"payment_outcome","expected_txid":id,"journal_directory":directory,"allow_peers":peers]
+        // Build 130: a swap's own funding inputs (and other swaps', so a shared coin stays ambiguous).
+        var swaps=SwapFundingIndex.all()
+        if let mine=swaps.removeValue(forKey:id) {request["record_inputs"]=mine}
+        if !swaps.isEmpty {request["other_inputs"]=swaps}
+        guard let result=try? await node.paymentOperation(request),
               result["txid"] as? String == id,let outcome=result["outcome"] as? String else {return false}
         let block=(result["checked_height"] as? NSNumber).map { " (block \($0.uint64Value.formatted()))" } ?? ""
         let status:String

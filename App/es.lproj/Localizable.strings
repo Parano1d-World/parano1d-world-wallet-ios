@@ -4177,3 +4177,50 @@
 "About %@" = "Hacia %@";
 "Hide small deposits from unknown senders" = "Ocultar depósitos pequeños de remitentes desconocidos";
 "Show %@ small deposits from unknown senders" = "Mostrar %@ depósitos pequeños de remitentes desconocidos";
+
+/* Build 130: receipts wait for the verifier */
+"The verifier stayed busy. It checks again on its own as blocks advance, or try again in a moment." = "El verificador siguió ocupado. Vuelve a comprobar solo a medida que avanzan los bloques, o inténtalo de nuevo en un momento.";
+
+/* Build 130: amount entry */
+"NOID has at most 6 decimal places." = "NOID tiene como máximo 6 decimales.";
+"That's this wallet's own address, so nothing would move. Pick another wallet, or use More > Split coins." = "Es la dirección de esta misma billetera, así que no se movería nada. Elige otra billetera o usa Más > Dividir monedas.";
+
+/* Build 130: Explain */
+"Mining reward" = "Recompensa de minería";
+"Token trade" = "Intercambio de tokens";
+"NFT purchase" = "Compra de NFT";
+"Stake (tokens locked)" = "Staking (tokens bloqueados)";
+"Token swap" = "Swap de tokens";
+"Token or NFT transfer" = "Transferencia de token o NFT";
+"New NOID created by a mined block and paid to the miner." = "NOID nuevo creado por un bloque minado y pagado al minero.";
+"A trade with the token market: NOID went in and tokens came back in the same transaction." = "Un intercambio con el mercado de tokens: entró NOID y volvieron tokens en la misma transacción.";
+"An NFT bought from a listing: the seller was paid and the NFT went to the buyer, both in one transaction." = "Un NFT comprado de un anuncio: se pagó al vendedor y el NFT fue al comprador, todo en una transacción.";
+"Tokens locked in their owner's own wallet until a set block. They never leave the wallet, and the lock ends by itself." = "Tokens bloqueados en la propia billetera de su dueño hasta un bloque fijado. Nunca salen de la billetera y el bloqueo termina solo.";
+"A swap between NOID and a token, done in one transaction on the chain." = "Un swap entre NOID y un token, hecho en una sola transacción en la cadena.";
+"Tokens or an NFT moved to new owner records. NOID only paid the network fee; any other NOID came back as change." = "Tokens o un NFT pasaron a nuevos registros de dueño. NOID solo pagó la comisión de red; el resto de NOID volvió como cambio.";
+"NOID sent from one wallet to another." = "NOID enviado de una billetera a otra.";
+"Final on chain" = "Final en la cadena";
+"In a block, not final yet" = "En un bloque, aún no final";
+"Where it went" = "A dónde fue";
+"From the token market" = "Del mercado de tokens";
+"Locked tokens · private record" = "Tokens bloqueados · registro privado";
+"Token or NFT · private record" = "Token o NFT · registro privado";
+"%@ change back to %@" = "%@ de cambio de vuelta a %@";
+"Tokens and NFTs go to one-time record addresses, so an explorer can't see which token or how many. Only the wallet that holds them can read that." = "Los tokens y NFT van a direcciones de registro de un solo uso, así que un explorador no puede ver qué token ni cuántos. Solo la billetera que los tiene puede leerlo.";
+"Confirmations" = "Confirmaciones";
+"Time" = "Hora";
+"Read from our node's copy of the block. To check a payment yourself, verify its receipt on this phone." = "Leído de la copia del bloque de nuestro nodo. Para comprobar un pago tú mismo, verifica su recibo en este teléfono.";
+"Not on the chain" = "No está en la cadena";
+"Our node's index has no record of this transaction, so it was never added to a block." = "El índice de nuestro nodo no tiene registro de esta transacción, así que nunca se añadió a un bloque.";
+"It was signed on this phone but never went through: its window closed before it was included. Its coins were not spent, so nothing left your wallet except what other transactions used." = "Se firmó en este teléfono pero nunca se completó: su plazo terminó antes de incluirse. Sus monedas no se gastaron, así que nada salió de tu billetera salvo lo que usaron otras transacciones.";
+"If it was just sent, it may still be waiting to be mined. If it was a payment or swap whose time ran out, it never went through and nothing was spent." = "Si se acaba de enviar, puede que aún espere a ser minada. Si era un pago o swap cuyo plazo venció, nunca se completó y no se gastó nada.";
+"Couldn't reach the explorer" = "No se pudo conectar con el explorador";
+"Try again in a moment. This doesn't mean anything is wrong with the transaction." = "Inténtalo de nuevo en un momento. Esto no significa que haya un problema con la transacción.";
+
+/* Build 130: self-send setting */
+"Allow sending to this same wallet" = "Permitir enviar a esta misma billetera";
+"On: NOID can be sent to this wallet's own address, for testing or proving you own it. Only the network fee is spent, and Send warns you each time." = "Activado: se puede enviar NOID a la propia dirección de esta billetera, para pruebas o para demostrar que es tuya. Solo se gasta la comisión de red, y Enviar te avisa cada vez.";
+"Off: Send won't pay this wallet's own address, so a fee is never spent by mistake." = "Desactivado: Enviar no paga a la propia dirección de esta billetera, así nunca se gasta una comisión por error.";
+"Sending to this same wallet: the NOID stays here and only the network fee is spent." = "Envío a esta misma billetera: el NOID se queda aquí y solo se gasta la comisión de red.";
+"That's this wallet's own address, so nothing would move. Pick another wallet, use More > Split coins, or allow it in Settings > Send screen." = "Es la dirección de esta misma billetera, así que no se movería nada. Elige otra billetera, usa Más > Dividir monedas o permítelo en Ajustes > Pantalla de envío.";
+"You sent NOID to this same wallet. It stayed here; only the network fee left the wallet." = "Enviaste NOID a esta misma billetera. Se quedó aquí; solo salió la comisión de red.";

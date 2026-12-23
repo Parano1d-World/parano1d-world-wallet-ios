@@ -61,7 +61,8 @@ struct ReceiptVerificationView:View {
         return error == nil ? "Ready to verify" : "Could not verify yet"
     }
     private var canCheck:Bool {
-        !working && !wallet.locked && node.enabled && DeviceNodeBridge.available && (!node.running || node.routineCheckRunning) && (!receipt.isEmpty || !wallet.offlineMode)
+        // Build 129: a busy verifier no longer greys the button out; the check waits for it.
+        !working && !wallet.locked && node.enabled && DeviceNodeBridge.available && (!receipt.isEmpty || !wallet.offlineMode)
     }
     var body:some View {
         ScrollView {
@@ -78,13 +79,12 @@ struct ReceiptVerificationView:View {
                         Text("Checks automatically when the on-device node is ready and as verified blocks advance.")
                             .font(Theme.caption).foregroundStyle(Theme.secondary)
                     }
-                    if node.running && !node.routineCheckRunning && !working { Text("The verifier is finishing another check. Please wait.").font(Theme.caption).foregroundStyle(Theme.secondary) }
                     if receipt.isEmpty { Text(wallet.offlineMode ? "Go online to fetch a receipt, or paste one under Details." : "Fetches the receipt using this public transaction ID, then verifies it on your phone.").font(Theme.caption).foregroundStyle(Theme.secondary) }
                 }
                 if let lookupStatus { Text(lookupStatus).font(Theme.subheadline).foregroundStyle(Theme.secondary) }
                 if let error { Text(L10n.t(error)).font(Theme.subheadline).foregroundStyle(.orange) }
                 if !receipt.isEmpty, (error != nil || result?.finalized == false), !wallet.offlineMode {
-                    Button("Refresh chain and check again") { fetch() }.buttonStyle(ThemedButtonStyle()).disabled(working || (node.running && !node.routineCheckRunning) || !node.enabled)
+                    Button("Refresh chain and check again") { fetch() }.buttonStyle(ThemedButtonStyle()).disabled(working || !node.enabled)
                 }
                 receiptDetails
             }.padding(20)
@@ -155,6 +155,7 @@ struct ReceiptVerificationView:View {
         working=true;result=nil;error=nil;lookupStatus=nil;let token=generation
         task=Task { @MainActor in
             defer{if token==generation{working=false;task=nil}}
+            guard await waitForVerifier(token:token) else{return}
             do {
                 // A pruned public block cannot yield a receipt, but a saved
                 // authorization may already be past the phone's verified
@@ -210,6 +211,7 @@ struct ReceiptVerificationView:View {
         working=true;result=nil;error=nil;let token=generation;let input=receipt
         task=Task { @MainActor in
             defer { if token==generation { working=false;task=nil } }
+            guard await waitForVerifier(token:token) else{return}
             do {
                 let verified=try await node.verifyReceipt(input,transactionID:transactionID)
                 guard token==generation,!Task.isCancelled,!wallet.locked else{return}
@@ -230,6 +232,15 @@ struct ReceiptVerificationView:View {
                 if token==generation,!Task.isCancelled { self.error=error.localizedDescription }
             }
         }
+    }
+    /// Build 129: waits for another check to finish (saying so) instead of refusing.
+    private func waitForVerifier(token:UUID) async -> Bool {
+        if node.running && !node.routineCheckRunning { lookupStatus="Waiting for the verifier to finish another check…" }
+        let ready=await node.waitForIdle(seconds:90)
+        guard token==generation,!Task.isCancelled else{return false}
+        lookupStatus=nil
+        if !ready { error="The verifier stayed busy. It checks again on its own as blocks advance, or try again in a moment." }
+        return ready
     }
     private func saveVerifiedBalance(root:String,receipt:VerifiedReceipt) async {
         guard node.balance(for:wallet.address) != nil,
@@ -304,7 +315,7 @@ struct ReceiptLookupView:View {
                     }.foregroundStyle(Theme.secondary)
                 }
                 if let message {Text(L10n.t(message)).font(Theme.caption).foregroundStyle(.orange)}
-                if !entries.isEmpty {Button("Check saved payments again") {checkedHeight=nil;Task {await refresh()}}.disabled(checking || (node.running && !node.routineCheckRunning) || wallet.locked)}
+                if !entries.isEmpty {Button("Check saved payments again") {checkedHeight=nil;Task {await refresh()}}.disabled(checking || wallet.locked)}
             }.padding(20)
         }.background(AmbientBackground()).navigationTitle("Receipts").keyboardDismissControl()
             .onAppear {visible=true}
@@ -352,39 +363,84 @@ struct ReceiptLookupView:View {
         #if DEBUG
         if StoreShots.on {return}
         #endif
-        guard let root=walletRoot,visible,!wallet.locked,phase == .active,node.enabled,(!node.running || node.routineCheckRunning),!checking,
+        guard let root=walletRoot,visible,!wallet.locked,phase == .active,node.enabled,!checking,
               checkedHeight == nil || checkedHeight != node.verifiedHeight else{return} // unverified ones retry when a new block is verified or on request
         checkedHeight=node.verifiedHeight;checking=true;defer{checking=false}
         do {entries=try await scopedEntries(root:root)}
         catch {message=error.localizedDescription;return}
-        guard !wallet.offlineMode || entries.contains(where:{$0.suppliedReceipt != nil}) else{return}
-        for entry in entries {
-            guard !Task.isCancelled,visible,!wallet.locked,walletRoot==root,phase == .active else{return}
-            if verified[entry.id]?.finalized == true {continue}
+        let complete=await ReceiptAutoVerify.pass(root:root,entries:entries,node:node,wallet:wallet) { id,result in
+            verified[id]=result
+        }
+        // Build 129: a pass the verifier interrupted is tried again as soon as it is free, not only on the next block.
+        if !complete {
+            checkedHeight=nil
+            try? await Task.sleep(nanoseconds:15_000_000_000)
+            if visible {await refresh()}
+        }
+    }
+}
+
+/// Build 129 (owner, 22 Dec, recording: "Waiting to be verified" stayed until each one was opened, and opening one often
+/// said "The verifier is finishing another check"). One pass checks every saved payment that isn't confirmed yet:
+/// newest first, waiting for the verifier instead of skipping, with one chain step per pass. It runs from the Receipts
+/// screen and also on its own as verified blocks advance, so the list clears without opening each receipt. It only
+/// reads public chain data; nothing is signed or sent.
+@MainActor enum ReceiptAutoVerify {
+    private static var busy=false
+    private static var lastPass:[String:UInt64]=[:]
+    /// Runs on its own from the app (any screen), at most once per 20 verified blocks for a wallet.
+    static func background(root:String,owner:String,node:DeviceNode,wallet:WalletState) async {
+        guard !busy,let tip=node.verifiedHeight else{return}
+        if let last=lastPass[owner],tip < last &+ 20 {return}
+        guard var entries=try? await ChatReceiptIndex.shared.entries(root:root) else{return}
+        if let history=try? await LocalPaymentHistory.shared.load(root:root,owner:owner) {
+            let known=Set(entries.map(\.id))
+            for row in history where row["local_kind"] != nil {   // this phone's own payments; others are checked on the Receipts screen
+                guard let id=row["txid"] as? String,!known.contains(id),id.count==64,Data(hex:id)?.count==32 else{continue}
+                entries.append(.init(id:id,seenAt:Date(timeIntervalSince1970:row["timestamp"] as? TimeInterval ?? 0),suppliedReceipt:nil,source:"wallet"))
+            }
+        }
+        if await pass(root:root,entries:entries.sorted{$0.seenAt>$1.seenAt},node:node,wallet:wallet,onResult:{_,_ in}) {lastPass[owner]=tip}
+    }
+    /// True when every entry was tried; false when the verifier stayed busy or the app locked, so it is tried again.
+    static func pass(root:String,entries:[ChatReceiptIndex.Entry],node:DeviceNode,wallet:WalletState,
+                     onResult:(String,VerifiedReceipt)->Void) async -> Bool {
+        guard !busy else{return false}
+        busy=true;defer{busy=false}
+        let saved=await VerifiedReceiptCache.shared.load(root:root,verifiedHeight:node.verifiedHeight)
+        var synchronized=false
+        for entry in entries.prefix(40) {
+            guard !Task.isCancelled,!wallet.locked,wallet.accounts.first(where:{$0.index==0})?.address==root else{return false}
+            if saved[entry.id]?.finalized == true || ReceiptSession.included[entry.id]?.finalized == true {continue}
+            if entry.suppliedReceipt == nil && wallet.offlineMode {continue}
+            guard await node.waitForIdle(seconds:45) else{return false}
             do {
                 let result:VerifiedReceipt?
                 if let supplied=entry.suppliedReceipt {
                     result=try await node.verifyReceipt(supplied,transactionID:entry.id)
-                    if let result {try ReceiptStore.device().save(ReceiptInput(hex:supplied,transactionID:result.transactionID))}
-                } else if !wallet.offlineMode {
-                    let (_,checked,hex)=try await node.fetchSettlement(transactionID:entry.id)
+                    if let result {try? ReceiptStore.device().save(ReceiptInput(hex:supplied,transactionID:result.transactionID))}
+                } else {
+                    let (_,checked,hex)=try await node.fetchSettlement(transactionID:entry.id,synchronize:!synchronized)
+                    synchronized=true
                     result=checked
-                    // Build 104/301 (owner 15 Dec: had to open each unverified receipt): a receipt verified here is saved
-                    // to the payment the same way as opening it does, so the list clears itself.
+                    // Build 104/301: saved to the payment the same way as opening it does, so the list clears itself.
                     if let checked {
                         try? await LocalPaymentHistory.shared.verifiedStatus(root:root,id:entry.id,status:checked.finalized ? "Finalized · verified on phone" : "Included · awaiting finality (verified on phone)")
                         if checked.finalized,let hex { _ = try? await PaymentReconciliation.apply(receipt:checked,hex:hex,root:root,node:node) }
                     }
-                } else {continue}
-                guard !Task.isCancelled,!wallet.locked,walletRoot==root else{return}
-                if let result {
-                    verified[entry.id]=result
-                    ReceiptSession.included[entry.id]=result
-                    // Finality does not change, so keep it; the next visit shows it at once.
-                    if result.finalized {await VerifiedReceiptCache.shared.remember(root:root,result)}
                 }
-            } catch {continue} // A peer claim remains unverified; a later block or manual check may succeed.
+                guard !Task.isCancelled,!wallet.locked else{return false}
+                if let result {
+                    ReceiptSession.included[entry.id]=result
+                    if result.finalized {await VerifiedReceiptCache.shared.remember(root:root,result)}
+                    onResult(entry.id,result)
+                }
+            } catch {
+                if error is CancellationError {return false}
+                continue // A peer claim remains unverified; a later block or manual check may succeed.
+            }
         }
+        return true
     }
 }
 

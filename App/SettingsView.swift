@@ -31,6 +31,7 @@ struct SettingsView: View {
     @AppStorage("livePrices") private var livePrices = true
     @AppStorage("externalMedia") private var externalMedia = true
     @AppStorage(SendLayout.storageKey) private var sendLayout=SendLayout.standard
+    @AppStorage(SelfSend.key) private var allowSelfSend=false
     @State private var watchAddress = ""
     @State private var watchError: String?
     @State private var confirmLocalErase=false
@@ -153,6 +154,10 @@ struct SettingsView: View {
                         Text("Quick Send").tag(SendLayout.quick)
                     }
                     Text("Same review either way.")
+                        .font(Theme.caption).foregroundStyle(Theme.secondary)
+                    // Build 130 (tester request via owner, 22 Dec): off by default so a fee is never paid by mistake.
+                    Toggle(isOn:$allowSelfSend){SettingsLabel(title:"Allow sending to this same wallet",icon:"arrow.uturn.backward.circle")}
+                    Text(L10n.t(allowSelfSend ? "On: NOID can be sent to this wallet's own address, for testing or proving you own it. Only the network fee is spent, and Send warns you each time." : "Off: Send won't pay this wallet's own address, so a fee is never spent by mistake."))
                         .font(Theme.caption).foregroundStyle(Theme.secondary)
                 }.themedRow()
                 SettingsSection("Alerts and NFTs") {

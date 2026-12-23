@@ -1101,6 +1101,15 @@ struct WalletHome: View {
             StakingRewards.observeUnlocks(owner:wallet.address,items:live.holdings,tip:node.verifiedHeight)
             if !wallet.offlineMode,live.holdings.contains(where:{$0.asset == SiteStake.oneAsset}) {_ = await StakingRewards.load(owner:wallet.address)}
         }
+        // Build 129 (owner, 22 Dec): saved payments and chat receipts are checked on their own as verified blocks
+        // advance, so "Waiting to be verified" clears without opening each one.
+        .task(id:"receipts-\(wallet.address)-\(wallet.locked)-\(wallet.offlineMode)-\((node.verifiedHeight ?? 0)/20)") {
+            guard !wallet.locked,!wallet.offlineMode,node.verifiedHeight != nil,
+                  let root=wallet.accounts.first(where:{$0.index==0})?.address else{return}
+            try? await Task.sleep(nanoseconds:3_000_000_000)
+            guard !Task.isCancelled,!wallet.locked else{return}
+            await ReceiptAutoVerify.background(root:root,owner:wallet.address,node:node,wallet:wallet)
+        }
         .task(id:"trade-received-\(live.holdingsHash ?? "")-\(wallet.locked)-\(node.verifiedHeight ?? 0)") {
             guard !wallet.locked,!wallet.offlineMode,live.holdingsVerifiedLocally,
                   let root=wallet.accounts.first(where:{$0.index==0})?.address else{return}

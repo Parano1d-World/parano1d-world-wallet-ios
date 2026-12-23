@@ -640,6 +640,29 @@ final class WalletLinkConvenienceTests: XCTestCase {
         XCTAssertFalse(HistoryFilter.received.matches(out[1]))
     }
 
+    /// Build 130: long amounts shrink to stay visible; more than 6 decimals is flagged.
+    func testAmountEntryFitsLongAmounts() {
+        XCTAssertEqual(AmountFont.size("12.5", base: 32), 32)
+        XCTAssertLessThan(AmountFont.size("1.045767878", base: 32), 32)
+        XCTAssertGreaterThanOrEqual(AmountFont.size(String(repeating: "9", count: 40), base: 32), 16)
+        XCTAssertTrue(AmountFont.tooManyDecimals("1.045767878"))
+        XCTAssertFalse(AmountFont.tooManyDecimals("1.045767"))
+        XCTAssertFalse(AmountFont.tooManyDecimals("120"))
+        XCTAssertEqual(AmountFont.width("1.045767878"), 220)
+    }
+
+    /// Build 130: self-sends are off unless allowed in Settings, and an allowed one reads "Sent to yourself".
+    func testSelfSendSettingAndHistory() {
+        XCTAssertFalse(UserDefaults.standard.bool(forKey: SelfSend.key), "off by default")
+        let id = "CD" + String(repeating: "e", count: 62)
+        XCTAssertFalse(SelfSend.isSelf(id))
+        SelfSend.remember(txid: id)
+        XCTAssertTrue(SelfSend.isSelf(id.lowercased()))
+        var list = UserDefaults.standard.stringArray(forKey: SelfSend.txKey) ?? []
+        list.removeAll { $0 == id.lowercased() }
+        UserDefaults.standard.set(list, forKey: SelfSend.txKey)
+    }
+
     @MainActor func testNoidNameRulesAndRecord() {
         XCTAssertEqual(NameRules.normalize("@Neo"), "neo")
         XCTAssertEqual(NameRules.normalize("noid_fan"), "noid_fan")

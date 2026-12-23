@@ -1,4 +1,4 @@
-# Security review: Parano1d World Wallet 1.0.0 (build 129)
+# Security review: Parano1d World Wallet 1.0.0 (build 130)
 
 **Date:** 22 December 2026 · **Scope:** the source in this repository (App Store edition) and the Parano1d World alert service it can optionally use.
 
@@ -8,7 +8,7 @@
 
 | Area | How it was checked | Result |
 | --- | --- | --- |
-| App behaviour | The full XCTest suite (`Scripts/test-public.sh`) | 341 tests, 0 failures |
+| App behaviour | The full XCTest suite (`Scripts/test-public.sh`) | 343 tests, 0 failures |
 | Wallet core and on-device node | `cargo test --locked` for `Node/` and `Native/` | Node: 62 tests, 0 failures, run on the same planner files in the publisher's test edition for this build (the stake planning change below). Wallet core: 69 tests, 0 failures, including the stake lock checks and the trade receipt checks (shared test vectors). A dependency advisory gate (`Scripts/audit-deps.sh`) runs first and passed. The wallet core's tests run as part of every build |
 | Verifier additions | Verifier tests for the sealed verification record and the asset State guard | passed |
 | Live chain | A fresh sync from an empty folder, a second sync on saved data, and a peer-only balance check, all against mainnet | passed (see "What went wrong during this review") |
@@ -47,7 +47,7 @@ Without instant wallet alerts, nothing about your wallets is sent to the alert s
 
 ## What went wrong during this review, and what was done
 
-Problems found while preparing builds 36 to 129. Each was fixed before the build that carries it was released.
+Problems found while preparing builds 36 to 130. Each was fixed before the build that carries it was released.
 
 | Finding | Fix |
 | --- | --- |
@@ -62,6 +62,8 @@ Problems found while preparing builds 36 to 129. Each was fixed before the build
 | Split coins could have been mistaken for a payment to someone else | Split coins only pays half of the free NOID to this same wallet, after the normal review, and history shows it as Split coins |
 | A Social share could have posted for the person or carried a wallet address | The app only draws a picture of public X numbers on the phone and opens the system share sheet; the person picks where it goes and presses Post. No address, name or price is on the card, and nothing is shared from sample data |
 | Turning off background Bluetooth could have stopped the app, because iOS refuses Bluetooth state restoration without those modes | The nearby relay asks for state restoration only when the app declares both Bluetooth background modes, which this edition no longer does; it relays while the app is open |
+| An expired swap could have been called "didn't go through" from a guess | It is decided only from this phone's verified coins: the swap's own funding inputs must all still be unspent at a verified block after its window and finality. If another swap or payment used any of the same coins, it stays undecided |
+| A payment to this same wallet could waste a fee by mistake | It is refused unless the person turns on Settings > Send screen > Allow sending to this same wallet (off by default); when on, Send says only the fee is spent, and it goes through the normal review and approval. Tokens and NFTs can't be sent to the same wallet |
 | A fake chat invitation could open a chat with someone else | "Message @name" appears only when the invitation's signature checks and its address is the name's holder |
 | A web link could fill in a payment to the wrong name | Links to parano1dworld.com/@name only fill in Send. The name is resolved and checked on this phone's own node like a typed name, and nothing is sent without the normal review and Face ID. A link amount is locked like a payment request and must be a valid NOID amount |
 | A wallet could burn an NFT by mistake | The app has no burn button. Only the names website can ask for a burn, only for name NFTs (the current Parano1d Names collection and the two retired names collections), and the app shows a warning, a tick box and the normal review with Face ID first. A burned name is released by the names service only after its own node sees the burn on chain |

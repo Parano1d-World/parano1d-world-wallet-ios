@@ -3,6 +3,22 @@ import SwiftUI
 /// Build 75 (owner, 7 Dec: "more like the normal send screen with a note field below", "needs to match theme color",
 /// "always show available amt when sending"). One amount entry for every screen that asks for a NOID amount,
 /// laid out like Send's Quick layout. Colours come from the current look (Theme.mint: orange in Parano1d mode).
+/// Build 130 (owner, 22 Dec: "entering a sending amount such as 1.045767878 the full amount is not displayed"). Long
+/// amounts get a smaller font (and the right-aligned field a wider frame) so every digit stays visible.
+enum AmountFont {
+    static func size(_ text: String, base: CGFloat) -> CGFloat {
+        let count = text.count
+        guard count > 7 else { return base }
+        return max(16, (base * 7 / CGFloat(count)).rounded(.down) + 4)
+    }
+    static func width(_ text: String) -> CGFloat { text.count > 6 ? 220 : 135 }
+    /// NOID has six decimal places; more can't be sent.
+    static func tooManyDecimals(_ text: String) -> Bool {
+        guard let dot = text.firstIndex(where: { $0 == "." || $0 == "," }) else { return false }
+        return text[text.index(after: dot)...].filter(\.isNumber).count > 6
+    }
+}
+
 struct AmountEntry: View {
     enum Mode { case pay, receive }
     let mode: Mode
@@ -31,7 +47,7 @@ struct AmountEntry: View {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 if unit == "USD" { Text("$").font(Theme.editorial(34)).foregroundStyle(Theme.mint) }
                 TextField(L10n.t(placeholder), text: $amount)
-                    .font(Theme.editorial(38)).foregroundStyle(Theme.mint)
+                    .font(Theme.editorial(AmountFont.size(amount, base: 38))).foregroundStyle(Theme.mint)
                     .keyboardType(.decimalPad).focused($typing)
                     .accessibilityLabel(L10n.t(accessibility))
                 if unit != "USD" {

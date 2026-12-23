@@ -59,3 +59,21 @@ struct QueuedSend: Equatable {
     /// Thirty minutes without the coins coming back cancels the queue (nothing was signed).
     static let limit: TimeInterval = 1800
 }
+
+/// Build 130 (tester request via the owner, 22 Dec): an intentional payment to this same wallet, allowed only when
+/// Settings > Send screen > "Allow sending to this same wallet" is on. History names it "Sent to yourself".
+enum SelfSend {
+    static let key = "send.allowSelf.v1"
+    static let txKey = "send.selfByTx.v1"
+    static func remember(txid: String) {
+        var list = UserDefaults.standard.stringArray(forKey: txKey) ?? []
+        let id = txid.lowercased()
+        guard !id.isEmpty, !list.contains(id) else { return }
+        list.append(id)
+        UserDefaults.standard.set(Array(list.suffix(500)), forKey: txKey)
+    }
+    static func isSelf(_ txid: String?) -> Bool {
+        guard let id = txid?.lowercased(), !id.isEmpty else { return false }
+        return (UserDefaults.standard.stringArray(forKey: txKey) ?? []).contains(id)
+    }
+}

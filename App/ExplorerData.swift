@@ -65,6 +65,16 @@ actor ExplorerClient {
         bodies[id] = Answer(value: body)
         return body
     }
+    /// Build 130: true only when our node's index answers that it has no such transaction (not when it can't be reached).
+    func transactionMissing(_ id: String) async -> Bool {
+        guard id.count == 64, id.allSatisfy(\.isHexDigit), PrivacyLevel.serverLookups,
+              let lookup = URL(string: "https://parano1dworld.com/api/explorer/tx?id=" + id), !ParanoidNetwork.blocked(lookup) else { return false }
+        var request = URLRequest(url: lookup)
+        request.timeoutInterval = 8; request.cachePolicy = .reloadIgnoringLocalCacheData
+        guard let (data, response) = try? await session.data(for: request), data.count < 64 * 1024,
+              let body = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return false }
+        return (response as? HTTPURLResponse)?.statusCode == 404 && (body["error"] as? String ?? "").localizedCaseInsensitiveContains("not found")
+    }
     /// Where an output with this opening root was created (slot and block), newest first. Display only.
     func outputPlaces(_ root: String) async -> [(slot: UInt64, height: UInt64)] {
         guard root.count == 64, root.allSatisfy(\.isHexDigit), PrivacyLevel.serverLookups,

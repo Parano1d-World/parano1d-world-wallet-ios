@@ -4177,3 +4177,50 @@
 "About %@" = "约 %@";
 "Hide small deposits from unknown senders" = "隐藏来自未知发送者的小额存入";
 "Show %@ small deposits from unknown senders" = "显示 %@ 笔来自未知发送者的小额存入";
+
+/* Build 130: receipts wait for the verifier */
+"The verifier stayed busy. It checks again on its own as blocks advance, or try again in a moment." = "验证器仍在忙。它会随着区块推进自动再次检查，或稍后再试。";
+
+/* Build 130: amount entry */
+"NOID has at most 6 decimal places." = "NOID 最多 6 位小数。";
+"That's this wallet's own address, so nothing would move. Pick another wallet, or use More > Split coins." = "这是本钱包自己的地址，资金不会移动。请选择其他钱包，或使用“更多 > 拆分币”。";
+
+/* Build 130: Explain */
+"Mining reward" = "挖矿奖励";
+"Token trade" = "代币交易";
+"NFT purchase" = "NFT 购买";
+"Stake (tokens locked)" = "质押（代币已锁定）";
+"Token swap" = "代币兑换";
+"Token or NFT transfer" = "代币或 NFT 转移";
+"New NOID created by a mined block and paid to the miner." = "由挖出的区块新产生并支付给矿工的 NOID。";
+"A trade with the token market: NOID went in and tokens came back in the same transaction." = "与代币市场的交易：NOID 转入，代币在同一笔交易中返回。";
+"An NFT bought from a listing: the seller was paid and the NFT went to the buyer, both in one transaction." = "从挂单购买的 NFT：卖家收到付款，NFT 转给买家，都在一笔交易中完成。";
+"Tokens locked in their owner's own wallet until a set block. They never leave the wallet, and the lock ends by itself." = "代币锁定在所有者自己的钱包中，直到指定区块。它们从不离开钱包，锁定会自动结束。";
+"A swap between NOID and a token, done in one transaction on the chain." = "NOID 与代币之间的兑换，在链上一笔交易中完成。";
+"Tokens or an NFT moved to new owner records. NOID only paid the network fee; any other NOID came back as change." = "代币或 NFT 转到新的所有者记录。NOID 只支付网络手续费，其余 NOID 作为找零返回。";
+"NOID sent from one wallet to another." = "从一个钱包发送到另一个钱包的 NOID。";
+"Final on chain" = "链上已最终确认";
+"In a block, not final yet" = "已在区块中，尚未最终确认";
+"Where it went" = "去向";
+"From the token market" = "来自代币市场";
+"Locked tokens · private record" = "已锁定代币 · 私密记录";
+"Token or NFT · private record" = "代币或 NFT · 私密记录";
+"%@ change back to %@" = "%@ 找零返回 %@";
+"Tokens and NFTs go to one-time record addresses, so an explorer can't see which token or how many. Only the wallet that holds them can read that." = "代币和 NFT 会发送到一次性记录地址，因此浏览器看不到是哪种代币或数量。只有持有它们的钱包能读取。";
+"Confirmations" = "确认数";
+"Time" = "时间";
+"Read from our node's copy of the block. To check a payment yourself, verify its receipt on this phone." = "读取自我们节点的区块副本。要自行核实付款，请在本手机上验证其收据。";
+"Not on the chain" = "不在链上";
+"Our node's index has no record of this transaction, so it was never added to a block." = "我们节点的索引中没有这笔交易的记录，因此它从未被打包进区块。";
+"It was signed on this phone but never went through: its window closed before it was included. Its coins were not spent, so nothing left your wallet except what other transactions used." = "它在本手机上签署，但从未完成：在被打包前时间窗口已关闭。它的币未被花费，因此除了其他交易使用的部分，没有资金离开你的钱包。";
+"If it was just sent, it may still be waiting to be mined. If it was a payment or swap whose time ran out, it never went through and nothing was spent." = "如果刚刚发送，可能仍在等待被打包。如果是已过期的付款或兑换，它从未完成，也没有花费任何资金。";
+"Couldn't reach the explorer" = "无法连接浏览器";
+"Try again in a moment. This doesn't mean anything is wrong with the transaction." = "请稍后再试。这并不表示交易有任何问题。";
+
+/* Build 130: self-send setting */
+"Allow sending to this same wallet" = "允许发送到此钱包本身";
+"On: NOID can be sent to this wallet's own address, for testing or proving you own it. Only the network fee is spent, and Send warns you each time." = "开启：可将 NOID 发送到此钱包自己的地址，用于测试或证明你拥有它。只花费网络手续费，发送时每次都会提醒你。";
+"Off: Send won't pay this wallet's own address, so a fee is never spent by mistake." = "关闭：发送不会支付到此钱包自己的地址，避免误付手续费。";
+"Sending to this same wallet: the NOID stays here and only the network fee is spent." = "发送到此钱包本身：NOID 留在这里，只花费网络手续费。";
+"That's this wallet's own address, so nothing would move. Pick another wallet, use More > Split coins, or allow it in Settings > Send screen." = "这是本钱包自己的地址，资金不会移动。请选择其他钱包、使用“更多 > 拆分币”，或在“设置 > 发送页面”中允许。";
+"You sent NOID to this same wallet. It stayed here; only the network fee left the wallet." = "你将 NOID 发送到此钱包本身。它留在这里，只有网络手续费离开了钱包。";

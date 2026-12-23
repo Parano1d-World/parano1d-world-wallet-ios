@@ -332,6 +332,7 @@ enum HistoryRows {
             if let to=row["recipient"] as? String,to == row["owner"] as? String {
                 // Build 125: a split (half to this same wallet) isn't a combine.
                 if CoinSplit.isSplit(row["txid"] as? String) {return hideAmounts ? "Split coins" : "Split coins · " + amount + " NOID"}
+                if SelfSend.isSelf(row["txid"] as? String) {return hideAmounts ? "Sent to yourself" : "Sent to yourself · " + amount + " NOID"}
                 return hideAmounts ? "Combined coins" : "Combined coins · " + amount + " NOID"
             }
             return hideAmounts ? "Sent NOID" : "Sent " + amount + " NOID"

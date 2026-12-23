@@ -117,6 +117,8 @@ struct SendView:View {
     @State private var error:String?
     /// Build 125: a payment waiting for a confirming payment's coins to come back (never signed on its own).
     @State private var queuedSend:QueuedSend?
+    /// Build 130: Settings > Send screen > Allow sending to this same wallet (off by default).
+    @AppStorage(SelfSend.key) private var allowSelfSend=false
     @State private var queuedTriedHeight:UInt64?
     @AppStorage("send.splitTipShown.v125") private var splitTipShown=false
     @State private var status:String?
@@ -522,6 +524,8 @@ struct SendView:View {
                 }.themedRow()
             }
             queuedPanel
+            if standardKind == .noid,AmountFont.tooManyDecimals(amount) {Text("NOID has at most 6 decimal places.").font(Theme.caption).foregroundStyle(.orange)}
+            if recipient == wallet.address,!combineCoins,AddressValidator.valid(recipient) {Text(L10n.t(allowSelfSend && standardKind == .noid ? "Sending to this same wallet: the NOID stays here and only the network fee is spent." : "That's this wallet's own address, so nothing would move. Pick another wallet, use More > Split coins, or allow it in Settings > Send screen.")).font(Theme.caption).foregroundStyle(.orange)}
             if let error {Text(L10n.t(error)).foregroundStyle(.orange).id("payment-error")}
             if MeshRefresh.offers(error) {Button("Refresh through a nearby phone",systemImage:"antenna.radiowaves.left.and.right") {meshRefresh=true}}
             if offlineHint && !wallet.offlineMode {
@@ -565,6 +569,8 @@ struct SendView:View {
                 if busy {ProgressView("Preparing payment…").id("payment-progress")}
                 if let status {Panel {Text(L10n.t(status)).font(Theme.caption);if let id=pending?["txid"] as? String {NavigationLink("View receipt") {ReceiptVerificationView(transactionID:id)}}}}
                 queuedPanel
+                if standardKind == .noid,AmountFont.tooManyDecimals(amount) {Text("NOID has at most 6 decimal places.").font(Theme.caption).foregroundStyle(.orange)}
+            if recipient == wallet.address,!combineCoins,AddressValidator.valid(recipient) {Text(L10n.t(allowSelfSend && standardKind == .noid ? "Sending to this same wallet: the NOID stays here and only the network fee is spent." : "That's this wallet's own address, so nothing would move. Pick another wallet, use More > Split coins, or allow it in Settings > Send screen.")).font(Theme.caption).foregroundStyle(.orange)}
                 if let error {Text(L10n.t(error)).foregroundStyle(.orange).font(Theme.caption).id("payment-error")}
                 if MeshRefresh.offers(error) {Button("Refresh through a nearby phone",systemImage:"antenna.radiowaves.left.and.right") {meshRefresh=true}}
             if offlineHint && !wallet.offlineMode {
@@ -838,10 +844,10 @@ struct SendView:View {
                             else {
                                 if usdMode && standardKind == .noid {
                                     Text("$").font(Theme.editorial(34)).foregroundStyle(Theme.secondary)
-                                    TextField("0",text:$usdText).font(Theme.editorial(34)).keyboardType(.decimalPad)
+                                    TextField("0",text:$usdText).font(Theme.editorial(AmountFont.size(usdText,base:34))).keyboardType(.decimalPad)
                                         .focused($inputFocused).accessibilityLabel("Amount to send in US dollars")
                                 } else {
-                                    TextField("0",text:$amount).font(Theme.editorial(34)).keyboardType(.decimalPad)
+                                    TextField("0",text:$amount).font(Theme.editorial(AmountFont.size(amount,base:34))).keyboardType(.decimalPad)
                                         .focused($inputFocused).accessibilityLabel("Amount to send")
                                 }
                             }
@@ -958,7 +964,7 @@ struct SendView:View {
                 else if let item=selectedNative {reviewNative(item)}
             } label: {ThemedLabel(splitCoins ? "Review split" : combineCoins ? "Review combine" : assetSelection == "NOID" ? "Review payment" : "Review transfer", systemImage: "arrow.right")}
                 .buttonStyle(MintButtonStyle())
-                .disabled(!readyForReview || checkingContact != nil || !AddressValidator.valid(recipient) || (recipient == wallet.address && !combineCoins) || wallet.localWallet?.recoveryVerified != true || !fixedAmountOK || (assetSelection == "NOID" ? !noidAmountValid : live.savedSnapshotDate != nil || selectedNative == nil || (selectedNative?.type == "token" && !tokenAmountValid)))
+                .disabled(!readyForReview || checkingContact != nil || !AddressValidator.valid(recipient) || (recipient == wallet.address && !combineCoins && !(allowSelfSend && assetSelection == "NOID" && standardKind == .noid)) || wallet.localWallet?.recoveryVerified != true || !fixedAmountOK || (assetSelection == "NOID" ? !noidAmountValid : live.savedSnapshotDate != nil || selectedNative == nil || (selectedNative?.type == "token" && !tokenAmountValid)))
         }
     }
     private var quickReviewDetails:some View {
@@ -1087,12 +1093,12 @@ struct SendView:View {
                             else if fixedAmount {Text(amount + " NOID").font(Theme.editorial(30)).accessibilityLabel("Amount to send")}
                             else {
                                 if usdMode && standardKind == .noid {
-                                    TextField("$0",text:$usdText).font(Theme.editorial(32)).keyboardType(.decimalPad)
-                                        .focused($inputFocused).multilineTextAlignment(.trailing).frame(maxWidth:135)
+                                    TextField("$0",text:$usdText).font(Theme.editorial(AmountFont.size(usdText,base:32))).keyboardType(.decimalPad)
+                                        .focused($inputFocused).multilineTextAlignment(.trailing).frame(maxWidth:AmountFont.width(usdText))
                                         .accessibilityLabel("Amount to send in US dollars")
                                 } else {
-                                    TextField("0",text:$amount).font(Theme.editorial(32)).keyboardType(.decimalPad)
-                                        .focused($inputFocused).multilineTextAlignment(.trailing).frame(maxWidth:135)
+                                    TextField("0",text:$amount).font(Theme.editorial(AmountFont.size(amount,base:32))).keyboardType(.decimalPad)
+                                        .focused($inputFocused).multilineTextAlignment(.trailing).frame(maxWidth:AmountFont.width(amount))
                                         .accessibilityLabel("Amount to send")
                                 }
                             }
@@ -1173,7 +1179,7 @@ struct SendView:View {
             else if let item=selectedNative {reviewNative(item)}
         } label:{ThemedLabel("Review transfer", systemImage: "arrow.right")}
             .buttonStyle(MintButtonStyle())
-            .disabled(!(standardKind == .noid ? readyForReview : readyForNative) || !AddressValidator.valid(recipient) || (recipient == wallet.address && !combineCoins) || wallet.localWallet?.recoveryVerified != true || !fixedAmountOK || (standardKind == .noid ? !noidAmountValid : live.savedSnapshotDate != nil || selectedNative == nil || (standardKind == .token && !tokenAmountValid)))
+            .disabled(!(standardKind == .noid ? readyForReview : readyForNative) || !AddressValidator.valid(recipient) || (recipient == wallet.address && !combineCoins && !(allowSelfSend && assetSelection == "NOID" && standardKind == .noid)) || wallet.localWallet?.recoveryVerified != true || !fixedAmountOK || (standardKind == .noid ? !noidAmountValid : live.savedSnapshotDate != nil || selectedNative == nil || (standardKind == .token && !tokenAmountValid)))
     }
 
     @ViewBuilder
@@ -1400,7 +1406,7 @@ struct SendView:View {
     private func prepare() {
         guard readyForReview else{error=exclusivePending ? "A transfer is still using your whole balance. Try again once it confirms." : ledgerEntries.count >= 20 ? "Twenty transactions are pending. Wait for some to confirm." : "Wait for the current step to finish.";return}
         guard wallet.localWallet?.recoveryVerified == true else {error="Import a signing wallet and confirm its backup before sending.";return}
-        guard AddressValidator.valid(recipient),recipient != wallet.address || (combineCoins && standardKind == .noid) else{error="Choose a valid recipient other than this wallet.";return}
+        guard AddressValidator.valid(recipient),recipient != wallet.address || (combineCoins && standardKind == .noid) || (allowSelfSend && standardKind == .noid) else{error="Choose a valid recipient other than this wallet.";return}
         let requested=sendMax ? nil : Amounts.parse(amount)
         guard sendMax || (requested.flatMap({UInt64($0)}) ?? 0)>0 else{error="Enter a positive NOID amount or choose Max.";return}
         guard fixedAmountOK else{error="This gift card is funded with exactly its own amount. To change it, make a new card.";return}
@@ -1503,7 +1509,7 @@ struct SendView:View {
         guard !Task.isCancelled,!busy,plan==nil,readyForReview,standardKind == .noid,!wallet.offlineMode,
               !wallet.locked,!PrivacyLevel.peerWallet,node.savedPlanningUsable,
               wallet.localWallet?.recoveryVerified == true,
-              AddressValidator.valid(recipient),recipient != wallet.address || combineCoins else{return}
+              AddressValidator.valid(recipient),recipient != wallet.address || combineCoins || allowSelfSend else{return}
         let requested=sendMax ? nil : Amounts.parse(amount)
         guard sendMax || (requested.flatMap({UInt64($0)}) ?? 0)>0 else{return}
         let to=recipient,owner=wallet.address,max=sendMax,token=generation
@@ -1599,6 +1605,7 @@ struct SendView:View {
             guard authorized["txid"] as? String==expected,!wallet.locked,wallet.address==owner else{return}
             if let intent=authorized["intent_hex"] as? String {onAuthorized?(expected,intent)}
             if splitCoins,plan["to"] as? String == owner {CoinSplit.remember(txid:expected)}
+            else if !combineCoins,plan["to"] as? String == owner {SelfSend.remember(txid:expected)}
             if let root {try? await LocalPaymentHistory.shared.record(root:root,owner:owner,id:expected,kind:"NOID transfer",amount:plan["amount_micronoid"] as? String,recipient:plan["to"] as? String,status:"Authorized locally · settlement not verified")}
             NotificationCenter.default.post(name:LocalPaymentHistory.changed,object:nil)
             if valid(token) {await loadPending()}

@@ -565,6 +565,7 @@ enum HistoryExplain {
         case "Token sent": return L10n.t("You sent tokens. Only the network fee left in NOID.")
         default: break
         }
+        if CombineCoinsIcon.isCombine(row), SelfSend.isSelf(row["txid"] as? String) { return L10n.t("You sent NOID to this same wallet. It stayed here; only the network fee left the wallet.") }
         if CombineCoinsIcon.isCombine(row), CoinSplit.isSplit(row["txid"] as? String) { return L10n.t("You split your NOID into two coins in this wallet, so two payments can go out at once. Only the network fee left the wallet.") }
         if CombineCoinsIcon.isCombine(row) { return L10n.t("You combined your coins into one. Only the network fee left the wallet.") }
         let received = micro(row, "address_received_micronoid") ?? 0, spent = micro(row, "address_spent_micronoid") ?? 0
@@ -620,24 +621,174 @@ struct TransactionExplainView: View {
         if height > 0 { out.append(L10n.f("In block %@", height.formatted())) }
         return out
     }
-    var body: some View {
-        Form {
-            Section {
-                if lines.isEmpty && !failed { ProgressView("Reading the transaction…") }
-                if failed { Text("This transaction couldn't be read from the explorer right now.").foregroundStyle(Theme.secondary) }
-                ForEach(Array(lines.enumerated()), id: \.offset) { i, line in
-                    Text(line).font(i == 0 ? Theme.headline : Theme.body)
-                }
-            } header: { Text("What this transaction did") } footer: {
-                Text("Read from the explorer's copy of the block. To check a payment yourself, verify its receipt on this phone.")
+    // Build 130 (owner, 22 Dec: "explain needs better visuals and better explanation of what it actually is"):
+    // a summary card that names the kind in plain words, this wallet's own record when it's yours (a stake or swap
+    // shows its card), the money flow with icons, and a clear "not on the chain" answer when the index has no record.
+    @EnvironmentObject private var wallet: WalletState
+    @EnvironmentObject private var node: DeviceNode
+    @State private var body_: [String: Any]?
+    @State private var missing = false
+    @State private var mine: [String: Any]?
+    private enum Kind { case mining, marketTrade, nftPurchase, stake, swap, assetTransfer, payment
+        var title: String {
+            switch self {
+            case .mining: return "Mining reward"
+            case .marketTrade: return "Token trade"
+            case .nftPurchase: return "NFT purchase"
+            case .stake: return "Stake (tokens locked)"
+            case .swap: return "Token swap"
+            case .assetTransfer: return "Token or NFT transfer"
+            case .payment: return "NOID payment"
             }
-            Section { Text(txid).font(.caption2.monospaced()).textSelection(.enabled); TransactionExplorerLink(transactionID: txid) }
         }
+        var icon: String {
+            switch self {
+            case .mining: return "hammer.fill"
+            case .marketTrade, .swap: return "arrow.left.arrow.right"
+            case .nftPurchase: return "photo.on.rectangle"
+            case .stake: return "lock.fill"
+            case .assetTransfer: return "shippingbox.fill"
+            case .payment: return "arrow.up.right"
+            }
+        }
+        var meaning: String {
+            switch self {
+            case .mining: return "New NOID created by a mined block and paid to the miner."
+            case .marketTrade: return "A trade with the token market: NOID went in and tokens came back in the same transaction."
+            case .nftPurchase: return "An NFT bought from a listing: the seller was paid and the NFT went to the buyer, both in one transaction."
+            case .stake: return "Tokens locked in their owner's own wallet until a set block. They never leave the wallet, and the lock ends by itself."
+            case .swap: return "A swap between NOID and a token, done in one transaction on the chain."
+            case .assetTransfer: return "Tokens or an NFT moved to new owner records. NOID only paid the network fee; any other NOID came back as change."
+            case .payment: return "NOID sent from one wallet to another."
+            }
+        }
+    }
+    private func kind(_ body: [String: Any]) -> Kind {
+        switch mine?["local_kind"] as? String {
+        case "Stake": return .stake
+        case "Swap": return .swap
+        default: break
+        }
+        let tx = body["tx"] as? [String: Any] ?? [:]
+        let inputs = body["inputs"] as? [[String: Any]] ?? [], outputs = body["outputs"] as? [[String: Any]] ?? []
+        func amount(_ x: [String: Any]) -> UInt64 { (x["amountMicro"] as? NSNumber)?.uint64Value ?? 0 }
+        if tx["coinbase"] as? Bool == true { return .mining }
+        if tx["inputOwner"] as? String == HistoryInsights.marketOwner { return .marketTrade }
+        let assets = outputs.contains { amount($0) == 0 }
+        if assets && inputs.contains(where: { amount($0) == HistoryInsights.listingDeposit }) { return .nftPurchase }
+        return assets ? .assetTransfer : .payment
+    }
+    private func who(_ address: String) -> String {
+        if address == wallet.address { return L10n.t("You") }
+        if let name = NameCheck.name(for: address) { return "@" + name }
+        return Self.short(address)
+    }
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                if missing { notOnChain }
+                else if let body = body_ { content(body) }
+                else if failed {
+                    Panel { Label("Couldn't reach the explorer", systemImage: "wifi.exclamationmark").font(Theme.headline)
+                        Text("Try again in a moment. This doesn't mean anything is wrong with the transaction.").font(Theme.subheadline).foregroundStyle(Theme.secondary) }
+                } else { ProgressView("Reading the transaction…").frame(maxWidth: .infinity).padding(.top, 40) }
+                Panel {
+                    Text("Transaction ID").font(Theme.caption).foregroundStyle(Theme.secondary)
+                    Text(txid).font(.caption2.monospaced()).textSelection(.enabled)
+                    TransactionExplorerLink(transactionID: txid)
+                }
+            }.padding(20)
+        }
+        .background(AmbientBackground())
         .navigationTitle("Explain")
         .task {
-            guard let body = await ExplorerClient.shared.transactionBody(txid), let result = Self.explain(body) else { failed = true; return }
-            lines = result
+            if let root = wallet.accounts.first(where: { $0.index == 0 })?.address,
+               let rows = try? await LocalPaymentHistory.shared.load(root: root, owner: wallet.address) {
+                mine = rows.first { $0["txid"] as? String == txid }
+            }
+            if let body = await ExplorerClient.shared.transactionBody(txid) {
+                body_ = body; lines = Self.explain(body) ?? []
+            } else if await ExplorerClient.shared.transactionMissing(txid) { missing = true }
+            else { failed = true }
         }
+    }
+    private var notOnChain: some View {
+        Panel {
+            Label("Not on the chain", systemImage: "xmark.octagon").font(Theme.headline).foregroundStyle(.orange)
+            Text("Our node's index has no record of this transaction, so it was never added to a block.").font(Theme.body)
+            if let mine, mine["local_kind"] != nil {
+                Text("It was signed on this phone but never went through: its window closed before it was included. Its coins were not spent, so nothing left your wallet except what other transactions used.")
+                    .font(Theme.subheadline).foregroundStyle(Theme.secondary)
+            } else {
+                Text("If it was just sent, it may still be waiting to be mined. If it was a payment or swap whose time ran out, it never went through and nothing was spent.")
+                    .font(Theme.subheadline).foregroundStyle(Theme.secondary)
+            }
+        }
+    }
+    @ViewBuilder private func content(_ body: [String: Any]) -> some View {
+        let tx = body["tx"] as? [String: Any] ?? [:]
+        let outputs = body["outputs"] as? [[String: Any]] ?? []
+        let from = tx["inputOwner"] as? String ?? ""
+        let fee = (tx["feeMicro"] as? NSNumber)?.uint64Value ?? 0
+        let height = (tx["height"] as? NSNumber)?.uint64Value ?? 0
+        let confirmations = (tx["confirmations"] as? NSNumber)?.uint64Value
+        let final = tx["finality"] as? String == "final"
+        let stamp = ((body["block"] as? [String: Any])?["timestamp"] as? NSNumber)?.doubleValue
+        let k = kind(body)
+        Panel {
+            HStack(spacing: 12) {
+                Image(systemName: k.icon).font(.system(size: 18, weight: .semibold)).foregroundStyle(Theme.background)
+                    .frame(width: 40, height: 40).background(Circle().fill(Theme.mint))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(L10n.t(k.title)).font(Theme.headline)
+                    Text(final ? L10n.t("Final on chain") : L10n.t("In a block, not final yet")).font(Theme.caption).foregroundStyle(final ? Theme.mint : .orange)
+                }
+            }
+            Text(L10n.t(k.meaning)).font(Theme.subheadline).foregroundStyle(Theme.secondary)
+            if let mine, let line = HistoryExplain.sentence(mine, insight: HistoryInsights.cached(txid)) {
+                Label(line, systemImage: "person.crop.circle").font(Theme.subheadline)
+            }
+        }
+        if let mine, k == .stake { StakeHistoryCard(row: mine, tip: node.verifiedHeight).padding(12).themedCard(14) }
+        if let mine, k == .swap { SwapHistoryCard(row: mine).padding(12).themedCard(14) }
+        Panel {
+            Text("Where it went").font(Theme.caption.weight(.semibold)).foregroundStyle(Theme.secondary)
+            if AddressValidator.valid(from), from != HistoryInsights.marketOwner {
+                HStack { Image(systemName: "person.fill").foregroundStyle(Theme.secondary).frame(width: 24); Text(L10n.f("From %@", who(from))).font(Theme.subheadline.weight(.semibold)) }
+            } else if from == HistoryInsights.marketOwner {
+                HStack { Image(systemName: "building.columns").foregroundStyle(Theme.secondary).frame(width: 24); Text("From the token market").font(Theme.subheadline.weight(.semibold)) }
+            }
+            ForEach(Array(outputs.prefix(8).enumerated()), id: \.offset) { _, output in
+                let owner = output["owner"] as? String ?? ""
+                let micro = (output["amountMicro"] as? NSNumber)?.uint64Value ?? 0
+                HStack(alignment: .top, spacing: 8) {
+                    Image(systemName: micro == 0 ? "shippingbox" : "circle.fill").font(.system(size: micro == 0 ? 15 : 9))
+                        .foregroundStyle(micro == 0 ? Theme.mint : Theme.secondary).frame(width: 24, height: 20)
+                    VStack(alignment: .leading, spacing: 1) {
+                        if micro == 0 {
+                            Text(k == .stake ? "Locked tokens · private record" : "Token or NFT · private record").font(Theme.subheadline)
+                            Text(Self.short(owner)).font(.caption.monospaced()).foregroundStyle(Theme.secondary)
+                        } else if owner == from {
+                            Text(L10n.f("%@ change back to %@", Self.noid(micro), who(owner))).font(Theme.subheadline)
+                        } else {
+                            Text(L10n.f("%@ to %@", Self.noid(micro), who(owner))).font(Theme.subheadline)
+                        }
+                    }
+                }
+            }
+            if outputs.count > 8 { Text(L10n.f("and %@ more outputs", String(outputs.count - 8))).font(Theme.caption).foregroundStyle(Theme.secondary) }
+            if outputs.contains(where: { ($0["amountMicro"] as? NSNumber)?.uint64Value ?? 0 == 0 }) {
+                Text("Tokens and NFTs go to one-time record addresses, so an explorer can't see which token or how many. Only the wallet that holds them can read that.")
+                    .font(Theme.caption).foregroundStyle(Theme.secondary)
+            }
+        }
+        Panel {
+            LabeledContent("Network fee", value: Self.noid(fee))
+            if height > 0 { LabeledContent("Block", value: height.formatted()) }
+            if let stamp { LabeledContent("Time", value: Date(timeIntervalSince1970: stamp).formatted(date: .abbreviated, time: .shortened)) }
+            if let confirmations { LabeledContent("Confirmations", value: confirmations.formatted()) }
+            Text("Read from our node's copy of the block. To check a payment yourself, verify its receipt on this phone.").font(Theme.caption).foregroundStyle(Theme.secondary)
+        }.font(Theme.subheadline)
     }
 }
 

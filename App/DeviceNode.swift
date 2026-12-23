@@ -241,7 +241,19 @@ enum NodeWork {
         return try VerifiedReceipt(result:result.get(),expectedID:receipt.transactionID)
     }
     /// Explicit network action: collect a receipt, synchronize, then independently verify.
-    func fetchSettlement(transactionID:String) async throws -> (String,VerifiedReceipt?,String?) {
+    /// Build 129 (owner, 22 Dec: receipts not clearing "automatically or at all often enough"): instead of failing at
+    /// once when another check holds the verifier, wait for it (up to `seconds`). A routine chain check gives way.
+    func waitForIdle(seconds:Double) async -> Bool {
+        let end=Date().addingTimeInterval(seconds)
+        while running && !routineCheckRunning {
+            guard Date()<end,!Task.isCancelled else{return false}
+            try? await Task.sleep(nanoseconds:500_000_000)
+        }
+        return enabled && DeviceNodeBridge.available
+    }
+    /// `synchronize: false` skips the chain step when this pass already brought the chain up to date (build 129); the
+    /// receipt is still checked against the phone's own verified chain, and a payment in a newer block simply waits.
+    func fetchSettlement(transactionID:String,synchronize:Bool=true) async throws -> (String,VerifiedReceipt?,String?) {
         if !boundaryStale { yieldRoutineCheck() }
         guard enabled,DeviceNodeBridge.available,!running else{throw AppFailure("Wait for node verification to finish, then retry.")}
         guard transactionID.count==64,Data(hex:transactionID)?.count==32 else{throw AppFailure("Invalid transaction ID.")}
@@ -280,7 +292,7 @@ enum NodeWork {
                     evidence=try ReceiptInput(hex:hex,transactionID:transactionID)
                 }
                 guard let receipt=evidence else{throw AppFailure("Receipt is unavailable.")}
-                let synchronized=try DeviceNodeBridge.call(["op":"sync_once","artifacts":artifacts.path,"data_dir":directory.path])
+                let synchronized=synchronize ? try DeviceNodeBridge.call(["op":"sync_once","artifacts":artifacts.path,"data_dir":directory.path]) : [:]
                 let checked=try DeviceNodeBridge.call(["op":"receipt_check","receipt_hex":receipt.hex,"expected_txid":transactionID,"artifacts":artifacts.path,"data_dir":directory.path])
                 _=try VerifiedReceipt(result:checked,expectedID:transactionID)
                 // The receipt is already verified; saving a copy is only a cache, so a full
