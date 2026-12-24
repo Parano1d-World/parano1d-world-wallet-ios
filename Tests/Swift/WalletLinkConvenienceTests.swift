@@ -801,6 +801,21 @@ final class WalletLinkConvenienceTests: XCTestCase {
         UserDefaults.standard.set(map, forKey: PayerLabels.poolKey)
     }
 
+    /// Build 138: Showcase NFTs keep the holder's order, cap at 4, and round-trip through the records.
+    @MainActor func testShowcasePickCapsAtFour() {
+        var sel: [String] = []
+        for k in ["a:1", "a:2", "b:7", "c:9"] { sel = ShowcaseRules.toggle(k, in: sel)! }
+        XCTAssertEqual(sel, ["a:1", "a:2", "b:7", "c:9"])
+        XCTAssertNil(ShowcaseRules.toggle("d:3", in: sel), "a fifth pick is refused")
+        XCTAssertEqual(ShowcaseRules.toggle("a:2", in: sel), ["a:1", "b:7", "c:9"], "tapping again removes it")
+        let c = String(repeating: "b", count: 64)
+        let rec = NameRecordSet(["featured": [["collectionId": c, "serial": "24"], ["collectionId": c, "serial": "24"], ["collectionId": c, "serial": 3], ["collectionId": "zz", "serial": "1"]]])
+        XCTAssertEqual(rec.featured.map(\.serial), ["24", "3"], "duplicates and bad ids dropped, order kept")
+        let out = rec.payload()["featured"] as? [[String: String]]
+        XCTAssertEqual(out?.first?["serial"], "24"); XCTAssertEqual(out?.count, 2)
+        XCTAssertNil(rec.untouched["featured"], "featured is edited, not passed through")
+    }
+
     @MainActor func testNoidNameRulesAndRecord() {
         XCTAssertEqual(NameRules.normalize("@Neo"), "neo")
         XCTAssertEqual(NameRules.normalize("noid_fan"), "noid_fan")

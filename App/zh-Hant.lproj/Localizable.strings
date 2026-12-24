@@ -4328,3 +4328,21 @@
 "Your share of blocks the pool mined, paid out by the pool. The pool is named by its public label on the explorer." = "礦池挖出區塊中你的那一份，由礦池支付。礦池名稱來自瀏覽器上的公開標籤。";
 "Paid in NOID by the O1 Network Fund to wallets with ONE staked. Your staked ONE never left your wallet." = "由 O1 Network Fund 以 NOID 支付給質押了 ONE 的錢包。你質押的 ONE 從未離開你的錢包。";
 "Paid by" = "支付方";
+
+/* Build 138: Showcase NFTs */
+"Showcase" = "展示";
+"NFTs the holder chose to show. Each is checked on this phone and disappears if it leaves their wallet." = "持有人選擇展示的 NFT。每個都會在這支手機上核對，離開其錢包後就會消失。";
+"Showcase NFTs" = "展示的 NFT";
+"%@ of %@" = "%@ / %@";
+"Tap up to 4 NFTs this wallet holds, in the order you want them shown. Tap one again to remove it. They show on your profile and share card only while you still hold them." = "最多點選這個錢包持有的 4 個 NFT，按你想展示的順序。再點一次即可移除。只有在你仍持有時，它們才會顯示在個人資料和分享卡片上。";
+"You can show up to 4 NFTs. Remove one to add another." = "最多可展示 4 個 NFT。先移除一個再新增。";
+"A Showcase NFT is no longer in this wallet. Remove it and try again." = "某個展示的 NFT 已不在這個錢包裡。移除後再試。";
+"This wallet holds no NFTs to show yet." = "這個錢包還沒有可展示的 NFT。";
+"Clear showcase" = "清空展示";
+"NFT #%@" = "NFT #%@";
+"shown %@ of %@" = "第 %@ 個，共 %@ 個";
+"Your @names" = "你的 @name";
+"Shown" = "已顯示";
+"Show this one" = "顯示這個";
+"Choose which name this app shows for your wallet. To make it the name everyone sees for your address, open its profile and save it as your primary name." = "選擇這個 App 為你的錢包顯示哪個名字。要讓所有人都在你的地址上看到它，請打開它的個人資料並儲存為主要名字。";
+"Shown from the block's data. The NFT's picture appears once this phone's node finds it with the buyer." = "根據區塊資料顯示。本機節點在買家處找到該 NFT 後會顯示圖片。";

@@ -4328,3 +4328,21 @@
 "Your share of blocks the pool mined, paid out by the pool. The pool is named by its public label on the explorer." = "Tu parte de los bloques que minó el pool, pagada por el pool. El pool se nombra por su etiqueta pública en el explorador.";
 "Paid in NOID by the O1 Network Fund to wallets with ONE staked. Your staked ONE never left your wallet." = "Pagado en NOID por el O1 Network Fund a billeteras con ONE en staking. Tu ONE en staking nunca salió de tu billetera.";
 "Paid by" = "Pagado por";
+
+/* Build 138: Showcase NFTs */
+"Showcase" = "Vitrina";
+"NFTs the holder chose to show. Each is checked on this phone and disappears if it leaves their wallet." = "NFT que el titular eligió mostrar. Cada uno se comprueba en este teléfono y desaparece si sale de su billetera.";
+"Showcase NFTs" = "NFT en vitrina";
+"%@ of %@" = "%@ de %@";
+"Tap up to 4 NFTs this wallet holds, in the order you want them shown. Tap one again to remove it. They show on your profile and share card only while you still hold them." = "Toca hasta 4 NFT de esta billetera, en el orden en que quieras mostrarlos. Tócalo otra vez para quitarlo. Se muestran en tu perfil y tarjeta solo mientras los tengas.";
+"You can show up to 4 NFTs. Remove one to add another." = "Puedes mostrar hasta 4 NFT. Quita uno para añadir otro.";
+"A Showcase NFT is no longer in this wallet. Remove it and try again." = "Un NFT de la vitrina ya no está en esta billetera. Quítalo e inténtalo de nuevo.";
+"This wallet holds no NFTs to show yet." = "Esta billetera aún no tiene NFT para mostrar.";
+"Clear showcase" = "Vaciar vitrina";
+"NFT #%@" = "NFT #%@";
+"shown %@ of %@" = "mostrado %@ de %@";
+"Your @names" = "Tus @names";
+"Shown" = "Mostrado";
+"Show this one" = "Mostrar este";
+"Choose which name this app shows for your wallet. To make it the name everyone sees for your address, open its profile and save it as your primary name." = "Elige qué nombre muestra esta app para tu billetera. Para que todos lo vean en tu dirección, abre su perfil y guárdalo como tu nombre principal.";
+"Shown from the block's data. The NFT's picture appears once this phone's node finds it with the buyer." = "Mostrado a partir de los datos del bloque. La imagen del NFT aparece cuando el nodo de este teléfono lo encuentra con el comprador.";

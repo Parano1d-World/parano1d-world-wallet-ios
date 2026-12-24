@@ -198,16 +198,19 @@ struct NameRecordSet: Equatable {
     var splits: [String: Int] = [:]
     /// Build 124: the holder's signed chat invitation (`paramo1d://contact/…`). Offered only after the phone checks it.
     var chat: String?
+    /// Build 138 (owner, 23 Dec: "allow changing which NFTs you showcase … cap is 4"): the Showcase NFTs, in the holder's
+    /// order. The records allow 6; the profile and card show 4, so the editor caps at 4.
+    var featured: [(collection: String, serial: String)] = []
     /// Fields this edition doesn't edit (subnames, links, picture, splits, chat and the rest), kept exactly as they are
     /// when the holder saves the fields edited here.
     var untouched: [String: Any] = [:]
-    var isEmpty: Bool { addresses.isEmpty && social.isEmpty && url == nil && description == nil && location == nil && email == nil && subnames.isEmpty && links.isEmpty && avatar == nil && splits.isEmpty && chat == nil }
+    var isEmpty: Bool { addresses.isEmpty && social.isEmpty && url == nil && description == nil && location == nil && email == nil && subnames.isEmpty && links.isEmpty && avatar == nil && splits.isEmpty && chat == nil && featured.isEmpty }
 
     static func == (a: NameRecordSet, b: NameRecordSet) -> Bool {
         a.addresses == b.addresses && a.social == b.social && a.url == b.url && a.description == b.description && a.location == b.location &&
         a.email == b.email && a.primary == b.primary && a.subnames == b.subnames && a.links.map(\.url) == b.links.map(\.url) &&
         a.avatar?.serial == b.avatar?.serial && a.avatar?.collection == b.avatar?.collection && a.links.map(\.label) == b.links.map(\.label) &&
-        a.splits == b.splits && a.chat == b.chat
+        a.splits == b.splits && a.chat == b.chat && a.featured.map { $0.collection + ":" + $0.serial } == b.featured.map { $0.collection + ":" + $0.serial }
     }
 
     init() {}
@@ -236,6 +239,10 @@ struct NameRecordSet: Equatable {
             return serial.range(of: "^[0-9]{1,12}$", options: .regularExpression) != nil ? (collection: c, serial: serial) : nil
         }
         avatar = nft(raw["avatar"])
+        var seen = Set<String>()
+        for entry in (raw["featured"] as? [Any] ?? []).prefix(6) { // data key, not shown
+            if let f = nft(entry), seen.insert(f.collection + ":" + f.serial).inserted { featured.append(f) }
+        }
         var sp: [String: Int] = [:]
         for (label, v) in raw["splits"] as? [String: Any] ?? [:] {
             guard subnames[label] != nil, let n = (v as? NSNumber)?.intValue, (v as? NSNumber)?.doubleValue == Double(n), (1...100).contains(n) else { sp = [:]; break }
@@ -243,7 +250,7 @@ struct NameRecordSet: Equatable {
         }
         if sp.count >= 2, sp.values.reduce(0, +) == 100 { splits = sp }
         if let c = raw["chat"] as? String, c.range(of: "^paramo1d://contact/[A-Za-z0-9_-]{40,1600}$", options: .regularExpression) != nil { chat = c }
-        let edited: Set<String> = ["addresses", "social", "url", "description", "location", "email", "primary", "links", "avatar", "chat"]
+        let edited: Set<String> = ["addresses", "social", "url", "description", "location", "email", "primary", "links", "avatar", "chat", "featured"] // data key, not shown
         for (key, value) in raw where !edited.contains(key) { untouched[key] = value }
     }
     /// The edited fields plus everything this edition doesn't edit, for `/api/names/records`.
@@ -259,6 +266,7 @@ struct NameRecordSet: Equatable {
         if !links.isEmpty { out["links"] = links.map { ["label": $0.label, "url": $0.url] } }
         if let avatar { out["avatar"] = ["collectionId": avatar.collection, "serial": avatar.serial] }
         if let chat { out["chat"] = chat }
+        if !featured.isEmpty { out["featured"] = featured.map { ["collectionId": $0.collection, "serial": $0.serial] } } // data key, not shown
         return out
     }
 }
@@ -377,6 +385,14 @@ struct NameProfileView: View {
     @State private var proved = false
     @State private var proofTx: String?
     @State private var avatarItem: NativeItem?
+    /// Build 138: the Showcase NFTs the holder still holds, re-checked on this phone.
+    @State private var showcase: [NativeItem] = []
+    /// Build 138 (owner: "make sure the image is your selected image"): the name NFT itself, when the names service's
+    /// picture can't load; and, for the holder, the other names this wallet holds.
+    @State private var nameItem: NativeItem?
+    @State private var ownNames: [String] = []
+    @State private var displayTick = 0
+    @State private var editingPrimary = false
     @State private var picture: UIImage?
     @State private var problem: String?
     @State private var loading = true
@@ -402,6 +418,7 @@ struct NameProfileView: View {
                         Group {
                             if let avatarItem { AssetRowIcon(item: avatarItem, size: 84, enabled: artwork && !wallet.locked, allowNetwork: !wallet.offlineMode) }
                             else if let picture { Image(uiImage: picture).resizable().scaledToFill() }
+                            else if let nameItem { AssetRowIcon(item: nameItem, size: 84, enabled: artwork && !wallet.locked, allowNetwork: !wallet.offlineMode) }
                             else { Image(systemName: "at").font(.largeTitle).foregroundStyle(Theme.mint).frame(maxWidth: .infinity, maxHeight: .infinity).background(Theme.soft) }
                         }.frame(width: 84, height: 84).clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
                         VStack(alignment: .leading, spacing: 4) {
@@ -442,6 +459,33 @@ struct NameProfileView: View {
                     Button { verifying = true } label: { ThemedLabel("Verify this profile", systemImage: "checkmark.seal") }
                     ShareLink(item: URL(string: "https://parano1dworld.com/@" + v.record.name)!) { ThemedLabel("Share profile", systemImage: "square.and.arrow.up") }
                 }.themedRow()
+                if v.address == wallet.address, ownNames.count > 1 {
+                    Section {
+                        let shown: String? = { () -> String? in _ = displayTick; return NameCheck.name(for: wallet.address) }()
+                        ForEach(ownNames, id: \.self) { n in
+                            HStack(spacing: 10) {
+                                NamePictureIcon(name: n, size: 30)
+                                NavigationLink { NameProfileView(name: n) } label: { Text("@" + n).font(Theme.subheadline.weight(n == v.record.name ? .bold : .regular)) }
+                                Spacer()
+                                if shown == n {
+                                    Label("Shown", systemImage: "checkmark.circle.fill").labelStyle(.titleAndIcon).font(Theme.caption).foregroundStyle(Theme.mint)
+                                } else {
+                                    Button("Show this one") {
+                                        NameCheck.remember(verified: n, address: wallet.address); displayTick += 1
+                                        if n == v.record.name { editingPrimary = true }
+                                    }.font(Theme.caption.weight(.semibold)).buttonStyle(.borderless).foregroundStyle(Theme.mint)
+                                }
+                            }
+                        }
+                    } header: { Text("Your @names") } footer: {
+                        Text("Choose which name this app shows for your wallet. To make it the name everyone sees for your address, open its profile and save it as your primary name.")
+                    }.themedRow()
+                }
+                if proved, !showcase.isEmpty, stats?.isPrivate != true {
+                    Section {
+                        ShowcaseGrid(items: showcase)
+                    } header: { Text("Showcase") } footer: { Text("NFTs the holder chose to show. Each is checked on this phone and disappears if it leaves their wallet.") }.themedRow()
+                }
                 if let stats, !stats.isPrivate, !stats.isEmpty {
                     Section { ProfileStatsBlocks(stats: stats) } header: { Text("On the chain") }.themedRow()
                 }
@@ -499,8 +543,10 @@ struct NameProfileView: View {
         .scrollContentBackground(.hidden).background(AmbientBackground())
         .task(id: name) { await load() }
         .sheet(isPresented: $editing) {
-            if let v = verified { NavigationStack { NameRecordsEditor(name: v.record.name, holder: v.address, current: records, badges: earned) } }
+            if let v = verified { NavigationStack { NameRecordsEditor(name: v.record.name, holder: v.address, current: records, badges: earned, startPrimary: editingPrimary) } }
         }
+        .onChange(of: editingPrimary) { _, on in if on { editing = true } }
+        .onChange(of: editing) { _, open in if !open { editingPrimary = false } }
         .sheet(isPresented: $verifying) {
             if let v = verified { NavigationStack { VerifyProfileSheet(name: v.record.name, holder: v.address, serial: v.record.serial, proofTx: proofTx, proved: proved, avatar: records.avatar).sheetDone() } }
         }
@@ -519,6 +565,19 @@ struct NameProfileView: View {
                 Text(L10n.f("NOID Holder rank as of block %@", rankHeight.formatted())).font(Theme.caption2).foregroundStyle(Theme.secondary)
             }
         }
+    }
+    /// The name NFT's own art from this phone's holdings, and the holder's other names (current collection only).
+    private func loadNameArt(_ v: VerifiedName) async {
+        guard let held = try? await live.localHoldings(owner: v.address) else { return }
+        let names = held.items.filter { $0.type == "nft" && $0.text("owner") == v.address && $0.collection.lowercased() == NameCheck.officialCollectionID }
+        nameItem = names.first { $0.text("serial") == v.record.serial }
+        guard v.address == wallet.address, names.count > 1 else { return }
+        var found: [String] = []
+        for item in names.prefix(12) {
+            if item.text("serial") == v.record.serial { found.append(v.record.name); continue }
+            if let n = await NFTDetail.verifiedName(item) { found.append(n) }
+        }
+        ownNames = found.sorted()
     }
     /// Holding badges come from this phone's verified node; mining and staking from the explorer (display only).
     private func loadBadges(_ v: VerifiedName) async {
@@ -566,13 +625,15 @@ struct NameProfileView: View {
             // "Message @name" only for a signed invitation whose address is the holder's.
             if proved, let chat = records.chat, let contact = try? await ConnectedContact.inspect(chat), contact.address == v.address { chatInvitation = chat }
             stats = wallet.offlineMode ? nil : await ProfileStats.load(v.record.name)
+            await loadNameArt(v)
             await loadBadges(v)
             // The picture shows only while the holder still holds that NFT, re-checked here.
-            if proved, records.avatar != nil, let held = try? await live.localHoldings(owner: v.address) {
+            if proved, records.avatar != nil || !records.featured.isEmpty, let held = try? await live.localHoldings(owner: v.address) {
                 func find(_ c: String, _ s: String) -> NativeItem? {
                     held.items.first { $0.type == "nft" && $0.collection.lowercased() == c && $0.text("serial") == s && $0.text("owner") == v.address }
                 }
                 if let a = records.avatar { avatarItem = find(a.collection, a.serial) }
+                showcase = records.featured.prefix(ShowcaseRules.limit).compactMap { find($0.collection, $0.serial) }
             }
         } catch { problem = error.localizedDescription }
     }
@@ -652,6 +713,8 @@ struct NameRecordsEditor: View {
     let current: NameRecordSet
     /// Build 132: the badges this wallet has now, each with its own switch.
     var badges: [NameBadge] = []
+    /// Build 138: opened from "Show this one" to save this name as the wallet's primary name.
+    var startPrimary = false
     @State private var badgeOn: [String: Bool] = [:]
     @EnvironmentObject private var wallet: WalletState
     @Environment(\.dismiss) private var dismiss
@@ -665,6 +728,8 @@ struct NameRecordsEditor: View {
     /// Build 124: links, the profile picture (an NFT this wallet holds) and "Let people message me".
     @State private var linkRows: [EditLink] = []
     @State private var pictureKey = ""                     // "collection:serial", or "" for the name's own picture
+    /// Build 138: Showcase NFTs, "collection:serial" in the order picked (max 4).
+    @State private var showcaseKeys: [String] = []
     @State private var heldNFTs: [NativeItem] = []
     @State private var chatOn = false
     @State private var ownInvitation: String?
@@ -720,6 +785,13 @@ struct NameRecordsEditor: View {
                     }
                 }
             } header: { Text("Profile picture") } footer: { Text("An NFT this wallet holds. It shows only while you still hold it.") }.themedRow()
+            Section {
+                ShowcasePicker(held: heldNFTs, selection: $showcaseKeys)
+            } header: {
+                HStack { Text("Showcase NFTs"); Spacer(); Text(L10n.f("%@ of %@", String(showcaseKeys.count), String(ShowcaseRules.limit))).monospacedDigit() }
+            } footer: {
+                Text("Tap up to 4 NFTs this wallet holds, in the order you want them shown. Tap one again to remove it. They show on your profile and share card only while you still hold them.")
+            }.themedRow()
             if ownInvitation != nil || chatOn {
                 Section {
                     Toggle("Let people message me", isOn: $chatOn).disabled(ownInvitation == nil)
@@ -758,9 +830,10 @@ struct NameRecordsEditor: View {
             guard !started else { return }
             started = true
             addresses = current.addresses; social = current.social; url = current.url ?? ""; about = current.description ?? ""
-            location = current.location ?? ""; email = current.email ?? ""; primary = current.primary
+            location = current.location ?? ""; email = current.email ?? ""; primary = current.primary || startPrimary
             linkRows = current.links.map { EditLink(label: $0.label, url: $0.url) }
             pictureKey = current.avatar.map { $0.collection + ":" + $0.serial } ?? ""
+            showcaseKeys = Array(current.featured.map { $0.collection + ":" + $0.serial }.prefix(ShowcaseRules.limit))
             chatOn = current.chat != nil
             let c = NameBadges.choices(current.untouched)
             for b in badges { badgeOn[b.id] = b.optIn ? c.shown.contains(b.id) : !c.hidden.contains(b.id) }
@@ -819,6 +892,17 @@ struct NameRecordsEditor: View {
             }
             out.avatar = (collection: parts[0], serial: parts[1])
         }
+        // Build 138: Showcase NFTs must be held by this wallet; at most 4, in the chosen order.
+        guard showcaseKeys.count <= ShowcaseRules.limit else { problem = L10n.t("You can show up to 4 NFTs. Remove one to add another."); return nil }
+        var featured: [(collection: String, serial: String)] = []
+        for key in showcaseKeys {
+            let parts = key.split(separator: ":").map(String.init)
+            guard parts.count == 2, heldNFTs.contains(where: { $0.collection.lowercased() == parts[0] && $0.text("serial") == parts[1] }) else {
+                problem = L10n.t("A Showcase NFT is no longer in this wallet. Remove it and try again."); return nil
+            }
+            featured.append((collection: parts[0], serial: parts[1]))
+        }
+        out.featured = featured
         if chatOn { guard let ownInvitation else { problem = L10n.t("Your chat invitation isn't ready yet. Open Chat once, then try again."); return nil }; out.chat = ownInvitation }
         else { out.chat = nil }
         // Build 132: badge switches change only the profile's two badge lists; every other key is kept.

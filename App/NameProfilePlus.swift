@@ -273,3 +273,105 @@ enum NameProfileLinks {
     }
     static func hidesAddress(_ records: [String: Any]) -> Bool { (records["profile"] as? [String: Any])?["hideAddress"] as? Bool == true }
 }
+
+// MARK: Build 138: Showcase NFTs (pick up to 4, in order)
+
+enum ShowcaseRules {
+    static let limit = 4
+    static let capMessage = "You can show up to 4 NFTs. Remove one to add another."
+    /// Tapping an NFT: adds it at the end, or removes it if already picked. Nil when the cap stops an add.
+    static func toggle(_ key: String, in selection: [String]) -> [String]? {
+        if let i = selection.firstIndex(of: key) { var s = selection; s.remove(at: i); return s }
+        guard selection.count < limit else { return nil }
+        return selection + [key]
+    }
+}
+
+/// The holder's NFTs as tiles; picked ones carry their number. A fifth tap shakes and says the cap.
+struct ShowcasePicker: View {
+    let held: [NativeItem]
+    @Binding var selection: [String]
+    @EnvironmentObject private var wallet: WalletState
+    @AppStorage("externalMedia") private var artwork = true
+    @State private var capNote = false
+    @State private var shake = 0
+    private func key(_ i: NativeItem) -> String { i.collection.lowercased() + ":" + i.text("serial") }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if held.isEmpty {
+                Text("This wallet holds no NFTs to show yet.").font(Theme.caption).foregroundStyle(Theme.secondary)
+            } else {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 72), spacing: 10)], spacing: 10) {
+                    ForEach(held, id: \.id) { item in
+                        let k = key(item)
+                        let place = selection.firstIndex(of: k)
+                        Button {
+                            if let next = ShowcaseRules.toggle(k, in: selection) {
+                                withAnimation(.spring(response: 0.25)) { selection = next; capNote = false }
+                                UISelectionFeedbackGenerator().selectionChanged()
+                            } else {
+                                withAnimation(.default) { capNote = true; shake += 1 }
+                                UINotificationFeedbackGenerator().notificationOccurred(.warning)
+                            }
+                        } label: {
+                            AssetRowIcon(item: item, size: 72, enabled: artwork && !wallet.locked, allowNetwork: !wallet.offlineMode)
+                                .frame(width: 72, height: 72).clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(place != nil ? Theme.mint : Theme.line, lineWidth: place != nil ? 3 : 1))
+                                .overlay(alignment: .topTrailing) {
+                                    if let place {
+                                        Text("\(place + 1)").font(.caption.bold()).foregroundStyle(Theme.background)
+                                            .frame(width: 22, height: 22).background(Circle().fill(Theme.mint)).offset(x: 6, y: -6)
+                                    }
+                                }
+                                .opacity(place == nil && selection.count >= ShowcaseRules.limit ? 0.45 : 1)
+                                .overlay(alignment: .bottom) {
+                                    Text("#" + item.text("serial")).font(.system(size: 9, weight: .semibold).monospacedDigit())
+                                        .padding(.horizontal, 4).background(Capsule().fill(.black.opacity(0.55))).foregroundStyle(.white).padding(.bottom, 3)
+                                }
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(L10n.f("NFT #%@", item.text("serial")) + (place.map { ", " + L10n.f("shown %@ of %@", String($0 + 1), String(ShowcaseRules.limit)) } ?? ""))
+                    }
+                }
+                .modifier(ShakeEffect(shakes: CGFloat(shake)))
+                if capNote {
+                    Label(L10n.t(ShowcaseRules.capMessage), systemImage: "exclamationmark.circle.fill")
+                        .font(Theme.caption.weight(.semibold)).foregroundStyle(.orange).transition(.opacity)
+                }
+                if !selection.isEmpty {
+                    Button(role: .destructive) { withAnimation { selection = []; capNote = false } } label: { Text("Clear showcase") }.font(Theme.caption)
+                }
+            }
+        }
+    }
+}
+
+struct ShakeEffect: GeometryEffect {
+    var shakes: CGFloat
+    var animatableData: CGFloat { get { shakes } set { shakes = newValue } }
+    func effectValue(size: CGSize) -> ProjectionTransform {
+        ProjectionTransform(CGAffineTransform(translationX: 6 * sin(shakes * .pi * 4), y: 0))
+    }
+}
+
+/// The profile's Showcase: up to 4 tiles, each opening its NFT.
+struct ShowcaseGrid: View {
+    let items: [NativeItem]
+    @EnvironmentObject private var wallet: WalletState
+    @AppStorage("externalMedia") private var artwork = true
+    var body: some View {
+        LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
+            ForEach(items, id: \.id) { item in
+                NavigationLink { NFTDetail(item: item) } label: {
+                    AssetRowIcon(item: item, size: 150, enabled: artwork && !wallet.locked, allowNetwork: !wallet.offlineMode)
+                        .aspectRatio(1, contentMode: .fit).frame(maxWidth: .infinity)
+                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .overlay(alignment: .bottomLeading) {
+                            Text("#" + item.text("serial")).font(.caption2.bold().monospacedDigit()).padding(.horizontal, 6).padding(.vertical, 2)
+                                .background(Capsule().fill(.black.opacity(0.55))).foregroundStyle(.white).padding(6)
+                        }
+                }.buttonStyle(.plain)
+            }
+        }
+    }
+}

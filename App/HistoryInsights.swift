@@ -47,6 +47,8 @@ struct NFTListingMemo: Codable, Equatable {
     static let listingDeposit: UInt64 = 100_000
     private static var found: [String: HistoryInsight] = [:]
     private static var checked: [String: Date] = [:]
+    /// NFT sales found without a picture yet: shown as they are while the next look waits.
+    private static var unpictured: [String: HistoryInsight] = [:]
 
     private static func hex64(_ s: String) -> Bool { s.count == 64 && s.allSatisfy(\.isHexDigit) }
 
@@ -161,14 +163,14 @@ struct NFTListingMemo: Codable, Equatable {
         return result
     }
 
-    static func insight(for row: [String: Any], owner: String) async -> HistoryInsight? {
+    static func insight(for row: [String: Any], owner: String, holdings: ((String) async -> [NativeItem]?)? = nil) async -> HistoryInsight? {
         if let known = labeled(row) { return known }
         if buyCandidate(row) { return await purchase(for: row, owner: owner) }
         guard candidate(row), AddressValidator.valid(owner), let id = row["txid"] as? String,
               let received = UInt64(row["address_received_micronoid"] as? String ?? "") else { return nil }
         let spent = UInt64(row["address_spent_micronoid"] as? String ?? "") ?? 0
         if let known = found[id] { return known }
-        if let last = checked[id], Date().timeIntervalSince(last) < 600 { return nil }
+        if let last = checked[id], Date().timeIntervalSince(last) < 600 { return unpictured[id] }
         checked[id] = Date()
         guard let body = await ExplorerClient.shared.transactionBody(id), let tx = body["tx"] as? [String: Any],
               let height = (tx["height"] as? NSNumber)?.uint64Value,
@@ -214,7 +216,26 @@ struct NFTListingMemo: Codable, Equatable {
                     if await tied(memo) { art = memo; saveSale(id, memo) }
                 }
             }
+            // Build 138 (owner: "This should show thumbnail of actual nft sold"): the sale's 0 NOID output went to the
+            // buyer. If this phone's own verified node finds an NFT held by that address at exactly that output, and the
+            // explorer agrees that output was made in this sale's block, that is the NFT you sold. Display only.
+            if art == nil, let holdings {
+                for out in others where amount(out) == 0 {
+                    guard let buyer = out["owner"] as? String, AddressValidator.valid(buyer), buyer != owner,
+                          let slot = (out["slot"] as? NSNumber)?.uint64Value, let held = await holdings(buyer) else { continue }
+                    guard let item = held.first(where: { $0.type == "nft" && $0.text("owner") == buyer && UInt64($0.text("slot_index")) == slot }) else { continue }
+                    let root = item.text("root").lowercased(), collection = item.collection.lowercased()
+                    let meta = item.text("metadata_hash").lowercased(), serial = item.text("serial")
+                    guard hex64(root), hex64(collection), hex64(meta), UInt64(serial) != nil else { continue }
+                    let places = await ExplorerClient.shared.outputPlaces(root)
+                    guard places.contains(where: { $0.slot == slot && $0.height == height }) else { continue }
+                    let memo = NFTListingMemo(root: root, seller: owner, collection: collection, serial: serial, ask: String(received), metadata: meta)
+                    art = memo; saveSale(id, memo); break
+                }
+            }
             result = .nftSold(price: received, art: art, net: spent > 0 && spent < received ? received - spent : nil)
+            // Without a picture yet, look again later (at most every 10 minutes) instead of keeping the plain card.
+            if art == nil { unpictured[id] = result; return result }
         }
         if let result { found[id] = result }
         return result
@@ -359,7 +380,7 @@ struct HistoryInsightCard: View {
                     LabeledContent("Sale price received", value: noid(price)).fontWeight(.semibold)
                     if let net { LabeledContent("Change to your balance", value: "+" + noid(net)) }
                     LabeledContent("NFT went to", value: L10n.t("The buyer"))
-                    if art == nil { Text("Shown from the block's data. The NFT's picture appears for sales of listings this phone has seen.").font(Theme.caption2).foregroundStyle(Theme.secondary).frame(maxWidth: .infinity, alignment: .leading) }
+                    if art == nil { Text("Shown from the block's data. The NFT's picture appears once this phone's node finds it with the buyer.").font(Theme.caption2).foregroundStyle(Theme.secondary).frame(maxWidth: .infinity, alignment: .leading) }
                 }.font(Theme.caption).padding(10).background(Theme.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
             case .tokenBuy(let paid, let fee, let change):
                 HStack(spacing: 12) {

@@ -16,6 +16,9 @@ BANNED = re.compile(
     r"\b\d+x gains?\b|\bprice predictions?\b|\bguaranteed (?:returns?|profits?|gains?)\b|\bundervalued\b|"
     r"\bbest (?:tokens?|coins?|investments?|time to buy)\b|\bhidden gems?\b|\bpicks? of the (?:day|week)\b",
     re.I)
+# A line ending in this comment holds a data key sent to or read from a server (for example the names
+# records key "featured"), never text shown to anyone. Reviewed by hand; keep the list short.
+KEY_MARK = "// data key, not shown"
 LITERAL = re.compile(r'"((?:[^"\\\n]|\\.)*)"')
 
 problems = []
@@ -26,7 +29,8 @@ for d in DIRS:
             path = os.path.join(dirpath, name)
             if name.endswith(".swift"):
                 texts = ((i, m.group(1)) for i, line in enumerate(open(path, encoding="utf-8", errors="ignore"), 1)
-                         if not line.lstrip().startswith("//") for m in LITERAL.finditer(line))
+                         if not line.lstrip().startswith("//") and not line.rstrip().endswith(KEY_MARK)
+                         for m in LITERAL.finditer(line))
             elif name == "Localizable.strings" and "/en.lproj" in path.replace(os.sep, "/") or (name.endswith(".strings") and "lproj" not in path):
                 texts = ((i, line) for i, line in enumerate(open(path, encoding="utf-8", errors="ignore"), 1))
             else:

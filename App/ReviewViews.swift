@@ -116,12 +116,17 @@ struct NFTDetail: View {
         .task(id:item.id) { await loadProfileName() }
     }
     private func loadProfileName() async {
-        guard NFTDetail.isNameNFT(item),!wallet.offlineMode,!wallet.locked,!NodeEndpoints.paranoid,
+        guard !wallet.offlineMode,!wallet.locked else {return}
+        profileName=await NFTDetail.verifiedName(item)
+    }
+    /// A Parano1d Names NFT's name, only when the names record for it has this exact serial and metadata hash.
+    static func verifiedName(_ item:NativeItem) async -> String? {
+        guard isNameNFT(item),!NodeEndpoints.paranoid,
               let raw=try? await AssetMedia.shared.loadName(hash:item.text("metadata_hash").lowercased()),
-              let name=NFTDetail.nameFromMetadata(raw),
+              let name=nameFromMetadata(raw),
               let record=try? await NameResolver.shared.lookup(name),
-              record.serial==item.text("serial"),record.metadataHash.lowercased()==item.text("metadata_hash").lowercased() else {return}
-        profileName=record.name
+              record.serial==item.text("serial"),record.metadataHash.lowercased()==item.text("metadata_hash").lowercased() else {return nil}
+        return record.name
     }
     static func isNameNFT(_ item:NativeItem)->Bool {item.type=="nft" && item.collection.lowercased()==NameCheck.officialCollectionID}
     /// The metadata's name ("@neo", "neo" or "@neo · Parano1d Names") as a name, or nil.
