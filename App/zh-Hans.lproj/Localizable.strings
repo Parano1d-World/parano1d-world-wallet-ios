@@ -4346,3 +4346,5 @@
 "Show this one" = "显示这个";
 "Choose which name this app shows for your wallet. To make it the name everyone sees for your address, open its profile and save it as your primary name." = "选择这个应用为你的钱包显示哪个名字。要让所有人都在你的地址上看到它，请打开它的资料并保存为主要名字。";
 "Shown from the block's data. The NFT's picture appears once this phone's node finds it with the buyer." = "根据区块数据显示。本机节点在买家处找到该 NFT 后会显示图片。";
+"Share a picture on the web" = "在网页上分享图片";
+"The names service is restarting. Your edits are kept here; save again in a minute." = "名字服务正在重启。你的修改保留在这里，请一分钟后再保存。";

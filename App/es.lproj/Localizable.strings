@@ -4346,3 +4346,5 @@
 "Show this one" = "Mostrar este";
 "Choose which name this app shows for your wallet. To make it the name everyone sees for your address, open its profile and save it as your primary name." = "Elige qué nombre muestra esta app para tu billetera. Para que todos lo vean en tu dirección, abre su perfil y guárdalo como tu nombre principal.";
 "Shown from the block's data. The NFT's picture appears once this phone's node finds it with the buyer." = "Mostrado a partir de los datos del bloque. La imagen del NFT aparece cuando el nodo de este teléfono lo encuentra con el comprador.";
+"Share a picture on the web" = "Compartir una imagen en la web";
+"The names service is restarting. Your edits are kept here; save again in a minute." = "El servicio de nombres se está reiniciando. Tus cambios se conservan aquí; guarda de nuevo en un minuto.";

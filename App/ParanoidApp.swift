@@ -1625,7 +1625,12 @@ enum NameLink {
         guard url.scheme?.lowercased() == "https", ["parano1dworld.com", "www.parano1dworld.com"].contains(url.host?.lowercased() ?? ""),
               url.absoluteString.count <= 300 else { return nil }
         let parts = url.path.split(separator: "/").map(String.init)
-        guard (1...2).contains(parts.count), parts[0].hasPrefix("@"), let name = NameRules.typedName(parts[0]) else { return nil }
+        guard (1...3).contains(parts.count), parts[0].hasPrefix("@"), let name = NameRules.typedName(parts[0]) else { return nil }
+        // Website kit 0128 share pictures: /@name/s/<8-char id> opens that name's profile; the id is ignored.
+        if parts.count == 3 {
+            guard parts[1] == "s", parts[2].count == 8, parts[2].allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber) }) else { return nil }
+            return WatchHandoffRequest(address: "@" + name, amount: "")
+        }
         if parts.count == 2 {
             guard parts[1] == "pay" else { return nil }
             let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []

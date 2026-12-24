@@ -268,6 +268,11 @@ struct VerifyProfileSheet: View {
 // MARK: Edit on the web, hide address
 
 enum NameProfileLinks {
+    /// Website kit 0128: the website draws, signs and uploads the share picture; the app only opens the page.
+    static func share(_ name: String) -> URL? {
+        guard NameRules.typedName(name) == name else { return nil }
+        return URL(string: "https://parano1dworld.com/#Names/studio/\(name)/share")
+    }
     static func studio(_ name: String, card: Bool = false) -> URL? {
         URL(string: "https://parano1dworld.com/#Names/studio/\(name)/" + (card ? "card" : "settings"))
     }

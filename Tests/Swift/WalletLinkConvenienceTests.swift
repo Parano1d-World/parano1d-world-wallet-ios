@@ -448,6 +448,24 @@ final class WalletLinkConvenienceTests: XCTestCase {
         XCTAssertNil(NameLink.parse(URL(string: "https://parano1dworld.com/@noid_fan/send")!))
     }
 
+    func testRecordsSaveAnswerBothShapes() {
+        let flat: [String: Any] = ["ok": true, "id": "r5nfhqex6d5s", "payTo": "o1x", "amountMicro": "15084", "from": "o1y"]
+        XCTAssertEqual(NameRecordsAnswer.request(flat)?["id"] as? String, "r5nfhqex6d5s")
+        XCTAssertEqual(NameRecordsAnswer.request(["request": ["id": "a", "payTo": "b"]])?["id"] as? String, "a")
+        XCTAssertNil(NameRecordsAnswer.request(["ok": false, "error": "Unknown record"]))
+        XCTAssertNil(NameRecordsAnswer.request(["ok": true]))
+    }
+
+    @MainActor func testShareSnapshotLinksOpenTheProfile() {
+        let snap = NameLink.parse(URL(string: "https://parano1dworld.com/@noid_fan/s/Ab3dE9xZ")!)
+        XCTAssertEqual(snap?.address, "@noid_fan"); XCTAssertEqual(snap?.amount, ""); XCTAssertEqual(snap?.fixedAmount, false)
+        XCTAssertNil(NameLink.parse(URL(string: "https://parano1dworld.com/@noid_fan/s/short")!))
+        XCTAssertNil(NameLink.parse(URL(string: "https://parano1dworld.com/@noid_fan/s/Ab3d-9xZ")!))
+        XCTAssertNil(NameLink.parse(URL(string: "https://parano1dworld.com/@noid_fan/x/Ab3dE9xZ")!))
+        XCTAssertEqual(NameProfileLinks.share("noid_fan")?.absoluteString, "https://parano1dworld.com/#Names/studio/noid_fan/share")
+        XCTAssertNil(NameProfileLinks.share("bad name"))
+    }
+
     @MainActor func testParano1dNamesCollectionRetiredIDsAndBurn() {
         XCTAssertEqual(NameCheck.officialCollectionID, "abf6b83f460d38388ebb04499c82d081aba79f6d6aa97d089eb0ff569449ec23")
         XCTAssertEqual(NameCheck.officialCollection, NameCheck.officialCollectionID)

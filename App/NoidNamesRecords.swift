@@ -455,6 +455,7 @@ struct NameProfileView: View {
                         // through Wallet Link and approves the proof payment. No prices, no purchases.
                         if let link = NameProfileLinks.studio(v.record.name) { Link(destination: link) { ThemedLabel("Edit profile on the web", systemImage: "safari") } }
                         if let link = NameProfileLinks.studio(v.record.name, card: true) { Link(destination: link) { ThemedLabel("Card builder on the web", systemImage: "rectangle.on.rectangle.angled") } }
+                        if let link = NameProfileLinks.share(v.record.name) { Link(destination: link) { ThemedLabel("Share a picture on the web", systemImage: "photo.on.rectangle") } }
                     }
                     Button { verifying = true } label: { ThemedLabel("Verify this profile", systemImage: "checkmark.seal") }
                     ShareLink(item: URL(string: "https://parano1dworld.com/@" + v.record.name)!) { ThemedLabel("Share profile", systemImage: "square.and.arrow.up") }
@@ -928,7 +929,11 @@ struct NameRecordsEditor: View {
         guard let (data, response) = try? await session.data(for: request), let body = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             problem = L10n.t("Names can't be looked up right now. Try again shortly."); return
         }
-        guard (response as? HTTPURLResponse)?.statusCode == 200, let req = body["request"] as? [String: Any] else {
+        // The service answers either {request: {...}} or, since 24 Dec, the request's fields at the top level with ok: true.
+        let req = NameRecordsAnswer.request(body)
+        guard (response as? HTTPURLResponse)?.statusCode == 200, let req else {
+            // Website kit 0129: a restart of the names service answers 503 with retry: true.
+            if body["retry"] as? Bool == true { problem = L10n.t("The names service is restarting. Your edits are kept here; save again in a minute."); return }
             problem = (body["error"] as? String).flatMap { NameRecordRules.plainText($0, max: 200) } ?? L10n.t("The names service refused these records."); return
         }
         // The proof must be paid from this wallet, to a valid address, for 0.01 NOID plus a small tail.
@@ -951,6 +956,14 @@ struct NameRecordsEditor: View {
         case "expired": status = L10n.t("This request expired. Save again for a new proof amount.")
         default: status = L10n.t("Waiting for the proof payment to be in a block.")
         }
+    }
+}
+
+enum NameRecordsAnswer {
+    /// The proof request from a records save: {request: {...}}, or (since 24 Dec) its fields at the top level with ok: true.
+    static func request(_ body: [String: Any]) -> [String: Any]? {
+        if let nested = body["request"] as? [String: Any] { return nested }
+        return body["ok"] as? Bool == true && body["id"] is String && body["payTo"] is String ? body : nil
     }
 }
 
