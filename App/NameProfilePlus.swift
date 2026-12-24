@@ -19,7 +19,10 @@ enum BadgeCopy {
         case "first-10", "first-100", "first-500", "first-1000": return L10n.t("Holds one of the first @names")
         case "flight-deck", "first-crew", "noone": return L10n.t("Holds a No One NFT")
         case "noid-holder": return L10n.f("%@ by NOID held", b.label.replacingOccurrences(of: "NOID Holder · ", with: ""))
-        case "collector": return L10n.t("Holds 3 or more names")
+        case "collector":
+            if b.label.hasPrefix("Top Collector · ") { return L10n.f("%@ by names held", b.label.replacingOccurrences(of: "Top Collector · ", with: "")) }
+            return L10n.t("Holds 3 or more names")
+        case "since": return L10n.f("First on chain in %@", b.label.replacingOccurrences(of: "Holder since ", with: ""))
         case "miner": return L10n.t("Mines Parano1d blocks")
         case "staker": return L10n.t("Locks ONE in staking")
         case "streak": return L10n.t("Weeks in a row with rewards")
@@ -36,7 +39,10 @@ enum BadgeCopy {
         case "first-crew": return L10n.t("Holds a No One NFT from #3 to #42. Checked on this phone's own node.")
         case "noone": return L10n.t("Holds a No One NFT. Checked on this phone's own node.")
         case "noid-holder": return L10n.t("Ranks wallets by NOID held. Exchanges, team, project and fund wallets are left out. Shown only if the holder turns it on.")
-        case "collector": return L10n.t("Holds 3 or more Parano1d Names, checked on this phone's own node.")
+        case "collector":
+            if b.label.hasPrefix("Top Collector") { return L10n.t("Ranks wallets by the Parano1d Names they hold, from the website's collector ranking.") }
+            return L10n.t("Holds 3 or more Parano1d Names, checked on this phone's own node.")
+        case "since": return L10n.t("The year this address first appeared on the chain, from the explorer's record of its transactions.")
         case "miner": return L10n.t("This address has mined blocks on Parano1d.")
         case "staker": return L10n.t("This address has ONE locked in staking, or has received staking rewards.")
         case "streak": return L10n.t("A run of weeks in a row with a mining or staking reward.")
@@ -49,6 +55,13 @@ enum BadgeCopy {
         if b.id == "noid-holder" {
             let bracket = NameBadges.brackets.first { b.label.hasSuffix($0.value) }?.key ?? "top1000"
             return bracket == "no1" ? "noid-no1" : "noid-" + bracket
+        }
+        if b.id == "since" {
+            let year = b.label.replacingOccurrences(of: "Holder since ", with: "")
+            return ["2025", "2026", "2027"].contains(year) ? "since-" + year : "since"
+        }
+        if b.id == "collector", let bracket = NameBadges.brackets.first(where: { b.label == "Top Collector · " + $0.value })?.key {
+            return bracket == "no1" || bracket == "top10" ? "collector-top10" : bracket == "top50" ? "collector-top50" : bracket == "top1000" || bracket == "top500" ? "collector-top1000" : "collector-top250"
         }
         if b.id == "streak" { return b.label.hasSuffix("1 year") ? "streak-4" : b.label.hasSuffix("26 weeks") ? "streak-3" : b.label.hasSuffix("12 weeks") ? "streak-2" : "streak-1" }
         return b.id

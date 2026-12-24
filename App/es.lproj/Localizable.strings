@@ -4348,3 +4348,7 @@
 "Shown from the block's data. The NFT's picture appears once this phone's node finds it with the buyer." = "Mostrado a partir de los datos del bloque. La imagen del NFT aparece cuando el nodo de este teléfono lo encuentra con el comprador.";
 "Share a picture on the web" = "Compartir una imagen en la web";
 "The names service is restarting. Your edits are kept here; save again in a minute." = "El servicio de nombres se está reiniciando. Tus cambios se conservan aquí; guarda de nuevo en un minuto.";
+"%@ by names held" = "%@ por nombres que tiene";
+"First on chain in %@" = "En la cadena desde %@";
+"Ranks wallets by the Parano1d Names they hold, from the website's collector ranking." = "Clasifica las billeteras por los Parano1d Names que tienen, según la clasificación de coleccionistas del sitio web.";
+"The year this address first appeared on the chain, from the explorer's record of its transactions." = "El año en que esta dirección apareció por primera vez en la cadena, según el registro de transacciones del explorador.";

@@ -4348,3 +4348,7 @@
 "Shown from the block's data. The NFT's picture appears once this phone's node finds it with the buyer." = "根据区块数据显示。本机节点在买家处找到该 NFT 后会显示图片。";
 "Share a picture on the web" = "在网页上分享图片";
 "The names service is restarting. Your edits are kept here; save again in a minute." = "名字服务正在重启。你的修改保留在这里，请一分钟后再保存。";
+"%@ by names held" = "按持有名字 %@";
+"First on chain in %@" = "%@ 年首次上链";
+"Ranks wallets by the Parano1d Names they hold, from the website's collector ranking." = "按持有的 Parano1d Names 给钱包排名，来自网站的收藏者排名。";
+"The year this address first appeared on the chain, from the explorer's record of its transactions." = "此地址首次出现在链上的年份，来自浏览器的交易记录。";

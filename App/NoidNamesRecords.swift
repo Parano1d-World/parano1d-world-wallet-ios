@@ -600,6 +600,9 @@ struct NameProfileView: View {
             if c.shown.contains("noid-holder") || v.address == wallet.address, let rank = await NameBadges.bracket(for: v.address) {
                 f.bracket = rank.id; rankHeight = rank.height
             }
+            async let since = NameBadges.sinceYear(for: v.address)
+            async let collector = NameBadges.collectorBracket(for: v.address)
+            f.sinceYear = await since; f.collectorBracket = await collector
         }
         if let st = stats {
             if (st.miningBlocks ?? 0) > 0 { f.mined = true }

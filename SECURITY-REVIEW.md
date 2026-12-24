@@ -1,4 +1,4 @@
-# Security review: Parano1d World Wallet 1.0.0 (build 139)
+# Security review: Parano1d World Wallet 1.0.0 (build 140)
 
 **Date:** 22 December 2026 · **Scope:** the source in this repository (App Store edition) and the Parano1d World alert service it can optionally use.
 
@@ -8,7 +8,7 @@
 
 | Area | How it was checked | Result |
 | --- | --- | --- |
-| App behaviour | The full XCTest suite (`Scripts/test-public.sh`) | 353 tests, 0 failures |
+| App behaviour | The full XCTest suite (`Scripts/test-public.sh`) | 354 tests, 0 failures |
 | Wallet core and on-device node | `cargo test --locked` for `Node/` and `Native/` | Node: 62 tests, 0 failures, run on the same planner files in the publisher's test edition for this build (the stake planning change below). Wallet core: 69 tests, 0 failures, including the stake lock checks and the trade receipt checks (shared test vectors). A dependency advisory gate (`Scripts/audit-deps.sh`) runs first and passed. The wallet core's tests run as part of every build |
 | Verifier additions | Verifier tests for the sealed verification record and the asset State guard | passed |
 | Live chain | A fresh sync from an empty folder, a second sync on saved data, and a peer-only balance check, all against mainnet | passed (see "What went wrong during this review") |
@@ -47,7 +47,7 @@ Without instant wallet alerts, nothing about your wallets is sent to the alert s
 
 ## What went wrong during this review, and what was done
 
-Problems found while preparing builds 36 to 139. Each was fixed before the build that carries it was released.
+Problems found while preparing builds 36 to 140. Each was fixed before the build that carries it was released.
 
 | Finding | Fix |
 | --- | --- |
@@ -65,6 +65,7 @@ Problems found while preparing builds 36 to 139. Each was fixed before the build
 | An expired swap could have been called "didn't go through" from a guess | It is decided only from this phone's verified coins: the swap's own funding inputs must all still be unspent at a verified block after its window and finality. If another swap or payment used any of the same coins, it stays undecided |
 | Explain called a filled DEX swap "Not on the chain", because a swap's history entry is its order, which is never itself a block transaction | Explain now says when an ID is this phone's swap order. When the phone has found and checked the trade that filled it, that trade is shown; otherwise the order is shown as completed, waiting or expired from the phone's own record. Display only |
 | A linked site's request that arrived while the app was locked failed at once | It now waits up to 2 minutes on the lock screen, which names the site; after unlocking, the same review and Face ID or app code are needed. Quiet reads (balance, accounts) still answer "locked" at once. Timeout or offline mode answers 4100 with a plain message |
+| Profiles lacked the Holder since and Top Collector badges; NFTs opened from the NFTs tab had no way to the @name's profile | Holder since <year> reads the address's first transaction time from the explorer; Top Collector reads the website's collector bracket. Both are display only and shown with the holder's badge choices. The NFTs tab's detail shows View profile and Share profile only after the same check as before: the name's record has this NFT's exact serial and metadata hash. Display and links only |
 | Saving @name records showed "refused" after the names service changed the shape of its answer; share-picture links opened the browser | Save records accepts both answer shapes and still checks every field (request id, payer is the holding wallet, pay-to address, proof amount) before anything is paid. /@name/s/<id> links open that name's profile; the id is ignored. "Share a picture on the web" opens the website, which draws and signs the picture there. A names-service restart says to try again and keeps the edits. Display and links only |
 | Holders couldn't choose which NFTs their @name profile shows | The records editor lets the holder pick up to 4 NFTs this wallet holds, in order; a fifth pick is refused with a message. Saving uses the usual proof payment. Profiles show a Showcase NFT only while this phone's own node finds it in the holder's wallet. When the names service's picture can't load, the profile shows the name NFT's own art from this phone's holdings. A wallet holding several names can pick which one the app shows; making it public is the usual primary-name record, proved by payment. An NFT sale shows the sold NFT's picture only when this phone's own node finds it with the buyer at the sale's exact output and the explorer agrees that output was made in the sale's block. The neutral-wording check skips only lines marked as a server data key. Display only |
 | Payouts from a mining pool and older staking rewards could show as plain or hidden small deposits | Small deposits are checked once for who paid them, from the transaction's inputs on our node; a verified public label of kind pool names a mining payout, and the O1 Network Fund marks a staking reward. Only verified labels are used, as plain text. Display only |

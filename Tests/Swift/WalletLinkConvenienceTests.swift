@@ -448,6 +448,23 @@ final class WalletLinkConvenienceTests: XCTestCase {
         XCTAssertNil(NameLink.parse(URL(string: "https://parano1dworld.com/@noid_fan/send")!))
     }
 
+    @MainActor func testHolderSinceAndTopCollectorBadges() {
+        XCTAssertEqual(NameBadges.parseSinceYear(["activity": ["firstTs": 1794623199]]), 2026)
+        XCTAssertNil(NameBadges.parseSinceYear(["activity": ["firstTs": NSNull()]]))
+        var f = NameBadges.Facts(name: "bcb")
+        f.sinceYear = 2026; f.collectorBracket = "top10"; f.nameSerials = [1]
+        let earned = NameBadges.earned(f)
+        let since = earned.first { $0.id == "since" }
+        XCTAssertEqual(since?.label, "Holder since 2026")
+        XCTAssertEqual(BadgeCopy.meaning(since!), "First on chain in 2026")
+        XCTAssertEqual(BadgeCopy.artID(since!), "since-2026")
+        let collector = earned.first { $0.id == "collector" }
+        XCTAssertEqual(collector?.label, "Top Collector · Top 10")
+        XCTAssertEqual(BadgeCopy.meaning(collector!), "Top 10 by names held")
+        XCTAssertEqual(BadgeCopy.artID(collector!), "collector-top10")
+        XCTAssertEqual(earned.filter { $0.category == "collector" }.count, 1)
+    }
+
     func testRecordsSaveAnswerBothShapes() {
         let flat: [String: Any] = ["ok": true, "id": "r5nfhqex6d5s", "payTo": "o1x", "amountMicro": "15084", "from": "o1y"]
         XCTAssertEqual(NameRecordsAnswer.request(flat)?["id"] as? String, "r5nfhqex6d5s")

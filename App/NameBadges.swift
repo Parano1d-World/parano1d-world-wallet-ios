@@ -31,6 +31,10 @@ enum NameBadges {
         var bracket: String?
         /// Build 136: the current weekly run of mining or staking rewards (from the profile API).
         var streakWeeks = 0
+        /// Build 140: the year this address first appeared on the chain (explorer `walletstats.activity.firstTs`).
+        var sinceYear: Int?
+        /// Build 140: the Names collector bracket from `/api/names/collector-rank/<address>`.
+        var collectorBracket: String?
     }
 
     /// Every badge the facts earn, one per category.
@@ -55,14 +59,44 @@ enum NameBadges {
         if let b = f.bracket, let label = brackets[b] {
             out.append(NameBadge(id: "noid-holder", category: "noid-holder", label: "NOID Holder · " + label, icon: "chart.bar.fill"))
         }
-        if f.nameSerials.count >= 3 { out.append(NameBadge(id: "collector", category: "collector", label: "Collector", icon: "square.stack.3d.up")) }
+        if let b = f.collectorBracket, let label = brackets[b] {
+            out.append(NameBadge(id: "collector", category: "collector", label: "Top Collector · " + label, icon: "square.stack.3d.up.fill"))
+        } else if f.nameSerials.count >= 3 { out.append(NameBadge(id: "collector", category: "collector", label: "Collector", icon: "square.stack.3d.up")) }
         if f.mined { out.append(NameBadge(id: "miner", category: "miner", label: "Miner", icon: "hammer")) }
         if f.staked { out.append(NameBadge(id: "staker", category: "staker", label: "Staker", icon: "lock")) }
         if f.streakWeeks >= 4 {
             let label = f.streakWeeks >= 52 ? "Streak · 1 year" : f.streakWeeks >= 26 ? "Streak · 26 weeks" : f.streakWeeks >= 12 ? "Streak · 12 weeks" : "Streak · 4 weeks"
             out.append(NameBadge(id: "streak", category: "streak", label: label, icon: "flame.fill"))
         }
+        if let y = f.sinceYear, (2020...2100).contains(y) {
+            out.append(NameBadge(id: "since", category: "since", label: "Holder since \(y)", icon: "calendar"))
+        }
         return out
+    }
+
+    private static func json(_ path: String) async -> [String: Any]? {
+        guard !NodeEndpoints.paranoid, let url = URL(string: "https://parano1dworld.com/api/" + path), !ParanoidNetwork.blocked(url) else { return nil }
+        var request = URLRequest(url: url); request.timeoutInterval = 10; request.httpShouldHandleCookies = false
+        let session = URLSession(configuration: .ephemeral, delegate: RejectRedirects(), delegateQueue: nil)
+        guard let (data, response) = try? await session.data(for: request), (response as? HTTPURLResponse)?.statusCode == 200,
+              data.count < 256 * 1024, let body = try? JSONSerialization.jsonObject(with: data) as? [String: Any], body["ok"] as? Bool == true else { return nil }
+        return body
+    }
+    /// The year an address first appeared on the chain, from the explorer's wallet stats.
+    static func sinceYear(for address: String) async -> Int? {
+        guard AddressValidator.valid(address), let body = await json("explorer/walletstats?id=" + address), body["address"] as? String == address else { return nil }
+        return parseSinceYear(body)
+    }
+    static func parseSinceYear(_ body: [String: Any]) -> Int? {
+        guard let ts = ((body["activity"] as? [String: Any])?["firstTs"] as? NSNumber)?.doubleValue, ts > 1_500_000_000, ts < 4_000_000_000 else { return nil }
+        var calendar = Calendar(identifier: .gregorian); calendar.timeZone = TimeZone(identifier: "UTC")!
+        return calendar.component(.year, from: Date(timeIntervalSince1970: ts))
+    }
+    /// The Names collector bracket for an address (e.g. "top10"), or nil.
+    static func collectorBracket(for address: String) async -> String? {
+        guard AddressValidator.valid(address), let body = await json("names/collector-rank/" + address),
+              let id = body["bracket"] as? String, brackets[id] != nil else { return nil }
+        return id
     }
 
     /// The `profile` record's badge choices, validated like the website's.
