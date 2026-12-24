@@ -80,6 +80,15 @@ enum StakingRewards {
     static let alertedKey = "staking.rewardAlerted.v1"
     static let locksKey = "staking.knownLocks.v1"
 
+    /// Build 137: a deposit whose inputs this phone read as the fund's is remembered as a reward.
+    static func rememberReward(_ txid: String) {
+        let id = txid.lowercased()
+        guard id.count == 64, id.allSatisfy(\.isHexDigit) else { return }
+        var known = UserDefaults.standard.stringArray(forKey: rewardKey) ?? []
+        guard !known.contains(id) else { return }
+        known.insert(id, at: 0)
+        UserDefaults.standard.set(Array(known.prefix(500)), forKey: rewardKey)
+    }
     /// A received payment this phone knows came from the fund.
     static func isReward(_ txid: String) -> Bool { (UserDefaults.standard.stringArray(forKey: rewardKey) ?? []).contains(txid) }
     /// Build 119 (owner, 19 Dec: "You dont think its the staking reward"): a received row is also a reward when the

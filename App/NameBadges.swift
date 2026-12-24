@@ -29,6 +29,8 @@ enum NameBadges {
         var staked = false
         /// The NOID Holder bracket id from `/api/explorer/noidrank`, if any.
         var bracket: String?
+        /// Build 136: the current weekly run of mining or staking rewards (from the profile API).
+        var streakWeeks = 0
     }
 
     /// Every badge the facts earn, one per category.
@@ -39,7 +41,9 @@ enum NameBadges {
         else if tier == "Epic" { out.append(NameBadge(id: "epic", category: "tier", label: "Epic", icon: "crown")) }
         if f.proved { out.append(NameBadge(id: "proved", category: "proved", label: "Records proved", icon: "checkmark.shield")) }
         if let low = f.nameSerials.min() {
-            if low <= 100 { out.append(NameBadge(id: "first-100", category: "first", label: "First 100", icon: "1.circle")) }
+            if low == 1 { out.append(NameBadge(id: "first-1", category: "first", label: "@name #1", icon: "1.circle.fill")) }
+            else if low <= 10 { out.append(NameBadge(id: "first-10", category: "first", label: "First 10 @names", icon: "1.circle")) }
+            else if low <= 100 { out.append(NameBadge(id: "first-100", category: "first", label: "First 100", icon: "1.circle")) }
             else if low <= 500 { out.append(NameBadge(id: "first-500", category: "first", label: "First 500", icon: "1.circle")) }
             else if low <= 1000 { out.append(NameBadge(id: "first-1000", category: "first", label: "First 1000", icon: "1.circle")) }
         }
@@ -54,6 +58,10 @@ enum NameBadges {
         if f.nameSerials.count >= 3 { out.append(NameBadge(id: "collector", category: "collector", label: "Collector", icon: "square.stack.3d.up")) }
         if f.mined { out.append(NameBadge(id: "miner", category: "miner", label: "Miner", icon: "hammer")) }
         if f.staked { out.append(NameBadge(id: "staker", category: "staker", label: "Staker", icon: "lock")) }
+        if f.streakWeeks >= 4 {
+            let label = f.streakWeeks >= 52 ? "Streak · 1 year" : f.streakWeeks >= 26 ? "Streak · 26 weeks" : f.streakWeeks >= 12 ? "Streak · 12 weeks" : "Streak · 4 weeks"
+            out.append(NameBadge(id: "streak", category: "streak", label: label, icon: "flame.fill"))
+        }
         return out
     }
 

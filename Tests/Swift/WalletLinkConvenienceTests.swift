@@ -760,6 +760,47 @@ final class WalletLinkConvenienceTests: XCTestCase {
         XCTAssertNil(NFTDetail.nameFromMetadata(""))
     }
 
+    /// Build 136: profile stats parse only what arrives; private shows nothing; new badges and captions.
+    @MainActor func testNameProfilePlus() {
+        let body: [String: Any] = ["ok": true, "name": "grant", "height": 322512, "rounded": true,
+            "staking": ["rewardsMicro": "1200000000", "rewards30dMicro": "210000000", "streakWeeks": 4],
+            "mining": ["blocks": 147, "blocks30d": 12, "rewardsMicro": "730000000", "streakWeeks": 2]]
+        let s = ProfileStats.parse(body, name: "grant")
+        XCTAssertEqual(s?.miningBlocks, 147); XCTAssertEqual(s?.stakingRewards, 1_200_000_000); XCTAssertNil(s?.transactions)
+        XCTAssertTrue(s?.noid(1_200_000_000).hasPrefix("≈ ") == true)
+        XCTAssertNil(ProfileStats.parse(body, name: "neo"), "a different name is refused")
+        XCTAssertNil(ProfileStats.parse(["ok": true, "unavailable": true, "name": "grant"], name: "grant"), "unavailable shows nothing")
+        XCTAssertEqual(ProfileStats.parse(["ok": true, "name": "grant", "private": true], name: "grant")?.isPrivate, true)
+        var f = NameBadges.Facts(name: "grant"); f.nameSerials = [2]; f.streakWeeks = 12
+        let ids = NameBadges.earned(f).map(\.id)
+        XCTAssertTrue(ids.contains("first-10")); XCTAssertTrue(ids.contains("streak"))
+        f.nameSerials = [1]; XCTAssertTrue(NameBadges.earned(f).map(\.id).contains("first-1"))
+        let streak = NameBadges.earned(f).first { $0.id == "streak" }!
+        XCTAssertEqual(BadgeCopy.artID(streak), "streak-2")
+        XCTAssertFalse(BadgeCopy.meaning(streak).isEmpty)
+        XCTAssertTrue(NameProfileLinks.hidesAddress(["profile": ["hideAddress": true]]))
+        XCTAssertEqual(NameProfileLinks.studio("grant")?.absoluteString, "https://parano1dworld.com/#Names/studio/grant/settings")
+    }
+
+    /// Build 137: pool payouts are named by the pool's verified label; fund payouts read as staking rewards; neither is dust.
+    @MainActor func testPoolPayoutsAndStakingRewardsInHistory() {
+        XCTAssertEqual(PayerLabels.parse(["entity": "LuckyPool", "kind": "pool", "verified": true])?.entity, "LuckyPool")
+        XCTAssertNil(PayerLabels.parse(["entity": "LuckyPool", "kind": "pool", "verified": false]), "only verified labels")
+        XCTAssertNil(PayerLabels.parse(["entity": "<b>x</b>", "kind": "Pool!", "verified": true]))
+        let id = String(repeating: "9", count: 64)
+        let row: [String: Any] = ["txid": id, "address_received_micronoid": "250000", "address_spent_micronoid": "0", "timestamp": NSNumber(value: Date().timeIntervalSince1970)]
+        XCTAssertTrue(HistoryRows.isDust(row))
+        PayerLabels.rememberPool(txid: id, pool: "LuckyPool")
+        XCTAssertFalse(HistoryRows.isDust(row), "a pool payout is never folded as a small deposit")
+        XCTAssertEqual(HistoryRows.compact(row).title, "Mining payout · LuckyPool")
+        XCTAssertTrue(HistoryFilter.mining.matches(row))
+        let reward = String(repeating: "8", count: 64)
+        StakingRewards.rememberReward(reward)
+        XCTAssertEqual(HistoryRows.compact(["txid": reward, "address_received_micronoid": "5000000", "address_spent_micronoid": "0"]).title, "Staking reward")
+        var map = UserDefaults.standard.dictionary(forKey: PayerLabels.poolKey) as? [String: String] ?? [:]; map[id] = nil
+        UserDefaults.standard.set(map, forKey: PayerLabels.poolKey)
+    }
+
     @MainActor func testNoidNameRulesAndRecord() {
         XCTAssertEqual(NameRules.normalize("@Neo"), "neo")
         XCTAssertEqual(NameRules.normalize("noid_fan"), "noid_fan")

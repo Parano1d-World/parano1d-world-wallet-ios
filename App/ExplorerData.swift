@@ -349,6 +349,7 @@ struct ActivityView: View {
         let rows=StakeUnlock.withUnlockEvents(displayedRows,tip:node.verifiedHeight ?? StakeUnlock.tip).filter {filter.matches($0)}
         // Build 129 (owner, 22 Dec: "not random useless info"): tiny deposits from unknown senders are hidden, not
         // pinned at the top. A quiet link at the end of the list shows them in place, with their date and sender.
+        _ = payerTick
         let kept = showDust ? rows : rows.filter {!HistoryRows.isDust($0)}
         // Build 133 (owner, 23 Dec: mining rewards in history, clear like the others): a day's run of block rewards
         // reads as one entry with the total and the blocks inside it.
@@ -356,6 +357,7 @@ struct ActivityView: View {
     }
     private var dustCount:Int {displayedRows.filter {filter.matches($0) && HistoryRows.isDust($0)}.count}
     @State private var showDust=false
+    @State private var payerTick=0
     @AppStorage(DisplayStyle.storageKey) private var appDisplayStyle="system"
     @EnvironmentObject private var wallet: WalletState
     @EnvironmentObject private var node: DeviceNode
@@ -519,6 +521,9 @@ struct ActivityView: View {
             transactions=HistoryRows.merge(transactions,rows);loaded=true;snapshotDate=Date()
             // Build 115: "Your NFT sold" alerts for new sales (the first run only remembers what is there).
             Task { await HistoryInsights.notifyNewSales(rows: rows, owner: address) }
+            // Build 137: small deposits are checked for who paid them before they're folded away, so a pool payout or
+            // a staking reward is never hidden as an unknown small deposit.
+            Task { if await PayerLabels.classifyDeposits(rows, owner: address) { payerTick += 1 } }
             await fillBlockTimes(address:address)
             if let chain=try? DisplaySnapshotStore.chainID(),let date=snapshotDate {
                 try? await DisplaySnapshotStore.shared.save(kind:"history",owner:address,chain:chain,payload:["transactions":transactions],date:date)
@@ -599,7 +604,8 @@ private struct ActivityTransactionRow:View {
                 else if transaction["local_kind"] as? String == "Swap" {SwapPairIcon(row:transaction,size:30)}
                 else if let asset=headerAsset {HistoryAssetIcon(asset:asset,size:32).frame(width:32)}
                 else if CombineCoinsIcon.isCombine(transaction) {CombineCoinsIcon(size:32)}
-                else if MiningRewards.isMining(transaction) {MiningRewardIcon(size:32)}
+                else if MiningRewards.isMining(transaction) || PayerLabels.pool(transaction) != nil {MiningRewardIcon(size:32)}
+                else if StakingRewards.isReward(row:transaction) {StakingRewardIcon(size:32)}
                 else {Image(systemName:directionIcon).font(.system(size:15,weight:.semibold))
                     .foregroundStyle(Theme.mint).frame(width:32,height:32).background(Circle().fill(Theme.soft))}
                 VStack(alignment:.leading,spacing:2) {
@@ -625,11 +631,15 @@ private struct ActivityTransactionRow:View {
             if HistoryRows.counterparty(transaction) == nil,HistoryInsights.buyCandidate(transaction),
                let with=transaction["explorer_with"] as? String,AddressValidator.valid(with),with != rowWallet.address {sender=with}
             else if HistoryRows.counterparty(transaction) == nil,HistoryRows.compact(transaction).incoming,transaction["coinbase"] as? Bool != true {
-                if let known=SenderBadge.found[id] {sender=known}
+                if let known=SenderBadge.found[id] {await PayerLabels.classify(txid:id,sender:known);sender=known}
                 else if let with=transaction["explorer_with"] as? String,AddressValidator.valid(with),with != rowWallet.address {sender=with}
                 else if !rowWallet.locked,!rowWallet.offlineMode,let body=await ExplorerClient.shared.transactionBody(id),
                         let tx=body["tx"] as? [String:Any],let from=tx["inputOwner"] as? String,AddressValidator.valid(from),
-                        from != rowWallet.address,from != HistoryInsights.marketOwner {sender=from}
+                        from != rowWallet.address,from != HistoryInsights.marketOwner {
+                    // Build 137: the fund's payouts read as staking rewards and a labelled pool's as mining payouts.
+                    await PayerLabels.classify(txid:id,sender:from)
+                    sender=from
+                }
             }
             if let shown=HistoryRows.counterparty(transaction)?.1 ?? sender ?? (AddressValidator.valid(rowWallet.address) ? rowWallet.address : nil),
                let known=await CounterpartyBadge.resolve(shown,wallet:rowWallet) {knownName=CounterpartyBadge.name(known)}
@@ -758,7 +768,10 @@ private struct ActivityTransactionDetails:View {
             }
             // Build 98/295 (owner 14 Dec, approved mockup): a stake or a swap opens as a plain card with the asset's icon;
             // the technical lines stay one tap away.
-            if MiningRewards.isMining(transaction) {
+            if StakingRewards.isReward(row:transaction) || PayerLabels.pool(transaction) != nil {
+                PaidRewardCard(row:transaction,pool:StakingRewards.isReward(row:transaction) ? nil : PayerLabels.pool(transaction))
+                DisclosureGroup("Details") {technical.padding(.top,6)}.font(Theme.caption).tint(Theme.mint)
+            } else if MiningRewards.isMining(transaction) {
                 MiningRewardCard(row:transaction,tip:node.verifiedHeight)
                 DisclosureGroup("Details") {technical.padding(.top,6)}.font(Theme.caption).tint(Theme.mint)
             } else if kind=="Stake" || (kind=="Swap" && transaction["swap_side"] != nil) {
@@ -972,7 +985,7 @@ enum HistoryFilter: String, CaseIterable, Identifiable {
     var id: String { rawValue }
     /// Build 133: the Mining chip shows only for a wallet that has mining rewards.
     static func chips(_ rows: [[String: Any]]) -> [HistoryFilter] {
-        rows.contains(where: MiningRewards.isMining) ? allCases : allCases.filter { $0 != .mining }
+        rows.contains(where: { MiningRewards.isMining($0) || PayerLabels.pool($0) != nil }) ? allCases : allCases.filter { $0 != .mining }
     }
     func matches(_ row: [String: Any]) -> Bool {
         let kind = row["local_kind"] as? String ?? ""
@@ -984,7 +997,7 @@ enum HistoryFilter: String, CaseIterable, Identifiable {
         case .stakes: return kind == "Stake" || row[StakeUnlock.eventKey] as? Bool == true || StakingRewards.isReward(row: row)
         case .received: return kind.isEmpty ? (title.hasPrefix("received") || MiningRewards.isMining(row)) : false
         case .sent: return kind != "Swap" && kind != "Stake" && row[StakeUnlock.eventKey] == nil && !title.hasPrefix("received") && !MiningRewards.isMining(row)
-        case .mining: return MiningRewards.isMining(row)
+        case .mining: return MiningRewards.isMining(row) || PayerLabels.pool(row) != nil
         }
     }
 }

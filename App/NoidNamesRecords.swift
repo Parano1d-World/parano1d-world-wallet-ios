@@ -387,6 +387,9 @@ struct NameProfileView: View {
     /// Build 132: badges earned now (before the holder's choices) and the NOID Holder bracket's block.
     @State private var earned: [NameBadge] = []
     @State private var rankHeight: UInt64?
+    /// Build 136: the profile's stats blocks (only what the holder switched on) and Verify this profile.
+    @State private var stats: ProfileStats?
+    @State private var verifying = false
     private func short(_ a: String) -> String { String(a.prefix(9)) + "…" + String(a.suffix(6)) }
 
     var body: some View {
@@ -407,7 +410,12 @@ struct NameProfileView: View {
                                 Image(systemName: "checkmark.seal.fill").foregroundStyle(Theme.mint).accessibilityLabel("Checked on the chain")
                             }
                             Text(L10n.t(NameRules.tier(v.record.name)) + " · Parano1d Names #" + v.record.serial).font(Theme.subheadline).foregroundStyle(Theme.secondary)
-                            Text(short(v.address)).font(.caption.monospaced()).foregroundStyle(Theme.secondary).textSelection(.enabled)
+                            // Build 136 (website kit 0127): the holder can hide the wallet address on the profile.
+                            if proved && NameProfileLinks.hidesAddress(records.untouched) && v.address != wallet.address {
+                                Text("Wallet address hidden by the holder · pay with @name").font(Theme.caption2).foregroundStyle(Theme.secondary)
+                            } else {
+                                Text(short(v.address)).font(.caption.monospaced()).foregroundStyle(Theme.secondary).textSelection(.enabled)
+                            }
                         }
                     }
                     badges(v)
@@ -426,9 +434,17 @@ struct NameProfileView: View {
                         }
                     } else {
                         Button { editing = true } label: { ThemedLabel("Edit records", systemImage: "square.and.pencil") }
+                        // Build 136 (website kit 0127): the full profile studio opens on the website; the app connects
+                        // through Wallet Link and approves the proof payment. No prices, no purchases.
+                        if let link = NameProfileLinks.studio(v.record.name) { Link(destination: link) { ThemedLabel("Edit profile on the web", systemImage: "safari") } }
+                        if let link = NameProfileLinks.studio(v.record.name, card: true) { Link(destination: link) { ThemedLabel("Card builder on the web", systemImage: "rectangle.on.rectangle.angled") } }
                     }
+                    Button { verifying = true } label: { ThemedLabel("Verify this profile", systemImage: "checkmark.seal") }
                     ShareLink(item: URL(string: "https://parano1dworld.com/@" + v.record.name)!) { ThemedLabel("Share profile", systemImage: "square.and.arrow.up") }
                 }.themedRow()
+                if let stats, !stats.isPrivate, !stats.isEmpty {
+                    Section { ProfileStatsBlocks(stats: stats) } header: { Text("On the chain") }.themedRow()
+                }
                 if proved, !records.addresses.isEmpty {
                     Section {
                         ForEach(ChainAddress.chains.indices, id: \.self) { i in
@@ -485,21 +501,19 @@ struct NameProfileView: View {
         .sheet(isPresented: $editing) {
             if let v = verified { NavigationStack { NameRecordsEditor(name: v.record.name, holder: v.address, current: records, badges: earned) } }
         }
+        .sheet(isPresented: $verifying) {
+            if let v = verified { NavigationStack { VerifyProfileSheet(name: v.record.name, holder: v.address, serial: v.record.serial, proofTx: proofTx, proved: proved, avatar: records.avatar).sheetDone() } }
+        }
         .sheet(isPresented: $messaging) {
             if let chatInvitation { NavigationStack { MessagingView(initialInvitation: chatInvitation).sheetDone() } }
         }
     }
     /// Badges read from this phone's own checks only: the tier, the first 100 serials, and records proved.
     @ViewBuilder private func badges(_ v: VerifiedName) -> some View {
-        let list = NameBadges.visible(earned, records: records.untouched)
+        let list = stats?.isPrivate == true ? [] : NameBadges.visible(earned, records: records.untouched)
         if !list.isEmpty {
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 6) {
-                    ForEach(list) { b in
-                        Label(L10n.t(b.label), systemImage: b.icon).font(Theme.caption2.weight(.semibold)).padding(.horizontal, 8).padding(.vertical, 4)
-                            .foregroundStyle(Theme.mint).background(Theme.mint.opacity(0.12), in: Capsule())
-                    }
-                }
+                HStack(spacing: 4) { ForEach(list) { b in BadgeTile(badge: b) } }
             }
             if let rankHeight, list.contains(where: { $0.optIn }) {
                 Text(L10n.f("NOID Holder rank as of block %@", rankHeight.formatted())).font(Theme.caption2).foregroundStyle(Theme.secondary)
@@ -527,6 +541,11 @@ struct NameProfileView: View {
                 f.bracket = rank.id; rankHeight = rank.height
             }
         }
+        if let st = stats {
+            if (st.miningBlocks ?? 0) > 0 { f.mined = true }
+            if (st.stakingRewards ?? 0) > 0 { f.staked = true }
+            f.streakWeeks = max(st.miningStreak ?? 0, st.stakingStreak ?? 0)
+        }
         earned = NameBadges.earned(f)
     }
     private func load() async {
@@ -546,6 +565,7 @@ struct NameProfileView: View {
             proofTx = proved ? proof?.txid : nil
             // "Message @name" only for a signed invitation whose address is the holder's.
             if proved, let chat = records.chat, let contact = try? await ConnectedContact.inspect(chat), contact.address == v.address { chatInvitation = chat }
+            stats = wallet.offlineMode ? nil : await ProfileStats.load(v.record.name)
             await loadBadges(v)
             // The picture shows only while the holder still holds that NFT, re-checked here.
             if proved, records.avatar != nil, let held = try? await live.localHoldings(owner: v.address) {

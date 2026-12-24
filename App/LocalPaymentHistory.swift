@@ -196,6 +196,8 @@ enum HistoryRows {
             if rest.hasSuffix(" NOID"),rest.first?.isNumber == true {
                 // Build 105/302: a payout from the O1 Network Fund reads as what it is.
                 if incoming,StakingRewards.isReward(row:row) {return (L10n.t("Staking reward"),"+"+rest,true)}
+                // Build 137: a payout from a mining pool (named by its public label).
+                if incoming,let pool=PayerLabels.pool(row) {return (L10n.f("Mining payout · %@",pool),"+"+rest,true)}
                 return (L10n.t(String(word.dropLast())),(incoming ? "+" : "−")+rest,incoming)
             }
         }
@@ -377,7 +379,7 @@ enum HistoryRows {
     /// Build 115: a deposit under 1 NOID from someone this wallet doesn't know (not a reward, not this phone's own).
     @MainActor static func isDust(_ row:[String:Any])->Bool {
         guard row["local_kind"] == nil,row["coinbase"] as? Bool != true,counterparty(row) == nil,
-              row["txid"] is String,!StakingRewards.isReward(row:row),
+              row["txid"] is String,!StakingRewards.isReward(row:row),PayerLabels.pool(row) == nil,
               let received=UInt64(row["address_received_micronoid"] as? String ?? ""),
               let spent=UInt64(row["address_spent_micronoid"] as? String ?? ""),spent == 0,received > 0,received < 1_000_000 else {return false}
         return row["explorer_kind"] == nil
