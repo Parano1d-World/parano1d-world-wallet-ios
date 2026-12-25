@@ -127,6 +127,8 @@ struct GiftCardClaimView: View {
     @State private var cardNFTName: String?
     @State private var cardAddress: String?
     @State private var nftMoved: String?
+    /// NFTs already sent from this card in this session; they stay in the node's view until their block is verified.
+    @State private var movedNFTs: Set<String> = []
     @State private var link = ""
     @State private var code = ""
     @State private var scan = false
@@ -422,7 +424,9 @@ struct GiftCardClaimView: View {
             guard card != own, !wallet.accounts.contains(where: { $0.address == card }) else { throw AppFailure("That key is this wallet’s own address. Only claim gift cards and paper wallets here.") }
             let directory = try PaymentStorage.directory(root: card).path
             // NFTs on the card (a gifted @name) move first: sweeping the NOID would leave them without a fee coin.
-            let held = try await GiftCardNFTs.held(card: card, live: live)
+            let onCard = try await GiftCardNFTs.held(card: card, live: live)
+            let held = onCard.filter { !movedNFTs.contains($0.nftDisplayID) }
+            if held.isEmpty, !onCard.isEmpty { throw AppFailure("The NFT is still on its way to your wallet. Check the card again in a minute.") }
             if !held.isEmpty {
                 cardNFTs = held; cardAddress = card; cardKey = Data(key); cardNFTName = nil
                 if let first = held.first, NFTDetail.isNameNFT(first) { cardNFTName = await NFTDetail.verifiedName(first) }
@@ -467,7 +471,7 @@ struct GiftCardClaimView: View {
             let own = depositAddress
             guard !wallet.locked, AddressValidator.valid(own), own != card else { throw AppFailure("The wallet changed. Check the gift card again.") }
             let id = try await GiftCardNFTs.move(item, card: card, to: own, key: key, node: node)
-            nftMoved = id; cardNFTs.removeFirst()
+            movedNFTs.insert(item.nftDisplayID); nftMoved = id; cardNFTs.removeAll { $0.nftDisplayID == item.nftDisplayID }
         } catch is CancellationError {
         } catch { self.error = error.localizedDescription }
     }

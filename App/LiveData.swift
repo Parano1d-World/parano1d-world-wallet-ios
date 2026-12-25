@@ -403,18 +403,21 @@ enum Amounts {
     var otherWallets:[String]=[]
     var otherWalletNames:[String:String]=[:]
     private var presavedHash=""
+    private var presavedAt:[String:Date]=[:]
     /// After the open wallet's tokens and NFTs are read from this phone's verified State, the other wallets' are read from
     /// the same State at the same block and saved, so switching wallets shows them at once. Local reads only (nothing is
     /// sent anywhere); once per verified block; at most 8 wallets.
     private func presaveOtherWallets(except owner:String,hash:String,market:(items:[NativeItem],height:UInt64,hash:String)?,
                                      collections:(items:[NativeItem],height:UInt64,hash:String)?,
                                      listings:(items:[NativeItem],height:UInt64,hash:String)?) {
-        let others=otherWallets.filter { $0 != owner && AddressValidator.valid($0) }.prefix(8)
+        // Build 142: the wallets saved longest ago go first, so more than 8 wallets all get their turn.
+        let others=DeviceNode.dueOrder(otherWallets.filter { $0 != owner && AddressValidator.valid($0) },checked:presavedAt,now:Date(),minimumGap:0).prefix(8)
         guard hash != presavedHash,!others.isEmpty,GatewayConfiguration.saved == nil else{return}
         presavedHash=hash
         let token=generation
         Task {
             for other in others {
+                presavedAt[other]=Date()
                 guard token==generation,!Task.isCancelled,
                       let local=try? await localHoldings(owner:other,timed:false),local.hash==hash,
                       token==generation,local.height >= (persistedHoldingsHeight[other] ?? 0) else{continue}

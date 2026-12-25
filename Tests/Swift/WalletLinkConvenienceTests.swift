@@ -492,6 +492,24 @@ final class WalletLinkConvenienceTests: XCTestCase {
         XCTAssertFalse(GiftCardNFTs.reviewMatches(["serial": "7"], item: item, to: "o1me"))
     }
 
+    func testEveryWalletGetsItsTurnToSync() {
+        let now = Date()
+        let wallets = (1...12).map { "w\($0)" }
+        var checked: [String: Date] = [:]
+        var covered = Set<String>()
+        for pass in 0..<2 {
+            let due = Array(DeviceNode.dueOrder(wallets, checked: checked, now: now.addingTimeInterval(Double(pass) * 120)).prefix(8))
+            for w in due { checked[w] = now.addingTimeInterval(Double(pass) * 120); covered.insert(w) }
+        }
+        XCTAssertEqual(covered.count, 12)
+        XCTAssertEqual(DeviceNode.dueOrder(["a", "a", "b"], checked: [:], now: now), ["a", "b"])
+        XCTAssertEqual(DeviceNode.dueOrder(["a", "b"], checked: ["a": now.addingTimeInterval(-10)], now: now), ["b"])
+        let key2 = WalletProfile(address: "k2", name: "Savings", hidden: false, accounts: [WalletAccount(index: 0, address: "k2", name: "Wallet 1", knownUsed: true)])
+        let hidden = WalletProfile(address: "k3", name: "Old", hidden: true, accounts: [WalletAccount(index: 0, address: "k3", name: "Wallet 1", knownUsed: true)])
+        let all = SyncedWallets.list(accounts: [WalletAccount(index: 0, address: "k1", name: "Main", knownUsed: true)], profiles: [key2, hidden])
+        XCTAssertEqual(all.map(\.address), ["k1", "k2"]); XCTAssertEqual(all.last?.name, "Savings · Wallet 1")
+    }
+
     func testRecordsSaveAnswerBothShapes() {
         let flat: [String: Any] = ["ok": true, "id": "r5nfhqex6d5s", "payTo": "o1x", "amountMicro": "15084", "from": "o1y"]
         XCTAssertEqual(NameRecordsAnswer.request(flat)?["id"] as? String, "r5nfhqex6d5s")

@@ -649,7 +649,7 @@ private struct ActivityTransactionRow:View {
             if let known=HistoryInsights.cached(id) {insight=known;return}
             guard !rowWallet.locked,!rowWallet.offlineMode else {return}
             let live=rowLive
-            insight=await HistoryInsights.insight(for:transaction,owner:rowWallet.address,holdings:{ owner in try? await live.localHoldings(owner:owner).items })
+            insight=await HistoryInsights.insight(for:transaction,owner:rowWallet.address,holdings:{ owner in try? await live.localHoldings(owner:owner,timed:false).items })
         }
     }
 }

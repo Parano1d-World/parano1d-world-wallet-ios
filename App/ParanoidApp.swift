@@ -377,10 +377,11 @@ struct RootView: View {
         }
         .onChange(of: externalMedia) { _,enabled in if !enabled { Task { await AssetMedia.shared.cancelLoads() } } }
         .onChange(of: livePrices) { _, enabled in if !enabled { quotes.stop() } }
-        .task(id: wallet.accounts.map { $0.address+"|"+$0.name }.joined(separator: ",")) {
-            node.otherWallets = wallet.accounts.map(\.address); live.otherWallets = node.otherWallets
+        .task(id: SyncedWallets.key(wallet)) {
+            let all = SyncedWallets.list(wallet)
+            node.otherWallets = all.map(\.address); live.otherWallets = node.otherWallets
             var names:[String:String]=[:]
-            for account in wallet.accounts { names[account.address]=account.name }
+            for entry in all { names[entry.address]=entry.name }
             node.otherWalletNames = names; live.otherWalletNames = names
         }
         // Build 40: opt-in instant wallet alerts. Keeps the alert service in line with the setting whenever the
@@ -1620,6 +1621,22 @@ enum PayLink {
 /// Build 123 (names handoff 19 Dec §4): https://parano1dworld.com/@name opens Send with @name filled in, and
 /// /@name/pay?amount=…&note=… opens it ready to pay with the amount locked, as in a payment request. The name is
 /// still resolved and checked on this phone's own node before anything can be sent; the link only fills in Send.
+/// Build 142 (owner 24 Dec: "when one wallet synchronizes they all do"): every wallet kept in step with the open one.
+/// The open key's wallets first, then the wallets of this phone's other keys that aren't hidden. Public addresses only.
+@MainActor enum SyncedWallets {
+    static func list(_ wallet: WalletState) -> [(address: String, name: String)] {
+        list(accounts: wallet.accounts, profiles: wallet.localWallet?.profiles ?? [])
+    }
+    nonisolated static func list(accounts: [WalletAccount], profiles: [WalletProfile]) -> [(address: String, name: String)] {
+        var seen = Set<String>(), out: [(address: String, name: String)] = []
+        for account in accounts where seen.insert(account.address).inserted { out.append((account.address, account.name)) }
+        for profile in profiles where !profile.hidden {
+            for account in profile.accounts where seen.insert(account.address).inserted { out.append((account.address, profile.name + " · " + account.name)) }
+        }
+        return out
+    }
+    static func key(_ wallet: WalletState) -> String { list(wallet).map { $0.address + "|" + $0.name }.joined(separator: ",") }
+}
 enum NameLink {
     static func parse(_ url: URL) -> WatchHandoffRequest? {
         guard url.scheme?.lowercased() == "https", ["parano1dworld.com", "www.parano1dworld.com"].contains(url.host?.lowercased() ?? ""),

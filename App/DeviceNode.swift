@@ -470,7 +470,7 @@ enum NodeWork {
     /// minute per wallet; paused while a payment is being made.
     private func refreshOtherWallets(after main:String) {
         guard enabled,DeviceNodeBridge.available,!PrivacyLevel.peerWallet,!otherWalletsRunning else{return}
-        let due=otherWallets.filter { $0 != main && AddressValidator.valid($0) && Date().timeIntervalSince(otherWalletsCheckedAt[$0] ?? .distantPast)>60 }
+        let due=Self.dueOrder(otherWallets.filter { $0 != main && AddressValidator.valid($0) },checked:otherWalletsCheckedAt,now:Date())
         guard !due.isEmpty else{return}
         Task { await lightCheck(due) }
     }
@@ -479,7 +479,18 @@ enum NodeWork {
     /// being opened. iOS decides when background refresh runs; it never runs after the app is force-quit.
     func checkWalletsInBackground() async {
         guard enabled,DeviceNodeBridge.available,!PrivacyLevel.peerWallet,!otherWalletsRunning else{return}
-        await lightCheck(otherWallets.filter { AddressValidator.valid($0) })
+        await lightCheck(Self.dueOrder(otherWallets.filter { AddressValidator.valid($0) },checked:otherWalletsCheckedAt,now:Date(),minimumGap:0))
+    }
+    /// Build 142 (owner 24 Dec: "when one wallet synchronizes they all do"): each pass checks up to 8 wallets, so the
+    /// ones checked longest ago (or never) go first. With more than 9 wallets the same first 8 used to be checked every
+    /// time and the rest never were.
+    nonisolated static func dueOrder(_ wallets:[String],checked:[String:Date],now:Date,minimumGap:TimeInterval=60)->[String] {
+        var seen=Set<String>()
+        return wallets.filter { seen.insert($0).inserted && now.timeIntervalSince(checked[$0] ?? .distantPast)>minimumGap }
+            .enumerated().sorted { a,b in
+                let x=checked[a.element] ?? .distantPast,y=checked[b.element] ?? .distantPast
+                return x == y ? a.offset<b.offset : x<y
+            }.map(\.element)
     }
     private func lightCheck(_ due:[String]) async {
         guard !otherWalletsRunning,!due.isEmpty,
