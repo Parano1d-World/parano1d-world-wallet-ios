@@ -432,8 +432,8 @@ pub fn light(args:&Value)->Result<Value> {
     let verified=paramo1d::verified_in_process(&bundle).context("No verified chain in memory yet")?;
     // iOS 237: the same proofs a payment plan needs (the wallet's coins plus a few spare output slots) are fetched and,
     // once verified below, saved, so Review is instant right after switching to this wallet.
-    let (discovered,proofs)=endpoints().into_iter().find_map(|endpoint|discover_with(&endpoint,requested,true).ok()).context("No node endpoint answered")?;
-    ensure!(!discovered.is_empty(),"No coins to prove");
+    let (endpoint,(discovered,proofs))=endpoints().into_iter().find_map(|endpoint|discover_with(&endpoint,requested,true).ok().map(|found|(endpoint,found))).context("No node endpoint answered")?;
+    let none_listed=discovered.is_empty();
     let at=proofs.first().map(|p|p.height).context("No coins to prove")?;
     ensure!(at<=verified.height(),"Balance proof is ahead of local verification; retry");
     let mut headers=File::open(bundle.join("headers.bin"))?;
@@ -445,6 +445,25 @@ pub fn light(args:&Value)->Result<Value> {
     for slot in discovered {
         let checked=values.get(&slot.slot_index).context("Missing discovered coin proof")?;
         ensure!(*checked!=SlotValue::EMPTY && owner(*checked)==address,"Discovered coin changed owner; retry");
+    }
+    // iOS 143 (owner 24 Dec: an emptied wallet kept showing its old balance): a wallet with no coins listed is reported
+    // as 0 only after (1) every coin this phone last proved for it is proven, at this same verified block, to be spent
+    // or owned by someone else, and (2) no other source lists a coin for it. A node can't hide a coin the phone knew.
+    if none_listed {
+        for other in endpoints().into_iter().filter(|e|*e!=endpoint) {
+            if let Ok(listed)=listed_slots(&other,requested) { ensure!(listed.is_empty(),"Sources disagree about this wallet's coins; retry"); }
+        }
+        if let Some((saved_height,indices))=formerly_owned(directory,requested) {
+            ensure!(at>=saved_height,"Balance proof is older than this wallet's saved coins; retry");
+            let first=proofs.first().context("No coins to prove")?;
+            let mut rpc=paramo1d::rpc::Rpc::new(&endpoint)?;
+            for chunk in indices.chunks(8) {
+                let proof:Proof=serde_json::from_value(rpc.call("getSlotProof",json!([chunk]))?)?;
+                ensure!(proof.slots.iter().map(|s|s.slot_index).collect::<Vec<_>>()==chunk,"Proof substituted requested slot indices");
+                ensure!(proof.height==first.height && proof.block_hash==first.block_hash && proof.state_root==first.state_root,"State changed during the empty-wallet check; retry");
+                ensure!(all_gone(&verify_proof(&header,&proof)?,address),"A coin of this wallet was left out; retry");
+            }
+        }
     }
     // The saved chain must still be the verified one after the reads.
     ensure!(paramo1d::verified_in_process(&bundle).is_some(),"Verified chain changed during the check; retry");
@@ -458,7 +477,24 @@ pub fn light(args:&Value)->Result<Value> {
     }
     let total=values.values().filter(|v| owner(**v)==address && noid_tx::native_assets::native_sequence(v.creation_id()).is_err()).try_fold(0u64,|n,v|n.checked_add(v.amount())).context("Balance overflow")?;
     Ok(json!({"owner":address.to_bech32(),"amount_micronoid":total.to_string(),"balance_height":at,
-        "block_hash":hex::encode(noid_chain::block_header::block_id(&header)),"proofs_verified":true}))
+        "block_hash":hex::encode(noid_chain::block_header::block_id(&header)),"proofs_verified":true,"none_listed":none_listed}))
+}
+/// The coins this phone last proved for a wallet (from its saved proofs): the block they were proved at and their
+/// slot numbers. None when nothing is saved or no saved slot was a coin of this wallet.
+fn formerly_owned(directory:&Path,requested:&str)->Option<(u64,Vec<u32>)> {
+    let bytes=fs::read(directory.join(format!("wallet-{requested}.json"))).ok()?;
+    if bytes.len()>8*1024*1024 {return None;}
+    let saved:Value=serde_json::from_slice(&bytes).ok()?;
+    if saved["owner"].as_str()!=Some(requested) {return None;}
+    let proofs:Vec<Proof>=serde_json::from_value(saved["proofs"].clone()).ok()?;
+    let height=proofs.first()?.height;
+    let indices:BTreeSet<u32>=proofs.iter().flat_map(|p|p.slots.iter()).filter(|s|!s.empty && s.owner==requested).map(|s|s.slot_index).collect();
+    if indices.is_empty() || indices.len()>4096 {return None;}
+    Some((height,indices.into_iter().collect()))
+}
+/// True when none of these proven slots is a coin of `address` any more.
+fn all_gone(values:&BTreeMap<u32,SlotValue>,address:Address)->bool {
+    values.values().all(|v|*v==SlotValue::EMPTY || owner(*v)!=address)
 }
 pub fn run(args:&Value)->Result<Value> {
     // Paranoid mode reads the balance over P2P; payment planning still saves endpoint proofs.
@@ -482,6 +518,21 @@ pub fn run(args:&Value)->Result<Value> {
  #[test] fn cached_proofs_reject_duplicate_pages_and_mixed_boundaries(){let(h,p)=fixture();assert!(cached_values(&h,&[p.clone()]).is_ok());assert!(cached_values(&h,&[p.clone(),p.clone()]).is_err());let mut altered=p.clone();altered.height+=1;assert!(cached_values(&h,&[altered]).is_err());assert!(cached_values(&h,&[]).is_err());}
  #[test] fn authenticates_exact_state_leaves(){let(h,p)=fixture();assert_eq!(verify_proof(&h,&p).unwrap().len(),2);}
  #[test] fn rejects_state_hash_height_and_slot_substitution(){let(h,mut p)=fixture();p.height+=1;assert!(verify_proof(&h,&p).is_err());let(_,mut p)=fixture();p.block_hash="00".repeat(32);assert!(verify_proof(&h,&p).is_err());let(_,mut p)=fixture();p.slots[0].value=1;assert!(verify_proof(&h,&p).is_err());}
+ #[test] fn emptied_wallet_needs_its_known_coins_proven_gone(){
+    let dir=std::env::temp_dir().join(format!("paranoid-emptied-{}",std::process::id()));let _=fs::remove_dir_all(&dir);fs::create_dir_all(&dir).unwrap();
+    let me="o1me";
+    assert!(formerly_owned(&dir,me).is_none());
+    let (_,mut p)=fixture();p.height=7;p.slots[1]=Slot{slot_index:1,value:5,creation_id:9,owner:me.into(),empty:false};
+    fs::write(dir.join(format!("wallet-{me}.json")),serde_json::to_vec(&json!({"version":1,"owner":me,"proofs":[p]})).unwrap()).unwrap();
+    assert_eq!(formerly_owned(&dir,me),Some((7,vec![1])));
+    assert!(formerly_owned(&dir,"o1other").is_none());
+    let (h,empty)=fixture();
+    assert!(all_gone(&verify_proof(&h,&empty).unwrap(),Address([7u8;32])));
+    let mut mine=SlotValue::EMPTY;mine.owner_hi.0=1;
+    let held:BTreeMap<u32,SlotValue>=[(0u32,mine)].into_iter().collect();
+    assert!(!all_gone(&held,owner(mine)));assert!(all_gone(&held,Address([9u8;32])));
+    let _=fs::remove_dir_all(&dir);
+ }
  #[test] fn sync_failure_prefix_is_stable_for_the_app(){assert_eq!(SYNC_FAILURE_PREFIX,"Chain sync failed: ");}
  #[test] fn rejects_duplicate_indices_and_false_state_roots(){let(h,mut p)=fixture();p.slots[1].slot_index=0;assert!(verify_proof(&h,&p).is_err());let(_,mut p)=fixture();p.state_root="ff".repeat(32);assert!(verify_proof(&h,&p).is_err());}
 }

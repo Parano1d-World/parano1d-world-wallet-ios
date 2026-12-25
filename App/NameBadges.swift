@@ -126,7 +126,7 @@ enum NameBadges {
             let asset = String(key.dropFirst(6))
             guard let b = bracket(value), let raw = labels[asset] as? String else { continue }
             let label = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard (1...24).contains(label.count), label.allSatisfy({ $0.isLetter || $0.isNumber || $0 == " " || $0 == "-" || $0 == "." }) else { continue }
+            guard (1...24).contains(label.count), label.allSatisfy({ $0.isLetter || $0.isNumber || $0 == " " || $0 == "-" || $0 == "." || $0 == "_" }) else { continue }
             if best == nil || (order.firstIndex(of: b) ?? 99) < (order.firstIndex(of: best!.bracket) ?? 99) { best = (label, b) }
         }
         return (bracket(ranks["nftCollector"]), best)
