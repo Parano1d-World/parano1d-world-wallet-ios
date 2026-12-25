@@ -14,7 +14,7 @@ enum BadgeCopy {
         switch b.id {
         case "legendary": return L10n.t("3-letter name")
         case "epic": return L10n.t("4-letter name")
-        case "proved": return L10n.t("Profile proved on chain")
+        case "proved": return L10n.t("Payment details proved on chain")
         case "first-1": return L10n.t("The first @name ever")
         case "first-10", "first-100", "first-500", "first-1000": return L10n.t("Holds one of the first @names")
         case "flight-deck", "first-crew", "noone": return L10n.t("Holds a No One NFT")
@@ -35,7 +35,7 @@ enum BadgeCopy {
     static func rule(_ b: NameBadge) -> String {
         switch b.id {
         case "legendary", "epic": return L10n.t("Set by the length of the name. Shorter names are rarer.")
-        case "proved": return L10n.t("The holder set the profile's records with a payment from the wallet that holds the name. This phone checks that payment on the chain.")
+        case "proved": return L10n.t("The holder set this name's payment details with a payment from the wallet that holds the name. This phone checks that payment on the chain. What the profile shows can be changed without a payment.")
         case "first-1", "first-10", "first-100", "first-500", "first-1000": return L10n.t("The wallet holds a Parano1d Names NFT with a low serial number. This phone checks it in its own verified copy of the chain.")
         case "flight-deck": return L10n.t("Holds No One #1 or #2. Checked on this phone's own node.")
         case "first-crew": return L10n.t("Holds a No One NFT from #3 to #42. Checked on this phone's own node.")

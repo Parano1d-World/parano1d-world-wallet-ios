@@ -324,9 +324,11 @@ extension NameResolver {
 
 @MainActor enum NameRecordsCheck {
     /// The proof payment came from `holder` and is in a block this phone has verified.
-    nonisolated static func fromPreviousHolder(_ proof: NameRecordsProof?, holder: String) -> Bool {
-        guard let proof else { return false }
-        return proof.from != holder
+    /// Records are the current holder's when their proof payment, or their free display save, came from that address.
+    /// With neither on the answer there is nothing to attribute, so nothing is hidden.
+    nonisolated static func showsRecords(proofFrom: String?, displayFrom: String?, holder: String) -> Bool {
+        if proofFrom == nil, displayFrom == nil { return true }
+        return proofFrom == holder || displayFrom == holder
     }
     static func proofOK(_ proof: NameRecordsProof?, holder: String, verifiedHeight: UInt64) async -> Bool {
         guard let proof, proof.from == holder,
@@ -387,6 +389,9 @@ struct NameProfileView: View {
     @State private var verified: VerifiedName?
     @State private var records = NameRecordSet()
     @State private var proved = false
+    /// Build 147 (website kit 0136, owner 25 Dec: display changes are free): the display fields come from the current
+    /// holder, by a checked proof payment or by a free save their approved device signed.
+    @State private var displayOK = false
     @State private var proofTx: String?
     @State private var avatarItem: NativeItem?
     /// Build 138: the Showcase NFTs the holder still holds, re-checked on this phone.
@@ -433,7 +438,7 @@ struct NameProfileView: View {
                             }
                             Text(L10n.t(NameRules.tier(v.record.name)) + " · Parano1d Names #" + v.record.serial).font(Theme.subheadline).foregroundStyle(Theme.secondary)
                             // Build 136 (website kit 0127): the holder can hide the wallet address on the profile.
-                            if proved && NameProfileLinks.hidesAddress(records.untouched) && v.address != wallet.address {
+                            if displayOK && NameProfileLinks.hidesAddress(records.untouched) && v.address != wallet.address {
                                 Text("Wallet address hidden by the holder · pay with @name").font(Theme.caption2).foregroundStyle(Theme.secondary)
                             } else {
                                 Text(short(v.address)).font(.caption.monospaced()).foregroundStyle(Theme.secondary).textSelection(.enabled)
@@ -441,8 +446,8 @@ struct NameProfileView: View {
                         }
                     }
                     badges(v)
-                    if let description = records.description, proved { Text(description).font(Theme.body) }
-                    if let location = records.location, proved { Label(location, systemImage: "mappin.and.ellipse").font(Theme.caption).foregroundStyle(Theme.secondary) }
+                    if let description = records.description, displayOK { Text(description).font(Theme.body) }
+                    if let location = records.location, displayOK { Label(location, systemImage: "mappin.and.ellipse").font(Theme.caption).foregroundStyle(Theme.secondary) }
                     if v.address != wallet.address {
                         if proved, !records.splits.isEmpty {
                             NavigationLink { SplitPayView(name: v.record.name, records: records) } label: {
@@ -489,7 +494,7 @@ struct NameProfileView: View {
                         Text("Choose which name this app shows for your wallet. To make it the name everyone sees for your address, open its profile and save it as your primary name.")
                     }.themedRow()
                 }
-                if proved, !showcase.isEmpty, stats?.isPrivate != true {
+                if displayOK, !showcase.isEmpty, stats?.isPrivate != true {
                     Section {
                         ShowcaseGrid(items: showcase)
                     } header: { Text("Showcase") } footer: { Text("NFTs the holder chose to show. Each is checked on this phone and disappears if it leaves their wallet.") }.themedRow()
@@ -512,7 +517,7 @@ struct NameProfileView: View {
                         Text(L10n.f("Set by the holder of @%@ · checked for the chain's format, not on that chain.", v.record.name))
                     }.themedRow()
                 }
-                if proved, !records.social.isEmpty || records.url != nil || !records.links.isEmpty || records.email != nil {
+                if displayOK, !records.social.isEmpty || records.url != nil || !records.links.isEmpty || (proved && records.email != nil) {
                     Section("Links") {
                         ForEach(NameRecordRules.social.indices, id: \.self) { i in
                             let s = NameRecordRules.social[i]
@@ -525,7 +530,7 @@ struct NameProfileView: View {
                         ForEach(records.links.indices, id: \.self) { i in
                             if let link = URL(string: records.links[i].url) { Link(destination: link) { LabeledContent(records.links[i].label, value: link.host ?? "") } }
                         }
-                        if let email = records.email { LabeledContent("Email", value: email).textSelection(.enabled) }
+                        if proved, let email = records.email { LabeledContent("Email", value: email).textSelection(.enabled) }
                     }.themedRow()
                 }
                 if proved, !records.subnames.isEmpty {
@@ -537,7 +542,7 @@ struct NameProfileView: View {
                 }
                 Section {
                     if proved, let proofTx {
-                        Label("Records proved by a payment from the holder's wallet", systemImage: "checkmark.shield").font(Theme.caption)
+                        Label("Payment details proved by a payment from the holder's wallet", systemImage: "checkmark.shield").font(Theme.caption)
                         Text(proofTx).font(.caption2.monospaced()).foregroundStyle(Theme.secondary).textSelection(.enabled)
                     } else if !records.isEmpty {
                         Label("This name has records, but this phone couldn't confirm they were set by its holder, so they aren't shown.", systemImage: "exclamationmark.shield").font(Theme.caption).foregroundStyle(.orange)
@@ -643,10 +648,13 @@ struct NameProfileView: View {
             let proof = NameRecordsProof(body["records_proof"])
             // Build 146: records proved by a different address are the previous holder's. They are not shown, and the
             // new holder's editor starts empty, so links, picture and showcase never carry over with the name.
-            records = NameRecordsCheck.fromPreviousHolder(proof, holder: v.address) ? NameRecordSet([:]) : NameRecordSet(body["records"] as? [String: Any] ?? [:])
+            let savedBy = (body["display"] as? [String: Any])?["from"] as? String
+            let mine = NameRecordsCheck.showsRecords(proofFrom: proof?.from, displayFrom: savedBy, holder: v.address)
+            records = mine ? NameRecordSet(body["records"] as? [String: Any] ?? [:]) : NameRecordSet([:])
             var proofOK = false
             if !records.isEmpty { proofOK = await NameRecordsCheck.proofOK(proof, holder: v.address, verifiedHeight: v.height) }
             proved = proofOK
+            displayOK = proofOK || (mine && savedBy == v.address)
             proofTx = proved ? proof?.txid : nil
             // "Message @name" only for a signed invitation whose address is the holder's.
             if proved, let chat = records.chat, let contact = try? await ConnectedContact.inspect(chat), contact.address == v.address { chatInvitation = chat }
@@ -654,7 +662,7 @@ struct NameProfileView: View {
             await loadNameArt(v)
             await loadBadges(v)
             // The picture shows only while the holder still holds that NFT, re-checked here.
-            if proved, records.avatar != nil || !records.featured.isEmpty, let held = try? await live.localHoldings(owner: v.address) {
+            if displayOK, records.avatar != nil || !records.featured.isEmpty, let held = try? await live.localHoldings(owner: v.address) {
                 func find(_ c: String, _ s: String) -> NativeItem? {
                     held.items.first { $0.type == "nft" && $0.collection.lowercased() == c && $0.text("serial") == s && $0.text("owner") == v.address }
                 }

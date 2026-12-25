@@ -46,7 +46,7 @@ enum NameBadges {
         let tier = NameRules.tier(f.name)
         if tier == "Legendary" { out.append(NameBadge(id: "legendary", category: "tier", label: "Legendary", icon: "crown.fill")) }
         else if tier == "Epic" { out.append(NameBadge(id: "epic", category: "tier", label: "Epic", icon: "crown")) }
-        if f.proved { out.append(NameBadge(id: "proved", category: "proved", label: "Records proved", icon: "checkmark.shield")) }
+        if f.proved { out.append(NameBadge(id: "proved", category: "proved", label: "Verified", icon: "checkmark.shield")) }
         if let low = f.nameSerials.min() {
             if low == 1 { out.append(NameBadge(id: "first-1", category: "first", label: "@name #1", icon: "1.circle.fill")) }
             else if low <= 10 { out.append(NameBadge(id: "first-10", category: "first", label: "First 10 @names", icon: "1.circle")) }

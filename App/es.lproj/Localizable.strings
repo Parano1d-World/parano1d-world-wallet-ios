@@ -4376,3 +4376,6 @@
 "The review didn't match this NFT and your wallet. Nothing was signed." = "La revisión no coincidía con este NFT y tu billetera. No se firmó nada.";
 "The signed move didn't match its review. Nothing was sent." = "El movimiento firmado no coincidía con su revisión. No se envió nada.";
 "The wallet changed. Check the gift card again." = "La billetera cambió. Revisa la tarjeta de regalo otra vez.";
+"Payment details proved on chain" = "Datos de pago probados en la cadena";
+"Payment details proved by a payment from the holder's wallet" = "Datos de pago probados con un pago desde la billetera del titular";
+"The holder set this name's payment details with a payment from the wallet that holds the name. This phone checks that payment on the chain. What the profile shows can be changed without a payment." = "El titular fijó los datos de pago de este nombre con un pago desde la billetera que lo tiene. Este teléfono comprueba ese pago en la cadena. Lo que muestra el perfil se puede cambiar sin pagar.";

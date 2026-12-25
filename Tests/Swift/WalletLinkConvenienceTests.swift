@@ -497,7 +497,12 @@ final class WalletLinkConvenienceTests: XCTestCase {
     @MainActor func testATransferredNameShowsOnlyTheNewHoldersData() {
         XCTAssertTrue(NameCheck.stale(cachedFor: "o1old", holder: "o1new"))
         XCTAssertFalse(NameCheck.stale(cachedFor: "o1new", holder: "o1new"))
-        XCTAssertFalse(NameRecordsCheck.fromPreviousHolder(nil, holder: "o1new"))
+        XCTAssertTrue(NameRecordsCheck.showsRecords(proofFrom: nil, displayFrom: nil, holder: "o1new"))
+        XCTAssertTrue(NameRecordsCheck.showsRecords(proofFrom: "o1new", displayFrom: nil, holder: "o1new"))
+        XCTAssertTrue(NameRecordsCheck.showsRecords(proofFrom: nil, displayFrom: "o1new", holder: "o1new"))
+        XCTAssertTrue(NameRecordsCheck.showsRecords(proofFrom: "o1old", displayFrom: "o1new", holder: "o1new"))
+        XCTAssertFalse(NameRecordsCheck.showsRecords(proofFrom: "o1old", displayFrom: nil, holder: "o1new"))
+        XCTAssertFalse(NameRecordsCheck.showsRecords(proofFrom: nil, displayFrom: "o1old", holder: "o1new"))
         let ok: [String: Any] = ["ok": true, "name": "bcb", "holder": "o1new", "activity": ["transactions": 5]]
         XCTAssertEqual(ProfileStats.parse(ok, name: "bcb", holder: "o1new")?.transactions, 5)
         XCTAssertNil(ProfileStats.parse(ok, name: "bcb", holder: "o1other"))

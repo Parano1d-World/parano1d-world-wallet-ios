@@ -100,7 +100,7 @@ targets:
         HEADER_SEARCH_PATHS: ["$(inherited)", "$(BUILT_PRODUCTS_DIR)/include/ParanoidCore", "$(BUILT_PRODUCTS_DIR)/include/ParanoidNode"]
         OTHER_LDFLAGS: ["$(inherited)", "-liconv"]
         MARKETING_VERSION: 1.0.0
-        CURRENT_PROJECT_VERSION: 146
+        CURRENT_PROJECT_VERSION: 147
   Parano1dWatch:
     type: application
     platform: watchOS
@@ -127,7 +127,7 @@ targets:
         SKIP_INSTALL: YES
         TARGETED_DEVICE_FAMILY: '4'
         MARKETING_VERSION: 1.0.0
-        CURRENT_PROJECT_VERSION: 146
+        CURRENT_PROJECT_VERSION: 147
   Parano1dWatchWidgets:
     type: app-extension
     platform: watchOS
@@ -154,7 +154,7 @@ targets:
         SKIP_INSTALL: YES
         TARGETED_DEVICE_FAMILY: '4'
         MARKETING_VERSION: 1.0.0
-        CURRENT_PROJECT_VERSION: 146
+        CURRENT_PROJECT_VERSION: 147
   Parano1dPhoneWidgets:
     type: app-extension
     platform: iOS
@@ -181,7 +181,7 @@ targets:
         SKIP_INSTALL: YES
         TARGETED_DEVICE_FAMILY: '1,2'
         MARKETING_VERSION: 1.0.0
-        CURRENT_PROJECT_VERSION: 146
+        CURRENT_PROJECT_VERSION: 147
   Parano1dPublicTests:
     type: bundle.unit-test
     platform: iOS

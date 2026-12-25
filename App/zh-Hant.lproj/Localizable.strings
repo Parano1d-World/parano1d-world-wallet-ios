@@ -4376,3 +4376,6 @@
 "The review didn't match this NFT and your wallet. Nothing was signed." = "審核與此 NFT 和你的錢包不符。未簽名任何內容。";
 "The signed move didn't match its review. Nothing was sent." = "已簽名的轉移與審核不符。未發送任何內容。";
 "The wallet changed. Check the gift card again." = "錢包已更改。請再次檢查禮品卡。";
+"Payment details proved on chain" = "付款資訊已在鏈上證明";
+"Payment details proved by a payment from the holder's wallet" = "付款資訊已由持有人錢包的一筆付款證明";
+"The holder set this name's payment details with a payment from the wallet that holds the name. This phone checks that payment on the chain. What the profile shows can be changed without a payment." = "持有人透過持有該名字的錢包付款設定了此名字的付款資訊。本機會在鏈上檢查這筆付款。個人資料顯示的內容無需付款即可更改。";
