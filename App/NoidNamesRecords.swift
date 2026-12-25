@@ -602,7 +602,10 @@ struct NameProfileView: View {
             }
             async let since = NameBadges.sinceYear(for: v.address)
             async let collector = NameBadges.collectorBracket(for: v.address)
+            async let ranked = NameBadges.ranks(for: v.address)
             f.sinceYear = await since; f.collectorBracket = await collector
+            let r = await ranked; f.nftCollectorBracket = r.nft
+            if c.shown.contains("token-holder") || v.address == wallet.address { f.tokenHolder = r.token }
         }
         if let st = stats {
             if (st.miningBlocks ?? 0) > 0 { f.mined = true }

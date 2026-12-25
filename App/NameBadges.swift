@@ -9,7 +9,7 @@ struct NameBadge: Equatable, Identifiable {
     let label: String
     let icon: String
     /// Opt-in badges show only when the holder turned them on (`shownBadges`).
-    var optIn: Bool { id == "noid-holder" }
+    var optIn: Bool { id == "noid-holder" || id == "token-holder" }
 }
 
 enum NameBadges {
@@ -35,6 +35,9 @@ enum NameBadges {
         var sinceYear: Int?
         /// Build 140: the Names collector bracket from `/api/names/collector-rank/<address>`.
         var collectorBracket: String?
+        /// Build 141 (website kit 0132): `badgeranks.ranks.nftCollector`, and the best token bracket with its label.
+        var nftCollectorBracket: String?
+        var tokenHolder: (label: String, bracket: String)?
     }
 
     /// Every badge the facts earn, one per category.
@@ -68,6 +71,12 @@ enum NameBadges {
             let label = f.streakWeeks >= 52 ? "Streak · 1 year" : f.streakWeeks >= 26 ? "Streak · 26 weeks" : f.streakWeeks >= 12 ? "Streak · 12 weeks" : "Streak · 4 weeks"
             out.append(NameBadge(id: "streak", category: "streak", label: label, icon: "flame.fill"))
         }
+        if let b = f.nftCollectorBracket, let label = brackets[b] {
+            out.append(NameBadge(id: "nft-collector", category: "nft-collector", label: "NFT Collector · " + label, icon: "square.grid.2x2.fill"))
+        }
+        if let t = f.tokenHolder, let label = brackets[t.bracket] {
+            out.append(NameBadge(id: "token-holder", category: "token-holder", label: t.label + " Holder · " + label, icon: "circle.hexagongrid.fill"))
+        }
         if let y = f.sinceYear, (2020...2100).contains(y) {
             out.append(NameBadge(id: "since", category: "since", label: "Holder since \(y)", icon: "calendar"))
         }
@@ -97,6 +106,30 @@ enum NameBadges {
         guard AddressValidator.valid(address), let body = await json("names/collector-rank/" + address),
               let id = body["bracket"] as? String, brackets[id] != nil else { return nil }
         return id
+    }
+
+    /// Build 141: the NFT Collector bracket and the best token-holder bracket for an address (`/api/explorer/badgeranks?id=`).
+    static func ranks(for address: String) async -> (nft: String?, token: (label: String, bracket: String)?) {
+        guard AddressValidator.valid(address), let body = await json("explorer/badgeranks?id=" + address) else { return (nil, nil) }
+        return parseRanks(body)
+    }
+    static func parseRanks(_ body: [String: Any]) -> (nft: String?, token: (label: String, bracket: String)?) {
+        let ranks = body["ranks"] as? [String: Any] ?? [:]
+        func bracket(_ v: Any?) -> String? {
+            let id = (v as? String) ?? ((v as? [String: Any])?["bracket"] as? String)
+            return id.flatMap { brackets[$0] != nil ? $0 : nil }
+        }
+        let order = ["no1", "top10", "top50", "top100", "top250", "top500", "top1000"]
+        let labels = body["tokenLabels"] as? [String: Any] ?? [:]
+        var best: (label: String, bracket: String)?
+        for (key, value) in ranks where key.hasPrefix("token:") {
+            let asset = String(key.dropFirst(6))
+            guard let b = bracket(value), let raw = labels[asset] as? String else { continue }
+            let label = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard (1...24).contains(label.count), label.allSatisfy({ $0.isLetter || $0.isNumber || $0 == " " || $0 == "-" || $0 == "." }) else { continue }
+            if best == nil || (order.firstIndex(of: b) ?? 99) < (order.firstIndex(of: best!.bracket) ?? 99) { best = (label, b) }
+        }
+        return (bracket(ranks["nftCollector"]), best)
     }
 
     /// The `profile` record's badge choices, validated like the website's.

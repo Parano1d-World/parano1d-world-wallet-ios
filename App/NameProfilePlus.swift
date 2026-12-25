@@ -23,6 +23,8 @@ enum BadgeCopy {
             if b.label.hasPrefix("Top Collector · ") { return L10n.f("%@ by names held", b.label.replacingOccurrences(of: "Top Collector · ", with: "")) }
             return L10n.t("Holds 3 or more names")
         case "since": return L10n.f("First on chain in %@", b.label.replacingOccurrences(of: "Holder since ", with: ""))
+        case "nft-collector": return L10n.f("%@ by NFTs held", b.label.replacingOccurrences(of: "NFT Collector · ", with: ""))
+        case "token-holder": return L10n.f("%@ by units held", b.label.components(separatedBy: " · ").last ?? "")
         case "miner": return L10n.t("Mines Parano1d blocks")
         case "staker": return L10n.t("Locks ONE in staking")
         case "streak": return L10n.t("Weeks in a row with rewards")
@@ -43,6 +45,8 @@ enum BadgeCopy {
             if b.label.hasPrefix("Top Collector") { return L10n.t("Ranks wallets by the Parano1d Names they hold, from the website's collector ranking.") }
             return L10n.t("Holds 3 or more Parano1d Names, checked on this phone's own node.")
         case "since": return L10n.t("The year this address first appeared on the chain, from the explorer's record of its transactions.")
+        case "nft-collector": return L10n.t("Ranks ordinary wallets by NFTs held, once a day. Exchanges, team and project wallets are left out. Only the bracket shows, never an amount.")
+        case "token-holder": return L10n.t("Ranks ordinary wallets by units of this token held (staked counts), once a day. Shown only if the holder turns it on. Only the bracket shows, never an amount.")
         case "miner": return L10n.t("This address has mined blocks on Parano1d.")
         case "staker": return L10n.t("This address has ONE locked in staking, or has received staking rewards.")
         case "streak": return L10n.t("A run of weeks in a row with a mining or staking reward.")
@@ -55,6 +59,11 @@ enum BadgeCopy {
         if b.id == "noid-holder" {
             let bracket = NameBadges.brackets.first { b.label.hasSuffix($0.value) }?.key ?? "top1000"
             return bracket == "no1" ? "noid-no1" : "noid-" + bracket
+        }
+        if b.id == "nft-collector" || b.id == "token-holder" {
+            let level = NameBadges.brackets.first(where: { b.label.hasSuffix(" · " + $0.value) })?.key
+            let suffix = level == "no1" || level == "top10" ? "-top10" : level == "top50" ? "-top50" : level == "top100" || level == "top250" ? "-top250" : level == nil ? "" : "-top1000"
+            return b.id + suffix
         }
         if b.id == "since" {
             let year = b.label.replacingOccurrences(of: "Holder since ", with: "")

@@ -119,7 +119,14 @@ struct GiftCardClaimView: View {
     @AppStorage(DisplayStyle.storageKey) private var appDisplayStyle = "system"
     @EnvironmentObject private var wallet: WalletState
     @EnvironmentObject private var node: DeviceNode
+    @EnvironmentObject private var live: LiveData
     @Environment(\.dismiss) private var dismiss
+    /// Build 141 (website kit 0131: a gift card can hold an @name): NFTs found on the card by this phone's own node.
+    /// They move first, one at a time, each signed with the card's key; the NOID waits until none are left.
+    @State private var cardNFTs: [NativeItem] = []
+    @State private var cardNFTName: String?
+    @State private var cardAddress: String?
+    @State private var nftMoved: String?
     @State private var link = ""
     @State private var code = ""
     @State private var scan = false
@@ -163,7 +170,7 @@ struct GiftCardClaimView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    if let claimed { done(claimed) } else if let plan { reviewCard(plan) } else if preset != nil { takeBackIntro } else { form }
+                    if let claimed { done(claimed) } else if let nftMoved { nftMovedView(nftMoved) } else if let first = cardNFTs.first { nftCard(first) } else if let plan { reviewCard(plan) } else if preset != nil { takeBackIntro } else { form }
                     if let error { Text(L10n.t(error)).font(Theme.footnote).foregroundStyle(.orange).accessibilityIdentifier("gift.error") }
                     if let stage = node.paymentStage, busy { Label(stage, systemImage: "hourglass").font(Theme.caption).foregroundStyle(Theme.secondary) }
                     Text("You review and approve it like any payment.")
@@ -333,6 +340,37 @@ struct GiftCardClaimView: View {
         }
     }
 
+    private func nftCard(_ item: NativeItem) -> some View {
+        let title = cardNFTName.map { "@" + $0 } ?? L10n.t("an NFT")
+        return VStack(alignment: .leading, spacing: 14) {
+            VStack(spacing: 8) {
+                AssetRowIcon(item: item, size: 96, enabled: !wallet.locked, allowNetwork: !wallet.offlineMode)
+                Text(L10n.f("This card holds %@", title)).font(Theme.headline).multilineTextAlignment(.center)
+                Text(cardNFTs.count > 1 ? L10n.f("%@ NFTs are on this card. Each moves to your wallet first, one at a time; then the NOID.", String(cardNFTs.count))
+                                        : L10n.t("It moves to your wallet first. Once that confirms, check the card again to claim the NOID."))
+                    .font(Theme.caption).foregroundStyle(Theme.secondary).multilineTextAlignment(.center)
+            }.frame(maxWidth: .infinity).padding(18).themedCard(18).accessibilityElement(children: .combine)
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Into").font(Theme.caption).foregroundStyle(Theme.secondary)
+                AddressEnds(address: depositAddress)
+            }.frame(maxWidth: .infinity, alignment: .leading).padding(14).themedCard(14)
+            Button { Task { await moveNFT(item) } } label: {
+                if busy { ProgressView() } else { Label(L10n.f("Move %@ to your wallet", title), systemImage: "arrow.down.to.line") }
+            }.buttonStyle(MintButtonStyle()).disabled(busy).accessibilityIdentifier("gift.moveNFT")
+            Text("The network fee comes from the card's NOID.").font(Theme.caption2).foregroundStyle(Theme.secondary)
+            Button("Cancel") { clearReview() }.font(Theme.subheadline).foregroundStyle(Theme.secondary).disabled(busy)
+        }
+    }
+    private func nftMovedView(_ id: String) -> some View {
+        VStack(spacing: 10) {
+            Image(systemName: "checkmark.circle.fill").font(.system(size: 56)).foregroundStyle(Theme.mint).accessibilityHidden(true)
+            Text(cardNFTName.map { L10n.f("%@ is on its way", "@" + $0) } ?? L10n.t("The NFT is on its way")).font(Theme.editorial(24)).multilineTextAlignment(.center)
+            Text("Once it confirms (about a minute), check the card again for anything left on it.").font(Theme.subheadline).foregroundStyle(Theme.secondary).multilineTextAlignment(.center)
+            Text(id).font(.system(.caption2, design: .monospaced)).foregroundStyle(Theme.secondary).lineLimit(1).truncationMode(.middle).textSelection(.enabled)
+            Button { nftMoved = nil; Task { await check() } } label: { Label("Check the card again", systemImage: "arrow.clockwise") }.buttonStyle(MintButtonStyle()).disabled(!canCheck)
+        }.frame(maxWidth: .infinity).padding(18).themedCard(18)
+    }
+
     private func done(_ id: String) -> some View {
         VStack(spacing: 10) {
             Image(systemName: "checkmark.circle.fill").font(.system(size: 64)).foregroundStyle(Theme.mint).accessibilityHidden(true)
@@ -355,7 +393,7 @@ struct GiftCardClaimView: View {
         let index = depositIndex ?? wallet.selectedIndex
         return wallet.accounts.first(where: { $0.index == index })?.address ?? wallet.address
     }
-    private func clearReview() { cardKey?.resetBytes(in: 0..<(cardKey?.count ?? 0)); cardKey = nil; plan = nil; review = nil; error = nil; note = nil }
+    private func clearReview() { cardKey?.resetBytes(in: 0..<(cardKey?.count ?? 0)); cardKey = nil; plan = nil; review = nil; error = nil; note = nil; cardNFTs = []; cardNFTName = nil; cardAddress = nil }
 
     /// Opens the card, then asks this phone's node for the exact claim (everything on the card, minus the fee).
     private func check() async {
@@ -383,6 +421,13 @@ struct GiftCardClaimView: View {
             guard AddressValidator.valid(card) else { throw AppFailure("That isn’t a valid gift card or paper wallet.") }
             guard card != own, !wallet.accounts.contains(where: { $0.address == card }) else { throw AppFailure("That key is this wallet’s own address. Only claim gift cards and paper wallets here.") }
             let directory = try PaymentStorage.directory(root: card).path
+            // NFTs on the card (a gifted @name) move first: sweeping the NOID would leave them without a fee coin.
+            let held = try await GiftCardNFTs.held(card: card, live: live)
+            if !held.isEmpty {
+                cardNFTs = held; cardAddress = card; cardKey = Data(key); cardNFTName = nil
+                if let first = held.first, NFTDetail.isNameNFT(first) { cardNFTName = await NFTDetail.verifiedName(first) }
+                return
+            }
             // A claim that was approved earlier but not delivered is finished with its identical saved payment.
             let saved = try await NativeCore.shared.call(["op": "payment_pending", "journal_directory": directory])
             if let entry = PendingLedger.entries(saved).first(where: { $0["state"] as? String == "authorized" }),
@@ -413,6 +458,20 @@ struct GiftCardClaimView: View {
         }
     }
 
+    /// Moves one NFT from the card to the chosen wallet: planned and reviewed on this phone, signed with the card's key.
+    private func moveNFT(_ item: NativeItem) async {
+        guard !busy, let key = cardKey, let card = cardAddress else { return }
+        busy = true; error = nil; defer { busy = false }
+        do {
+            _ = try await wallet.requireAuthentication(L10n.t("Move the NFT on this gift card"), fresh: true)
+            let own = depositAddress
+            guard !wallet.locked, AddressValidator.valid(own), own != card else { throw AppFailure("The wallet changed. Check the gift card again.") }
+            let id = try await GiftCardNFTs.move(item, card: card, to: own, key: key, node: node)
+            nftMoved = id; cardNFTs.removeFirst()
+        } catch is CancellationError {
+        } catch { self.error = error.localizedDescription }
+    }
+
     /// Approves with the app code or Face ID, signs with the card's key, and sends the claim.
     private func claim() async {
         guard !busy, let plan, let key = cardKey, let expected = review?["txid"] as? String, let card = plan["owner"] as? String else { return }
@@ -432,6 +491,55 @@ struct GiftCardClaimView: View {
             claimedAmount = Amounts.format(plan["amount_micronoid"] as? String ?? ""); claimed = expected; wipe()
         } catch is CancellationError {
         } catch { self.error = error.localizedDescription }
+    }
+}
+
+/// Build 141: NFTs on a gift card (website kit 0131 can mint an @name to a card). Found and moved on this phone only.
+@MainActor enum GiftCardNFTs {
+    /// The card's NFTs from this phone's own verified node. Nil-free: an unreadable state is an error, never "none".
+    static func held(card: String, live: LiveData) async throws -> [NativeItem] {
+        let holdings: (items: [NativeItem], collections: [NativeItem], height: UInt64, hash: String)
+        do { holdings = try await live.localHoldings(owner: card) }
+        catch {
+            // The node can't read NFTs yet. A card the names service says holds an @name waits; any other card claims as before.
+            if await namesServiceSaysHeld(card) { throw AppFailure("This card holds an @name. It moves first, so let this phone's node finish syncing, then check again.") }
+            return []
+        }
+        return holdings.items.filter { $0.type == "nft" && $0.text("owner") == card && $0.text("seller").isEmpty }
+            .sorted { NFTDetail.isNameNFT($0) && !NFTDetail.isNameNFT($1) }
+    }
+    private static func namesServiceSaysHeld(_ card: String) async -> Bool {
+        guard !NodeEndpoints.paranoid, let url = URL(string: "https://parano1dworld.com/api/names/by-address/" + card), !ParanoidNetwork.blocked(url),
+              let body = try? await NameResolver.shared.json(url) else { return false }
+        return (body["name"] as? String).map { !$0.isEmpty } ?? false
+    }
+    /// One `transfer_nft` from the card to `to`, checked against its review before the card's key signs it.
+    static func move(_ item: NativeItem, card: String, to: String, key: Data, node: DeviceNode) async throws -> String {
+        let request: [String: Any] = ["action": "transfer_nft", "collection_id": item.collection, "serial": item.text("serial"), "recipient": to]
+        let directory = try PaymentStorage.directory(root: card).path
+        let identity = try DeviceNodeBridge.call(["op": "chain_identity"])
+        guard let chain = identity["chain_id"] as? String, !chain.isEmpty else { throw AppFailure("Pinned chain identity unavailable.") }
+        let first = try await NativeCatchUp.verifiedParent(node: node, chain: chain, native: true, status: { _ in })
+        let (parent, plan) = try await NativeCatchUp.prepare(node: node, chain: chain, parent: first, status: { _ in }) { p in
+            try await node.paymentOperation(["op": "native_prepare", "owner": card, "account_index": 0, "expected_parent_hash": p, "request": request, "journal_directory": directory])
+        }
+        guard plan["owner"] as? String == card, let intent = plan["intent_id"] as? String else { throw AppFailure("The plan didn't match the gift card. Nothing was signed.") }
+        let operation: [String: Any] = ["native_plan": plan, "expected_request": request, "expected_chain": chain, "expected_parent_hash": parent, "maximum_fee_micronoid": "100000"]
+        let response = try await NativeCore.shared.call(["op": "review", "operation": operation])
+        guard let review = response["review"] as? [String: Any], let hash = response["review_hash"] as? String, !hash.isEmpty,
+              reviewMatches(review, item: item, to: to) else { throw AppFailure("The review didn't match this NFT and your wallet. Nothing was signed.") }
+        let signed = try await NativeCore.shared.call(["op": "authorize", "operation": operation, "approved_review_hash": hash, "account_index": 0, "journal_directory": directory], master: key)
+        guard signed["txid"] as? String == intent, let hex = signed["intent_hex"] as? String, !hex.isEmpty else { throw AppFailure("The signed move didn't match its review. Nothing was sent.") }
+        let submitted = try await node.paymentOperation(["op": "native_submit", "expected_txid": intent, "journal_directory": directory])
+        guard submitted["txid"] as? String == intent else { throw AppFailure("The move was signed but not sent yet. Check the gift card again to finish it.") }
+        return intent
+    }
+    /// The review must name this exact NFT and the claimer's wallet as the recipient.
+    static func reviewMatches(_ review: [String: Any], item: NativeItem, to: String) -> Bool {
+        guard review["recipient"] as? String == to else { return false }
+        if let serial = review["serial"] as? String ?? (review["serial"] as? NSNumber)?.stringValue, serial != item.text("serial") { return false }
+        if let collection = (review["collection_id"] as? String)?.lowercased(), collection != item.collection.lowercased() { return false }
+        return true
     }
 }
 

@@ -465,6 +465,33 @@ final class WalletLinkConvenienceTests: XCTestCase {
         XCTAssertEqual(earned.filter { $0.category == "collector" }.count, 1)
     }
 
+    @MainActor func testNFTCollectorAndTokenHolderBadges() {
+        let body: [String: Any] = ["ok": true, "ranks": ["nftCollector": "top50", "token:aa": ["bracket": "top250"], "token:bb": "top10", "token:cc": "top10"],
+                                   "tokenLabels": ["aa": "ONE", "bb": "Guardian", "cc": "<script>"]]
+        let r = NameBadges.parseRanks(body)
+        XCTAssertEqual(r.nft, "top50")
+        XCTAssertEqual(r.token?.label, "Guardian"); XCTAssertEqual(r.token?.bracket, "top10")
+        var f = NameBadges.Facts(name: "bcb"); f.nftCollectorBracket = r.nft; f.tokenHolder = r.token
+        let earned = NameBadges.earned(f)
+        let nft = earned.first { $0.id == "nft-collector" }!
+        XCTAssertEqual(nft.label, "NFT Collector · Top 50"); XCTAssertFalse(nft.optIn)
+        XCTAssertEqual(BadgeCopy.meaning(nft), "Top 50 by NFTs held"); XCTAssertEqual(BadgeCopy.artID(nft), "nft-collector-top50")
+        let token = earned.first { $0.id == "token-holder" }!
+        XCTAssertEqual(token.label, "Guardian Holder · Top 10"); XCTAssertTrue(token.optIn)
+        XCTAssertEqual(BadgeCopy.artID(token), "token-holder-top10")
+        XCTAssertTrue(NameBadges.visible(earned, records: [:]).contains { $0.id == "nft-collector" })
+        XCTAssertFalse(NameBadges.visible(earned, records: [:]).contains { $0.id == "token-holder" })
+        XCTAssertNil(NameBadges.parseRanks(["ranks": [:]]).nft)
+    }
+
+    @MainActor func testGiftCardNFTMoveReviewMustMatch() {
+        let item = NativeItem(fields: ["type": "nft", "collection_id": "abf6b83f460d38388ebb04499c82d081aba79f6d6aa97d089eb0ff569449ec23", "serial": "7", "owner": "o1card"])
+        XCTAssertTrue(GiftCardNFTs.reviewMatches(["recipient": "o1me", "serial": "7"], item: item, to: "o1me"))
+        XCTAssertFalse(GiftCardNFTs.reviewMatches(["recipient": "o1other", "serial": "7"], item: item, to: "o1me"))
+        XCTAssertFalse(GiftCardNFTs.reviewMatches(["recipient": "o1me", "serial": "8"], item: item, to: "o1me"))
+        XCTAssertFalse(GiftCardNFTs.reviewMatches(["serial": "7"], item: item, to: "o1me"))
+    }
+
     func testRecordsSaveAnswerBothShapes() {
         let flat: [String: Any] = ["ok": true, "id": "r5nfhqex6d5s", "payTo": "o1x", "amountMicro": "15084", "from": "o1y"]
         XCTAssertEqual(NameRecordsAnswer.request(flat)?["id"] as? String, "r5nfhqex6d5s")
