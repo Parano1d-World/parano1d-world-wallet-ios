@@ -293,7 +293,7 @@ enum GiftCardDesign: String, CaseIterable, Identifiable {
     var suggestedMessage: String {
         switch self {
         case .christmas: "Wishing you a wonderful year ahead."; case .holidays: "Warm wishes this season."; case .newyear: "Here’s to a great year."
-        case .birthday: "Hope it’s your best one yet."; case .thanks: "I really appreciate you."; case .congrats: "You earned it."
+        case .birthday: "Hope it’s your best one yet."; case .thanks: "I really appreciate you."; case .congrats: "You did it."
         case .love: "Thinking of you."; case .present: "A little something for you!"; case .halloween: "Treat yourself."
         case .graduation: "So proud of you, grad!"; case .arcade: "Coins for your next upgrade!"
         default: ""

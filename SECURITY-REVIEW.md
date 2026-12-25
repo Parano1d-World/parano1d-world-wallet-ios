@@ -1,4 +1,4 @@
-# Security review: Parano1d World Wallet 1.0.0 (build 143)
+# Security review: Parano1d World Wallet 1.0.0 (build 144)
 
 **Date:** 22 December 2026 · **Scope:** the source in this repository (App Store edition) and the Parano1d World alert service it can optionally use.
 
@@ -47,7 +47,7 @@ Without instant wallet alerts, nothing about your wallets is sent to the alert s
 
 ## What went wrong during this review, and what was done
 
-Problems found while preparing builds 36 to 143. Each was fixed before the build that carries it was released.
+Problems found while preparing builds 36 to 144. Each was fixed before the build that carries it was released.
 
 | Finding | Fix |
 | --- | --- |
