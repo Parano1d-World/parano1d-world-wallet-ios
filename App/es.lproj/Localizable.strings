@@ -4369,3 +4369,10 @@
 "Move the NFT on this gift card" = "Mover el NFT de esta tarjeta de regalo";
 "The NFT is still on its way to your wallet. Check the card again in a minute." = "El NFT aún va en camino a tu billetera. Revisa la tarjeta otra vez en un minuto.";
 "You did it." = "¡Lo lograste!";
+"This card holds a name or another NFT. It moves first, so let this phone's node finish syncing, then check again. Nothing was moved." = "Esta tarjeta contiene un nombre u otro NFT. Se mueve primero, así que deja que el nodo de este teléfono termine de sincronizar y revisa otra vez. No se movió nada.";
+"Couldn't check whether this card also holds a name or another NFT. Nothing was moved. Try again in a minute." = "No se pudo comprobar si esta tarjeta también contiene un nombre u otro NFT. No se movió nada. Inténtalo de nuevo en un minuto.";
+"The move was signed but not sent yet. Check the gift card again to finish it." = "El movimiento se firmó pero aún no se envió. Revisa la tarjeta de regalo otra vez para terminarlo.";
+"The plan didn't match the gift card. Nothing was signed." = "El plan no coincidía con la tarjeta de regalo. No se firmó nada.";
+"The review didn't match this NFT and your wallet. Nothing was signed." = "La revisión no coincidía con este NFT y tu billetera. No se firmó nada.";
+"The signed move didn't match its review. Nothing was sent." = "El movimiento firmado no coincidía con su revisión. No se envió nada.";
+"The wallet changed. Check the gift card again." = "La billetera cambió. Revisa la tarjeta de regalo otra vez.";

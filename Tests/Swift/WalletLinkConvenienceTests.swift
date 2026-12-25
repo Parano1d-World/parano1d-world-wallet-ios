@@ -484,6 +484,20 @@ final class WalletLinkConvenienceTests: XCTestCase {
         XCTAssertNil(NameBadges.parseRanks(["ranks": [:]]).nft)
     }
 
+    func testGiftCardNeverSweepsBlind() {
+        let ok: [String: Any] = ["ok": true, "address": "o1card", "assets": [[String: Any]](), "more": false, "unreadable": 0]
+        XCTAssertEqual(GiftCardNFTs.fallback(card: "o1card", holdings: ok, names: ["ok": true, "name": NSNull()]), .clear)
+        XCTAssertEqual(GiftCardNFTs.fallback(card: "o1card", holdings: ok, names: nil), .clear)
+        XCTAssertEqual(GiftCardNFTs.fallback(card: "o1card", holdings: nil, names: ["ok": true, "name": NSNull()]), .unknown)
+        XCTAssertEqual(GiftCardNFTs.fallback(card: "o1card", holdings: ok, names: ["name": "bcb"]), .holdsNFT)
+        var nft = ok; nft["assets"] = [["type": "nft"]]
+        XCTAssertEqual(GiftCardNFTs.fallback(card: "o1card", holdings: nft, names: nil), .holdsNFT)
+        var partial = ok; partial["more"] = true
+        XCTAssertEqual(GiftCardNFTs.fallback(card: "o1card", holdings: partial, names: nil), .unknown)
+        XCTAssertEqual(GiftCardNFTs.fallback(card: "o1other", holdings: ok, names: nil), .unknown)
+        XCTAssertEqual(GiftCardNFTs.fallback(card: "o1card", holdings: ["ok": true, "address": "o1card"], names: nil), .unknown)
+    }
+
     @MainActor func testGiftCardNFTMoveReviewMustMatch() {
         let item = NativeItem(fields: ["type": "nft", "collection_id": "abf6b83f460d38388ebb04499c82d081aba79f6d6aa97d089eb0ff569449ec23", "serial": "7", "owner": "o1card"])
         XCTAssertTrue(GiftCardNFTs.reviewMatches(["recipient": "o1me", "serial": "7"], item: item, to: "o1me"))

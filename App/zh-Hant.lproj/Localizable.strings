@@ -4369,3 +4369,10 @@
 "Move the NFT on this gift card" = "轉移此禮品卡上的 NFT";
 "The NFT is still on its way to your wallet. Check the card again in a minute." = "NFT 仍在轉入你的錢包。請一分鐘後再次檢查此卡。";
 "You did it." = "你做到了。";
+"This card holds a name or another NFT. It moves first, so let this phone's node finish syncing, then check again. Nothing was moved." = "此卡內有名字或其他 NFT。它會先轉移，請等本機節點同步完成後再檢查。未轉移任何內容。";
+"Couldn't check whether this card also holds a name or another NFT. Nothing was moved. Try again in a minute." = "無法檢查此卡是否還有名字或其他 NFT。未轉移任何內容。請一分鐘後再試。";
+"The move was signed but not sent yet. Check the gift card again to finish it." = "轉移已簽名但尚未發送。請再次檢查禮品卡以完成。";
+"The plan didn't match the gift card. Nothing was signed." = "方案與禮品卡不符。未簽名任何內容。";
+"The review didn't match this NFT and your wallet. Nothing was signed." = "審核與此 NFT 和你的錢包不符。未簽名任何內容。";
+"The signed move didn't match its review. Nothing was sent." = "已簽名的轉移與審核不符。未發送任何內容。";
+"The wallet changed. Check the gift card again." = "錢包已更改。請再次檢查禮品卡。";

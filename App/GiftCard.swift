@@ -505,17 +505,30 @@ struct GiftCardClaimView: View {
         let holdings: (items: [NativeItem], collections: [NativeItem], height: UInt64, hash: String)
         do { holdings = try await live.localHoldings(owner: card) }
         catch {
-            // The node can't read NFTs yet. A card the names service says holds an @name waits; any other card claims as before.
-            if await namesServiceSaysHeld(card) { throw AppFailure("This card holds an @name. It moves first, so let this phone's node finish syncing, then check again.") }
-            return []
+            // Build 145 (website reply 24 Dec: a names-service outage answers "no name"): when this phone's node can't
+            // read the card, the NOID is claimed only if the explorer's holdings for the card answer in full and list no
+            // NFT. Any NFT waits for the node; no clear answer stops the claim. It never sweeps blind.
+            switch fallback(card: card, holdings: await websiteJSON("explorer/holdings?id=" + card), names: await websiteJSON("names/by-address/" + card)) {
+            case .clear: return []
+            case .holdsNFT: throw AppFailure("This card holds a name or another NFT. It moves first, so let this phone's node finish syncing, then check again. Nothing was moved.")
+            case .unknown: throw AppFailure("Couldn't check whether this card also holds a name or another NFT. Nothing was moved. Try again in a minute.")
+            }
         }
         return holdings.items.filter { $0.type == "nft" && $0.text("owner") == card && $0.text("seller").isEmpty }
             .sorted { NFTDetail.isNameNFT($0) && !NFTDetail.isNameNFT($1) }
     }
-    private static func namesServiceSaysHeld(_ card: String) async -> Bool {
-        guard !NodeEndpoints.paranoid, let url = URL(string: "https://parano1dworld.com/api/names/by-address/" + card), !ParanoidNetwork.blocked(url),
-              let body = try? await NameResolver.shared.json(url) else { return false }
-        return (body["name"] as? String).map { !$0.isEmpty } ?? false
+    enum CardCheck { case clear, holdsNFT, unknown }
+    nonisolated static func fallback(card: String, holdings: [String: Any]?, names: [String: Any]?) -> CardCheck {
+        if let name = names?["name"] as? String, !name.isEmpty { return .holdsNFT }
+        guard let holdings, holdings["ok"] as? Bool == true, holdings["address"] as? String == card,
+              let assets = holdings["assets"] as? [[String: Any]] else { return .unknown }
+        if assets.contains(where: { $0["type"] as? String == "nft" }) { return .holdsNFT }
+        guard holdings["more"] as? Bool != true, (holdings["unreadable"] as? NSNumber)?.intValue ?? 0 == 0 else { return .unknown }
+        return .clear
+    }
+    private static func websiteJSON(_ path: String) async -> [String: Any]? {
+        guard !NodeEndpoints.paranoid, let url = URL(string: "https://parano1dworld.com/api/" + path) else { return nil }
+        return try? await NameResolver.shared.json(url)
     }
     /// One `transfer_nft` from the card to `to`, checked against its review before the card's key signs it.
     static func move(_ item: NativeItem, card: String, to: String, key: Data, node: DeviceNode) async throws -> String {
