@@ -383,6 +383,7 @@ struct RootView: View {
             var names:[String:String]=[:]
             for entry in all { names[entry.address]=entry.name }
             node.otherWalletNames = names; live.otherWalletNames = names
+            if !wallet.locked, !wallet.offlineMode { await NameCheck.recheckOwn(all.map(\.address)) }
         }
         // Build 40: opt-in instant wallet alerts. Keeps the alert service in line with the setting whenever the
         // wallet list, the lock state, the connection mode or the push token changes. Does nothing while the setting is

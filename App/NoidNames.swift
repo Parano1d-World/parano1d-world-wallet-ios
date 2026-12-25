@@ -185,6 +185,27 @@ enum NameCheck {
         if names.count > 500 { names = Dictionary(uniqueKeysWithValues: names.prefix(400).map { ($0.key, $0.value) }) }
         UserDefaults.standard.set(names, forKey: verifiedKey)
     }
+    /// Build 146 (owner 25 Dec: after a transfer the data must be the new holder's): the names shown for this phone's
+    /// own wallets are looked up again, at most every 10 minutes. A name that moved to another address, or no longer
+    /// exists, stops showing for the old wallet. No answer keeps what is shown.
+    static func recheckOwn(_ addresses: [String]) async {
+        let last = UserDefaults.standard.double(forKey: "names.recheckedAt.v1")
+        guard Date().timeIntervalSince1970 - last > 600 else { return }
+        UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: "names.recheckedAt.v1")
+        for address in addresses.prefix(40) {
+            guard let name = map(verifiedKey)[address] else { continue }
+            do {
+                let record = try await NameResolver.shared.lookup(name)
+                if stale(cachedFor: address, holder: record.holder) { drop(address: address, name: name) }
+            } catch NameResolver.Failure.notFound { drop(address: address, name: name) }
+            catch { continue }
+        }
+    }
+    static func stale(cachedFor address: String, holder: String) -> Bool { holder != address }
+    static func drop(address: String, name: String) {
+        var names = map(verifiedKey)
+        if names[address] == name { names[address] = nil; UserDefaults.standard.set(names, forKey: verifiedKey) }
+    }
     /// A name this phone itself confirmed for this address. Display only.
     static func name(for address: String) -> String? { migrateIfNeeded(); return map(verifiedKey)[address] }
     /// After this wallet burns a name: it no longer points anywhere.
@@ -305,5 +326,25 @@ struct NameLookupCard: View {
                 picture = UIImage(data: data)
             }
         } catch { problem = error.localizedDescription }
+    }
+}
+
+/// Build 146: tells the names service which wallet this phone's own node found a name NFT in (`POST /api/names/holder-seen`),
+/// so a transferred name gets its new holder at once. The service checks the chain itself; this only prompts it.
+/// Never in Parano1d mode; at most once every 10 minutes per name and address.
+@MainActor enum NameHolderSeen {
+    private static var sent: [String: Date] = [:]
+    static func due(_ key: String, now: Date = Date()) -> Bool { now.timeIntervalSince(sent[key] ?? .distantPast) > 600 }
+    static func report(name: String, address: String) async -> Bool {
+        let key = name + "|" + address
+        guard NameRules.typedName(name) == name, AddressValidator.valid(address), due(key), !NodeEndpoints.paranoid,
+              let url = URL(string: "https://parano1dworld.com/api/names/holder-seen"), !ParanoidNetwork.blocked(url) else { return false }
+        sent[key] = Date()
+        var request = URLRequest(url: url); request.httpMethod = "POST"; request.timeoutInterval = 10; request.httpShouldHandleCookies = false
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try? JSONSerialization.data(withJSONObject: ["name": name, "address": address])
+        let session = URLSession(configuration: .ephemeral, delegate: RejectRedirects(), delegateQueue: nil)
+        guard let (_, response) = try? await session.data(for: request) else { return false }
+        return (response as? HTTPURLResponse)?.statusCode == 200
     }
 }

@@ -165,8 +165,10 @@ struct ProfileStats: Equatable {
     var height: UInt64?
     var isEmpty: Bool { stakingRewards == nil && miningBlocks == nil && transactions == nil }
 
-    static func parse(_ body: [String: Any], name: String) -> ProfileStats? {
+    static func parse(_ body: [String: Any], name: String, holder: String? = nil) -> ProfileStats? {
         guard body["ok"] as? Bool == true, body["unavailable"] as? Bool != true, body["name"] as? String == name else { return nil }
+        // Build 146: stats the website worked out for another address (the name's previous holder) are not shown.
+        if let holder, let theirs = (body["holder"] as? String) ?? (body["address"] as? String), theirs != holder { return nil }
         func u(_ v: Any?) -> UInt64? { (v as? String).flatMap(UInt64.init) ?? (v as? NSNumber)?.uint64Value }
         func i(_ v: Any?) -> Int? { (v as? NSNumber).map { $0.intValue }.flatMap { $0 >= 0 && $0 < 10_000_000 ? $0 : nil } }
         var s = ProfileStats()
@@ -179,13 +181,13 @@ struct ProfileStats: Equatable {
         if let a = body["activity"] as? [String: Any] { s.transactions = i(a["transactions"]); s.daysActive = i(a["daysActive"]); s.walletAgeDays = i(a["walletAgeDays"]) }
         return s
     }
-    static func load(_ name: String) async -> ProfileStats? {
+    static func load(_ name: String, holder: String? = nil) async -> ProfileStats? {
         guard !NodeEndpoints.paranoid, let url = URL(string: "https://parano1dworld.com/api/names/profile/" + name), !ParanoidNetwork.blocked(url) else { return nil }
         var request = URLRequest(url: url); request.timeoutInterval = 10; request.httpShouldHandleCookies = false
         let session = URLSession(configuration: .ephemeral, delegate: RejectRedirects(), delegateQueue: nil)
         guard let (data, response) = try? await session.data(for: request), (response as? HTTPURLResponse)?.statusCode == 200, data.count < 64_000,
               let body = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
-        return parse(body, name: name)
+        return parse(body, name: name, holder: holder)
     }
     func noid(_ micro: UInt64) -> String { (rounded ? "≈ " : "") + (Amounts.format(String(micro)) ?? "0") + " NOID" }
 }
@@ -400,5 +402,74 @@ struct ShowcaseGrid: View {
                 }.buttonStyle(.plain)
             }
         }
+    }
+}
+
+/// Build 146 (owner 25 Dec: "when I share it looks terrible"): a link alone lets the other app crop the name's square
+/// art into a wide preview. The share now carries this 1200 x 628 card, drawn on the phone, with the link as its text.
+enum NameShareCard {
+    struct Content {
+        let name: String
+        let tier: String
+        let serial: String
+        let picture: UIImage?
+        let badges: [(label: String, art: UIImage?, tint: Color)]
+    }
+    static func line(tier: String, serial: String) -> String {
+        (tier.isEmpty ? "" : tier + " · ") + "Parano1d Names #" + serial
+    }
+    @MainActor static func render(name: String, tier: String, serial: String, picture: UIImage?, badges: [NameBadge], artwork: Bool) async -> UIImage? {
+        guard NameRules.typedName(name) == name else { return nil }
+        var shown: [(label: String, art: UIImage?, tint: Color)] = []
+        for b in badges.prefix(5) { shown.append((L10n.t(b.label), await BadgeArt.load(BadgeCopy.artID(b), allowed: artwork), BadgeCopy.frame(b))) }
+        let content = Content(name: name, tier: tier, serial: serial, picture: picture, badges: shown)
+        let renderer = ImageRenderer(content: NameShareCardView(content: content)
+            .frame(width: SocialCard.size.width, height: SocialCard.size.height).environment(\.colorScheme, .dark))
+        renderer.scale = 1
+        renderer.proposedSize = ProposedViewSize(SocialCard.size)
+        return renderer.uiImage
+    }
+}
+
+struct NameShareCardView: View {
+    let content: NameShareCard.Content
+    var body: some View {
+        ZStack {
+            SocialCard.background
+            RadialGradient(colors: [SocialCard.gold.opacity(0.20), .clear], center: .trailing, startRadius: 0, endRadius: 640)
+            RadialGradient(colors: [SocialCard.ring.opacity(0.14), .clear], center: .topLeading, startRadius: 0, endRadius: 560)
+            HStack(alignment: .center, spacing: 44) {
+                VStack(alignment: .leading, spacing: 0) {
+                    HStack(spacing: 14) {
+                        Image("Brand").resizable().scaledToFit().frame(width: 48, height: 48).clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+                        Text(verbatim: "PARANO1D WORLD").font(.system(size: 24, weight: .heavy)).tracking(1.5).foregroundStyle(.white)
+                    }
+                    Spacer(minLength: 16)
+                    Text(verbatim: "@" + content.name).font(.system(size: 104, weight: .heavy)).foregroundStyle(.white).lineLimit(1).minimumScaleFactor(0.35)
+                    Text(verbatim: NameShareCard.line(tier: content.tier, serial: content.serial))
+                        .font(.system(size: 30, weight: .semibold)).foregroundStyle(SocialCard.gold).lineLimit(1).minimumScaleFactor(0.6).padding(.top, 4)
+                    if !content.badges.isEmpty {
+                        HStack(alignment: .top, spacing: 18) {
+                            ForEach(Array(content.badges.enumerated()), id: \.offset) { _, b in
+                                VStack(spacing: 8) {
+                                    if let art = b.art { Image(uiImage: art).resizable().scaledToFit().frame(width: 84, height: 84) }
+                                    else { Circle().strokeBorder(b.tint, lineWidth: 4).background(Circle().fill(b.tint.opacity(0.18))).frame(width: 84, height: 84) }
+                                    Text(verbatim: b.label).font(.system(size: 17, weight: .bold)).foregroundStyle(.white)
+                                        .multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.7).frame(width: 112)
+                                }
+                            }
+                        }.padding(.top, 30)
+                    }
+                    Spacer(minLength: 16)
+                    Text(verbatim: "parano1dworld.com/@" + content.name).font(.system(size: 24, weight: .medium, design: .monospaced)).foregroundStyle(SocialCard.muted).lineLimit(1).minimumScaleFactor(0.6)
+                }.frame(maxWidth: .infinity, alignment: .leading)
+                Group {
+                    if let picture = content.picture { Image(uiImage: picture).resizable().scaledToFill() }
+                    else { ZStack { SocialCard.gold.opacity(0.14); Text(verbatim: "@").font(.system(size: 220, weight: .heavy)).foregroundStyle(SocialCard.gold) } }
+                }
+                .frame(width: 440, height: 440).clipShape(RoundedRectangle(cornerRadius: 36, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 36, style: .continuous).strokeBorder(SocialCard.gold.opacity(0.55), lineWidth: 3))
+            }.padding(.horizontal, 56).padding(.vertical, 44)
+        }.frame(width: SocialCard.size.width, height: SocialCard.size.height)
     }
 }

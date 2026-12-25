@@ -123,10 +123,18 @@ struct NFTDetail: View {
     static func verifiedName(_ item:NativeItem) async -> String? {
         guard isNameNFT(item),!NodeEndpoints.paranoid,
               let raw=try? await AssetMedia.shared.loadName(hash:item.text("metadata_hash").lowercased()),
-              let name=nameFromMetadata(raw),
-              let record=try? await NameResolver.shared.lookup(name),
-              record.serial==item.text("serial"),record.metadataHash.lowercased()==item.text("metadata_hash").lowercased() else {return nil}
-        return record.name
+              let name=nameFromMetadata(raw) else {return nil}
+        func matching() async -> NameRecord? {
+            guard let record=try? await NameResolver.shared.lookup(name),
+                  record.serial==item.text("serial"),record.metadataHash.lowercased()==item.text("metadata_hash").lowercased() else {return nil}
+            return record
+        }
+        let owner=item.text("owner")
+        var record=await matching()
+        // Build 146 (website kit 0135): after a transfer the names service has no holder on file, or still the old
+        // one, until the new wallet is seen. This phone's node found the NFT in `owner`, so it says so, then looks again.
+        if record?.holder != owner,item.text("seller").isEmpty,await NameHolderSeen.report(name:name,address:owner) {record=await matching()}
+        return record?.name
     }
     static func isNameNFT(_ item:NativeItem)->Bool {item.type=="nft" && item.collection.lowercased()==NameCheck.officialCollectionID}
     /// The metadata's name ("@neo", "neo" or "@neo · Parano1d Names") as a name, or nil.

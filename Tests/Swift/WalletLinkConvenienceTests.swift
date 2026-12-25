@@ -484,6 +484,27 @@ final class WalletLinkConvenienceTests: XCTestCase {
         XCTAssertNil(NameBadges.parseRanks(["ranks": [:]]).nft)
     }
 
+    @MainActor func testNameShareCardIsAWideCard() async {
+        XCTAssertEqual(NameShareCard.line(tier: "Legendary", serial: "1"), "Legendary · Parano1d Names #1")
+        XCTAssertEqual(NameShareCard.line(tier: "", serial: "7"), "Parano1d Names #7")
+        let badge = NameBadge(id: "legendary", category: "tier", label: "Legendary", icon: "crown.fill")
+        let card = await NameShareCard.render(name: "bcb", tier: "Legendary", serial: "1", picture: nil, badges: [badge], artwork: false)
+        XCTAssertEqual(card?.size, CGSize(width: 1200, height: 628))
+        let bad = await NameShareCard.render(name: "bad name", tier: "", serial: "1", picture: nil, badges: [], artwork: false)
+        XCTAssertNil(bad)
+    }
+
+    @MainActor func testATransferredNameShowsOnlyTheNewHoldersData() {
+        XCTAssertTrue(NameCheck.stale(cachedFor: "o1old", holder: "o1new"))
+        XCTAssertFalse(NameCheck.stale(cachedFor: "o1new", holder: "o1new"))
+        XCTAssertFalse(NameRecordsCheck.fromPreviousHolder(nil, holder: "o1new"))
+        let ok: [String: Any] = ["ok": true, "name": "bcb", "holder": "o1new", "activity": ["transactions": 5]]
+        XCTAssertEqual(ProfileStats.parse(ok, name: "bcb", holder: "o1new")?.transactions, 5)
+        XCTAssertNil(ProfileStats.parse(ok, name: "bcb", holder: "o1other"))
+        XCTAssertNotNil(ProfileStats.parse(["ok": true, "name": "bcb"], name: "bcb", holder: "o1new"))
+        XCTAssertTrue(NameHolderSeen.due("bcb|o1new"))
+    }
+
     func testGiftCardNeverSweepsBlind() {
         let ok: [String: Any] = ["ok": true, "address": "o1card", "assets": [[String: Any]](), "more": false, "unreadable": 0]
         XCTAssertEqual(GiftCardNFTs.fallback(card: "o1card", holdings: ok, names: ["ok": true, "name": NSNull()]), .clear)

@@ -324,6 +324,10 @@ extension NameResolver {
 
 @MainActor enum NameRecordsCheck {
     /// The proof payment came from `holder` and is in a block this phone has verified.
+    nonisolated static func fromPreviousHolder(_ proof: NameRecordsProof?, holder: String) -> Bool {
+        guard let proof else { return false }
+        return proof.from != holder
+    }
     static func proofOK(_ proof: NameRecordsProof?, holder: String, verifiedHeight: UInt64) async -> Bool {
         guard let proof, proof.from == holder,
               let body = await ExplorerClient.shared.transactionBody(proof.txid), let tx = body["tx"] as? [String: Any],
@@ -405,6 +409,7 @@ struct NameProfileView: View {
     @State private var rankHeight: UInt64?
     /// Build 136: the profile's stats blocks (only what the holder switched on) and Verify this profile.
     @State private var stats: ProfileStats?
+    @State private var sharing = false
     @State private var verifying = false
     private func short(_ a: String) -> String { String(a.prefix(9)) + "…" + String(a.suffix(6)) }
 
@@ -458,7 +463,9 @@ struct NameProfileView: View {
                         if let link = NameProfileLinks.share(v.record.name) { Link(destination: link) { ThemedLabel("Share a picture on the web", systemImage: "photo.on.rectangle") } }
                     }
                     Button { verifying = true } label: { ThemedLabel("Verify this profile", systemImage: "checkmark.seal") }
-                    ShareLink(item: URL(string: "https://parano1dworld.com/@" + v.record.name)!) { ThemedLabel("Share profile", systemImage: "square.and.arrow.up") }
+                    Button { Task { await shareProfile(v) } } label: {
+                        HStack { ThemedLabel("Share profile", systemImage: "square.and.arrow.up"); if sharing { Spacer(); ProgressView() } }
+                    }.disabled(sharing)
                 }.themedRow()
                 if v.address == wallet.address, ownNames.count > 1 {
                     Section {
@@ -555,6 +562,16 @@ struct NameProfileView: View {
             if let chatInvitation { NavigationStack { MessagingView(initialInvitation: chatInvitation).sheetDone() } }
         }
     }
+    /// Shares a card picture drawn on this phone plus the profile link (the link alone if the card can't be drawn).
+    private func shareProfile(_ v: VerifiedName) async {
+        guard !sharing, let link = URL(string: "https://parano1dworld.com/@" + v.record.name) else { return }
+        sharing = true; defer { sharing = false }
+        let hidden = stats?.isPrivate == true || NameBadges.choices(records.untouched).isPrivate
+        let list = hidden ? [] : NameBadges.visible(earned, records: records.untouched)
+        let card = await NameShareCard.render(name: v.record.name, tier: NameRules.tier(v.record.name), serial: v.record.serial,
+                                              picture: picture, badges: list, artwork: artwork && !wallet.offlineMode)
+        SocialCard.present(card.map { [$0, link] } ?? [link])
+    }
     /// Badges read from this phone's own checks only: the tier, the first 100 serials, and records proved.
     @ViewBuilder private func badges(_ v: VerifiedName) -> some View {
         let list = stats?.isPrivate == true ? [] : NameBadges.visible(earned, records: records.untouched)
@@ -623,15 +640,17 @@ struct NameProfileView: View {
             verified = v
             if artwork, !wallet.offlineMode, let hash = v.record.imageHash, let data = await NameResolver.shared.image(hash) { picture = UIImage(data: data) }
             guard let body = try? await NameResolver.shared.body(name), body["holder"] as? String == v.address else { return }
-            records = NameRecordSet(body["records"] as? [String: Any] ?? [:])
             let proof = NameRecordsProof(body["records_proof"])
+            // Build 146: records proved by a different address are the previous holder's. They are not shown, and the
+            // new holder's editor starts empty, so links, picture and showcase never carry over with the name.
+            records = NameRecordsCheck.fromPreviousHolder(proof, holder: v.address) ? NameRecordSet([:]) : NameRecordSet(body["records"] as? [String: Any] ?? [:])
             var proofOK = false
             if !records.isEmpty { proofOK = await NameRecordsCheck.proofOK(proof, holder: v.address, verifiedHeight: v.height) }
             proved = proofOK
             proofTx = proved ? proof?.txid : nil
             // "Message @name" only for a signed invitation whose address is the holder's.
             if proved, let chat = records.chat, let contact = try? await ConnectedContact.inspect(chat), contact.address == v.address { chatInvitation = chat }
-            stats = wallet.offlineMode ? nil : await ProfileStats.load(v.record.name)
+            stats = wallet.offlineMode ? nil : await ProfileStats.load(v.record.name, holder: v.address)
             await loadNameArt(v)
             await loadBadges(v)
             // The picture shows only while the holder still holds that NFT, re-checked here.

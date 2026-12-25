@@ -1,4 +1,4 @@
-# Security review: Parano1d World Wallet 1.0.0 (build 145)
+# Security review: Parano1d World Wallet 1.0.0 (build 146)
 
 **Date:** 22 December 2026 · **Scope:** the source in this repository (App Store edition) and the Parano1d World alert service it can optionally use.
 
@@ -8,7 +8,7 @@
 
 | Area | How it was checked | Result |
 | --- | --- | --- |
-| App behaviour | The full XCTest suite (`Scripts/test-public.sh`) | 358 tests, 0 failures |
+| App behaviour | The full XCTest suite (`Scripts/test-public.sh`) | 360 tests, 0 failures |
 | Wallet core and on-device node | `cargo test --locked` for `Node/` and `Native/` | Node: 62 tests, 0 failures, run on the same planner files in the publisher's test edition for this build (the stake planning change below). Wallet core: 69 tests, 0 failures, including the stake lock checks and the trade receipt checks (shared test vectors). A dependency advisory gate (`Scripts/audit-deps.sh`) runs first and passed. The wallet core's tests run as part of every build |
 | Verifier additions | Verifier tests for the sealed verification record and the asset State guard | passed |
 | Live chain | A fresh sync from an empty folder, a second sync on saved data, and a peer-only balance check, all against mainnet | passed (see "What went wrong during this review") |
@@ -47,7 +47,7 @@ Without instant wallet alerts, nothing about your wallets is sent to the alert s
 
 ## What went wrong during this review, and what was done
 
-Problems found while preparing builds 36 to 145. Each was fixed before the build that carries it was released.
+Problems found while preparing builds 36 to 146. Each was fixed before the build that carries it was released.
 
 | Finding | Fix |
 | --- | --- |
@@ -65,6 +65,7 @@ Problems found while preparing builds 36 to 145. Each was fixed before the build
 | An expired swap could have been called "didn't go through" from a guess | It is decided only from this phone's verified coins: the swap's own funding inputs must all still be unspent at a verified block after its window and finality. If another swap or payment used any of the same coins, it stays undecided |
 | Explain called a filled DEX swap "Not on the chain", because a swap's history entry is its order, which is never itself a block transaction | Explain now says when an ID is this phone's swap order. When the phone has found and checked the trade that filled it, that trade is shown; otherwise the order is shown as completed, waiting or expired from the phone's own record. Display only |
 | A linked site's request that arrived while the app was locked failed at once | It now waits up to 2 minutes on the lock screen, which names the site; after unlocking, the same review and Face ID or app code are needed. Quiet reads (balance, accounts) still answer "locked" at once. Timeout or offline mode answers 4100 with a plain message |
+| After a name moved to another wallet, the old holder's records could still show on its profile, and the old wallet kept showing the name; sharing a profile sent only a link, which other apps crop badly | Records whose proof payment came from a different address than the current holder are not shown, and the editor starts empty. Stats the website reports for another address are dropped. Names shown for this phone's own wallets are looked up again (at most every 10 minutes) and stop showing once the name has another holder or no longer exists. Badges were already worked out from the current holder's address. When this phone's node finds a name NFT in a wallet the names service doesn't list as its holder, the app tells the service that name and public address (never in Parano1d mode; at most every 10 minutes), and the service checks the chain itself. Share profile now sends a 1200 x 628 card drawn on the phone (name, tier, serial, shown badges; nothing for a private profile) with the link. Display only |
 | When this phone's node couldn't read a gift card's NFTs, the claim trusted the names service saying "no name", which an outage also answers; the card's NOID could then be claimed, leaving an NFT with nothing to pay its fee | The NOID is now claimed in that case only if the explorer's holdings for the card answer in full (right address, complete list, nothing unreadable) and list no NFT. Any NFT waits for the phone's own node. No clear answer, or Parano1d mode, stops the claim: nothing is moved |
 | A wallet that was emptied kept its last saved balance on the Wallets page, because the background check refused a wallet with no coins to prove | The check now reports 0 only after every coin this phone last proved for that wallet is proven, at the same verified block, to be spent or owned by someone else, and no other source lists a coin for it. The proof must not be older than the saved coins. A node cannot hide a coin the phone already knew about. Nothing is signed; public addresses only |
 | With more than 9 wallets, only the first 8 were kept in step with the open wallet; wallets under the phone's other keys were checked only when opened | After the open wallet verifies, the wallets checked longest ago go first (8 per pass), so every wallet gets its turn. Wallets of the phone's other keys that aren't hidden are included. Public addresses only; no key is used. Unchanged: Fast mode only (in Parano1d mode each wallet is still read on its own), at most once a minute per wallet, paused during a payment. A gift card NFT that was just moved is not offered again while it confirms |
