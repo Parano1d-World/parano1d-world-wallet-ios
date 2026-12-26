@@ -559,7 +559,7 @@ struct NameProfileView: View {
             if let v = verified { NavigationStack { NameRecordsEditor(name: v.record.name, holder: v.address, current: records, badges: earned, startPrimary: editingPrimary) } }
         }
         .onChange(of: editingPrimary) { _, on in if on { editing = true } }
-        .onChange(of: editing) { _, open in if !open { editingPrimary = false } }
+        .onChange(of: editing) { _, open in if !open { editingPrimary = false; Task { await load() } } }
         .sheet(isPresented: $verifying) {
             if let v = verified { NavigationStack { VerifyProfileSheet(name: v.record.name, holder: v.address, serial: v.record.serial, proofTx: proofTx, proved: proved, avatar: records.avatar).sheetDone() } }
         }
@@ -771,6 +771,8 @@ struct NameRecordsEditor: View {
     @State private var problem: String?
     @State private var sending = false
     @State private var proof: (id: String, payTo: String, amount: String)?
+    /// Build 148: the last save needed no payment.
+    @State private var savedFree = false
     @State private var status: String?
     @State private var started = false
 
@@ -853,8 +855,13 @@ struct NameRecordsEditor: View {
                     if let status { Text(status).font(Theme.caption).foregroundStyle(Theme.secondary) }
                 }.themedRow()
             } else {
-                Button { Task { await save() } } label: { Text(sending ? "Preparing…" : "Save records").frame(maxWidth: .infinity) }
-                    .buttonStyle(MintButtonStyle()).disabled(sending || holder != wallet.address).themedRow()
+                Section {
+                    Button { Task { await save() } } label: { Text(sending ? "Preparing…" : "Save records").frame(maxWidth: .infinity) }
+                        .buttonStyle(MintButtonStyle()).disabled(sending || holder != wallet.address)
+                    if savedFree { Label("Saved. No payment was needed.", systemImage: "checkmark.circle.fill").font(Theme.caption).foregroundStyle(Theme.mint) }
+                } footer: {
+                    Text("Changes to what your profile shows save without a payment once this phone is approved for your wallet. Payment addresses, your primary name, e-mail and the chat invitation still need the 0.01 NOID proof.")
+                }.themedRow()
             }
         }
         .navigationTitle("Records for @" + name).navigationBarTitleDisplayMode(.inline)
@@ -955,9 +962,29 @@ struct NameRecordsEditor: View {
             problem = L10n.t("Name lookups are off in Parano1d mode. Use the address instead."); return
         }
         sending = true; defer { sending = false }
+        savedFree = false
+        // Build 148: a save that changes only what the profile shows needs no payment.
+        let payload = set.payload()
+        if !NameDisplay.needsProof(new: payload, current: current.payload()), let key = NameDisplay.deviceKey(for: holder, create: true) {
+            var outcome = await NameDisplay.save(name: name, address: holder, key: key, records: payload)
+            if outcome == .needsLink {
+                do {
+                    let context = try await wallet.requireAuthentication(L10n.t("Approve this phone for your profile. Nothing is sent."), fresh: true)
+                    try await NameDisplay.link(address: holder, key: key, context: context)
+                    outcome = await NameDisplay.save(name: name, address: holder, key: key, records: payload)
+                } catch is CancellationError { return }
+                catch { problem = error.localizedDescription; return }
+            }
+            switch outcome {
+            case .saved: savedFree = true; return
+            case .needsLink: problem = L10n.t("This phone couldn't be approved for your profile. Nothing was saved."); return
+            case .failed(let text): problem = text; return
+            case .needsProof: break   // falls through to the proof payment
+            }
+        }
         var request = URLRequest(url: url); request.httpMethod = "POST"; request.timeoutInterval = 15
         request.setValue("application/json", forHTTPHeaderField: "Content-Type"); request.setValue("application/json", forHTTPHeaderField: "Accept")
-        request.httpBody = try? JSONSerialization.data(withJSONObject: ["name": name, "holder": holder, "records": set.payload()])
+        request.httpBody = try? JSONSerialization.data(withJSONObject: ["name": name, "holder": holder, "records": payload])
         let session = URLSession(configuration: .ephemeral, delegate: RejectRedirects(), delegateQueue: nil)
         guard let (data, response) = try? await session.data(for: request), let body = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             problem = L10n.t("Names can't be looked up right now. Try again shortly."); return

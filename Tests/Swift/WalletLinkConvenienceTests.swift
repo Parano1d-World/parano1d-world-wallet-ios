@@ -1,4 +1,5 @@
 import XCTest
+import CryptoKit
 import UIKit
 @testable import Paranoid
 
@@ -508,6 +509,66 @@ final class WalletLinkConvenienceTests: XCTestCase {
         XCTAssertNil(ProfileStats.parse(ok, name: "bcb", holder: "o1other"))
         XCTAssertNotNil(ProfileStats.parse(["ok": true, "name": "bcb"], name: "bcb", holder: "o1new"))
         XCTAssertTrue(NameHolderSeen.due("bcb|o1new"))
+    }
+
+    /// Website vectors (names-device-approval-vectors.json, 25 Dec 2026): free display saves.
+    func testFreeDisplaySaveSplitAndSignature() throws {
+        let records: [String: Any] = ["description": "gm", "links": [["label": "Site", "url": "https://example.com"]], "addresses": ["btc": "x"], "primary": true,
+                                      "profile": ["show": ["nfts", "names"], "private": true, "hideAddress": true], "somethingNew": 1]
+        let display = NameDisplay.displayPart(records), paid = NameDisplay.paidPart(records)
+        XCTAssertEqual(Set(display.keys), ["description", "links", "profile"])
+        XCTAssertEqual(Set((display["profile"] as? [String: Any] ?? [:]).keys), ["show", "hideAddress"])
+        XCTAssertEqual(Set(paid.keys), ["addresses", "primary", "profile", "somethingNew"])
+        XCTAssertEqual(Set((paid["profile"] as? [String: Any] ?? [:]).keys), ["private"])
+        var changedBio = records; changedBio["description"] = "hello"
+        XCTAssertFalse(NameDisplay.needsProof(new: changedBio, current: records))
+        var changedPay = records; changedPay["addresses"] = ["btc": "y"]
+        XCTAssertTrue(NameDisplay.needsProof(new: changedPay, current: records))
+        var wentPublic = records; wentPublic["profile"] = ["show": ["nfts"]]
+        XCTAssertTrue(NameDisplay.needsProof(new: wentPublic, current: records))
+
+        let json = "{\"description\":\"gm\",\"profile\":{\"show\":[\"nfts\",\"names\"]}}"
+        XCTAssertEqual(NameDisplay.sha256Hex(json), "9774d04acd58fb01949284349991625a3091fe5b3c07c42d16f19ab25808a6a4")
+        let message = NameDisplay.message(name: "vector", at: 1798200000000, json: json)
+        XCTAssertEqual(message, "parano1d-world:name-display:vector:1798200000000:9774d04acd58fb01949284349991625a3091fe5b3c07c42d16f19ab25808a6a4")
+        let key = try Curve25519.Signing.PrivateKey(rawRepresentation: Data(repeating: 0x11, count: 32))
+        XCTAssertEqual(NameDisplay.hex(key.publicKey.rawRepresentation), "d04ab232742bb4ab3a1368bd4615e4e6d0224ab71a016baf8520a332c9778737")
+        let sig = "c2214776c1bbcb9d80370198c38a7e1e7d3fc34591fc69d19b9d0547ed9212270ef1de609eabe56d9765c71c5094f841978af30c8e142c95999258f2acaa0b08"
+        var bytes = Data(); var i = sig.startIndex
+        while i < sig.endIndex { let j = sig.index(i, offsetBy: 2); bytes.append(UInt8(sig[i..<j], radix: 16)!); i = j }
+        XCTAssertTrue(key.publicKey.isValidSignature(bytes, for: Data(message.utf8)))
+        // The app's own body: the document it signs is exactly the string it sends.
+        let body = try XCTUnwrap(NameDisplay.body(name: "vector", address: "o1x", key: key, at: 1798200000000, records: ["description": "gm", "profile": ["show": ["nfts", "names"]]]))
+        XCTAssertEqual(body["json"] as? String, json)
+        let mine = try XCTUnwrap(body["sig"] as? String)
+        var mineBytes = Data(); i = mine.startIndex
+        while i < mine.endIndex { let j = mine.index(i, offsetBy: 2); mineBytes.append(UInt8(mine[i..<j], radix: 16)!); i = j }
+        XCTAssertTrue(key.publicKey.isValidSignature(mineBytes, for: Data(message.utf8)))
+
+        XCTAssertEqual(NameDisplay.outcome(status: 200, body: ["ok": true, "saved": true]), .saved)
+        XCTAssertEqual(NameDisplay.outcome(status: 401, body: ["code": "link"]), .needsLink)
+        XCTAssertEqual(NameDisplay.outcome(status: 400, body: ["code": "needs-proof"]), .needsProof)
+        XCTAssertEqual(NameDisplay.outcome(status: 404, body: [:]), .needsProof)
+        XCTAssertEqual(NameDisplay.outcome(status: 405, body: [:]), .needsProof)
+        if case .failed = NameDisplay.outcome(status: 403, body: [:]) {} else { XCTFail("403 must not save") }
+        if case .failed = NameDisplay.outcome(status: 200, body: ["ok": true]) {} else { XCTFail("200 without saved must not count") }
+    }
+
+    /// Website vector A: the wallet core's device-approval proof has the website's exact page bytes and txid.
+    func testWalletProofMatchesTheWebsiteVector() async throws {
+        try XCTSkipUnless(NativeCore.available, "Native core required")
+        let address = "o15crrzk2cwvmfsfngnnl9xc64jmnm9lxwa4en4653rj44w6xz76vshvt9ln"
+        let device = "d04ab232742bb4ab3a1368bd4615e4e6d0224ab71a016baf8520a332c9778737"
+        let request: [String: Any] = ["op": "wallet_proof", "device_key": device, "account_index": 0, "expected_address": address]
+        let out = try await NativeCore.shared.call(request, master: Data(repeating: 0x5a, count: 32))
+        XCTAssertEqual(out["address"] as? String, address)
+        XCTAssertEqual(out["message"] as? String, "parano1d-world:inbox-key:\(address):\(device)")
+        XCTAssertEqual(out["anchor_hex"] as? String, "3d5425b94e5851ff222dff1961683dcfe57b91e6f434488dd3b9cb0c95a5c3b0")
+        XCTAssertEqual(out["txid"] as? String, "68b2cf60fa437d9397593ddc3338ae7a01e1eb3201bd4ec3297da579503dd0da")
+        let pages = try XCTUnwrap(out["pages_hex"] as? String)
+        XCTAssertEqual(pages.count, 646); XCTAssertTrue(pages.hasPrefix("3d5425b94e5851ff222dff1961683dcfe57b91e6f434488dd3b9cb0c95a5c3b0")); XCTAssertTrue(pages.hasSuffix("010d00"))
+        var wrong = request; wrong["expected_address"] = "o1other"
+        do { _ = try await NativeCore.shared.call(wrong, master: Data(repeating: 0x5a, count: 32)); XCTFail("must refuse another wallet") } catch {}
     }
 
     func testGiftCardNeverSweepsBlind() {

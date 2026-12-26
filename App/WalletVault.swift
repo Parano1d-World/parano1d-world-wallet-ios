@@ -365,6 +365,14 @@ actor WalletVault {
         input["journal_directory"]=try ColdWallet.signingDirectory(reviewID:review).path
         return try await core.call(input,master:record.master)
     }
+    /// Build 148: a wallet proof that approves one device key for the names service. The core builds the message from
+    /// this wallet's own address and signs a payment that can't be mined; nothing is journaled or sent.
+    func walletProof(deviceKey:String,context:LAContext) async throws -> [String:Any] {
+        try enter();defer{busy=false}
+        guard let record=try read(context),record.recoveryVerified else{throw AppFailure("Complete recovery verification first.")}
+        let selected=try await accountSummary(record)
+        return try await core.call(["op":"wallet_proof","device_key":deviceKey,"account_index":selected.selectedIndex,"expected_address":selected.address],master:record.master)
+    }
     func authorizeNative(_ request:[String:Any],context:LAContext) async throws -> [String:Any] {
         try enter();defer{busy=false}
         guard let record=try read(context),record.recoveryVerified else{throw AppFailure("Complete recovery verification first.")}

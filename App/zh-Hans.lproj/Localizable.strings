@@ -4379,3 +4379,13 @@
 "Payment details proved on chain" = "付款信息已在链上证明";
 "Payment details proved by a payment from the holder's wallet" = "付款信息已由持有人钱包的一笔付款证明";
 "The holder set this name's payment details with a payment from the wallet that holds the name. This phone checks that payment on the chain. What the profile shows can be changed without a payment." = "持有人通过持有该名字的钱包付款设置了此名字的付款信息。本机会在链上检查这笔付款。资料显示的内容无需付款即可更改。";
+"Saved. No payment was needed." = "已保存。无需付款。";
+"Changes to what your profile shows save without a payment once this phone is approved for your wallet. Payment addresses, your primary name, e-mail and the chat invitation still need the 0.01 NOID proof." = "此手机获你的钱包批准后，更改资料显示的内容无需付款即可保存。付款地址、主要名字、邮箱和聊天邀请仍需 0.01 NOID 证明。";
+"Approve this phone for your profile. Nothing is sent." = "批准此手机用于你的资料。不会发送任何内容。";
+"This phone couldn't be approved for your profile. Nothing was saved." = "无法批准此手机用于你的资料。未保存任何内容。";
+"The names service's answer couldn't be checked. Nothing was saved." = "无法检查名字服务的回答。未保存任何内容。";
+"This wallet doesn't hold that name any more." = "此钱包已不再持有该名字。";
+"Too many saves in the last hour. Try again later." = "过去一小时内保存次数过多。请稍后再试。";
+"The names service couldn't check the holder. Try again in a minute." = "名字服务无法检查持有人。请一分钟后再试。";
+"The approval couldn't be checked. Nothing was sent." = "无法检查批准。未发送任何内容。";
+"The names service didn't accept this phone's approval." = "名字服务未接受此手机的批准。";

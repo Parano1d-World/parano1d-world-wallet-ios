@@ -12,6 +12,7 @@ use noid_poseidon2b::native::compression::Poseidon2bSponge;
 mod messaging;
 mod payment_journal;
 mod payment;
+mod wallet_proof;
 mod stake_lock;
 mod trade_received;
 
@@ -40,6 +41,7 @@ fn run(input: &[u8], secret: Option<&[u8]>) -> Result<Value,String> {
     // Build 94: the shared engine's verified "tokens received" ops (pure; no keys, no network).
     if let Some(result)=trade_received::run(&request) { return result; }
     match request["op"].as_str() {
+        Some("wallet_proof")=>wallet_proof::run(&request,secret),
         Some("payment_inspect")=>payment::inspect_signed(request["intent_hex"].as_str().ok_or("Missing payment intent")?),
         Some("payment_review"|"payment_authorize")=>payment::run(&request,secret),
         Some("payment_cancel_preparing")=>{

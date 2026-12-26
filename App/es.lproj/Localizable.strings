@@ -4379,3 +4379,13 @@
 "Payment details proved on chain" = "Datos de pago probados en la cadena";
 "Payment details proved by a payment from the holder's wallet" = "Datos de pago probados con un pago desde la billetera del titular";
 "The holder set this name's payment details with a payment from the wallet that holds the name. This phone checks that payment on the chain. What the profile shows can be changed without a payment." = "El titular fijó los datos de pago de este nombre con un pago desde la billetera que lo tiene. Este teléfono comprueba ese pago en la cadena. Lo que muestra el perfil se puede cambiar sin pagar.";
+"Saved. No payment was needed." = "Guardado. No hizo falta ningún pago.";
+"Changes to what your profile shows save without a payment once this phone is approved for your wallet. Payment addresses, your primary name, e-mail and the chat invitation still need the 0.01 NOID proof." = "Los cambios en lo que muestra tu perfil se guardan sin pago una vez que este teléfono está aprobado para tu billetera. Las direcciones de pago, tu nombre principal, el correo y la invitación de chat aún requieren la prueba de 0.01 NOID.";
+"Approve this phone for your profile. Nothing is sent." = "Aprueba este teléfono para tu perfil. No se envía nada.";
+"This phone couldn't be approved for your profile. Nothing was saved." = "No se pudo aprobar este teléfono para tu perfil. No se guardó nada.";
+"The names service's answer couldn't be checked. Nothing was saved." = "No se pudo comprobar la respuesta del servicio de nombres. No se guardó nada.";
+"This wallet doesn't hold that name any more." = "Esta billetera ya no tiene ese nombre.";
+"Too many saves in the last hour. Try again later." = "Demasiados guardados en la última hora. Inténtalo más tarde.";
+"The names service couldn't check the holder. Try again in a minute." = "El servicio de nombres no pudo comprobar al titular. Inténtalo de nuevo en un minuto.";
+"The approval couldn't be checked. Nothing was sent." = "No se pudo comprobar la aprobación. No se envió nada.";
+"The names service didn't accept this phone's approval." = "El servicio de nombres no aceptó la aprobación de este teléfono.";
