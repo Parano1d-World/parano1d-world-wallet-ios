@@ -512,6 +512,26 @@ final class WalletLinkConvenienceTests: XCTestCase {
     }
 
     /// Website vectors (names-device-approval-vectors.json, 25 Dec 2026): free display saves.
+    func testSocialPageReloadsAndComparesFullWeeks() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        func due(_ w: String?, _ ago: TimeInterval?) -> Bool { SocialFeed.due(loadedWindow: w, loadedAt: ago.map { now.addingTimeInterval(-$0) }, window: "7d", now: now) }
+        XCTAssertTrue(due(nil, nil)); XCTAssertTrue(due("7d", 3 * 86_400)); XCTAssertTrue(due("30d", 5)); XCTAssertTrue(due("7d", -500))
+        XCTAssertFalse(due("7d", 30))
+        XCTAssertNotNil(SocialFeed.time("2026-12-28T01:58:00.123Z")); XCTAssertNotNil(SocialFeed.time("2026-12-28T01:58:00Z")); XCTAssertNil(SocialFeed.time("today"))
+        XCTAssertNil(SocialVoice(["handle": "v1", "series": ["likes": [Int](repeating: 5, count: 7)]])?.weekOnWeek)
+        let full = SocialVoice(["handle": "v1", "series": ["likes": [Int](repeating: 1, count: 7) + [Int](repeating: 5, count: 7)]])?.weekOnWeek
+        XCTAssertEqual(full?.now, 35); XCTAssertEqual(full?.before, 7)
+        let site = SocialVoice(["handle": "v1", "rise": ["now": 40, "before": 12]])?.weekOnWeek
+        XCTAssertEqual(site?.now, 40); XCTAssertEqual(site?.before, 12)
+    }
+    func testSlowNamesServiceIsNeverNotRegistered() {
+        func answer(_ type: String?, _ text: String) -> NameResolver.Failure { NameResolver.missing(contentType: type, body: Data(text.utf8)) }
+        XCTAssertEqual(answer("application/json", #"{"ok":false,"error":"Unknown endpoint"}"#), .unavailable)
+        XCTAssertEqual(answer("application/json; charset=utf-8", #"{"ok":false,"error":"This name is not registered."}"#), .notFound)
+        XCTAssertEqual(answer("application/json", #"{"ok":false}"#), .unavailable)
+        XCTAssertEqual(answer("text/html", "<html>404</html>"), .unavailable)
+        XCTAssertEqual(answer(nil, #"{"ok":false,"error":"This name is not registered."}"#), .unavailable)
+    }
     func testFreeDisplaySaveSplitAndSignature() throws {
         let records: [String: Any] = ["description": "gm", "links": [["label": "Site", "url": "https://example.com"]], "addresses": ["btc": "x"], "primary": true,
                                       "profile": ["show": ["nfts", "names"], "private": true, "hideAddress": true], "somethingNew": 1]

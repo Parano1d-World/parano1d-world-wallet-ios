@@ -76,6 +76,15 @@ actor NameResolver {
     private let session = URLSession(configuration: .ephemeral, delegate: RejectRedirects(), delegateQueue: nil)
     private var images: [String: Data] = [:]
     enum Failure: Error { case notFound, unavailable, blocked }
+    /// What a 404 means. The site's second node has no names service and answers "Unknown endpoint" in JSON when the
+    /// first is slow (website finding, 27 Dec). That is "ask again", never "no one holds this name".
+    static func missing(contentType: String?, body: Data) -> Failure {
+        guard (contentType ?? "").lowercased().contains("application/json"),
+              let json = try? JSONSerialization.jsonObject(with: body) as? [String: Any],
+              let error = json["error"] as? String, !error.isEmpty,
+              !error.lowercased().contains("unknown endpoint") else { return .unavailable }
+        return .notFound
+    }
     /// Looks up one name the person typed. Sends only the name, never this wallet's address.
     func lookup(_ name: String) async throws -> NameRecord {
         guard let url = URL(string: "https://parano1dworld.com/api/names/" + name) else { throw Failure.unavailable }
@@ -86,9 +95,7 @@ actor NameResolver {
         // A 404 means "not registered" only when the resolver itself answered in JSON. An HTML 404
         // (site outage, 19 Dec) is treated as offline, never as "no one holds this name".
         if http.statusCode == 404 {
-            let json = (http.value(forHTTPHeaderField: "Content-Type") ?? "").lowercased().contains("application/json")
-                && (try? JSONSerialization.jsonObject(with: data)) is [String: Any]
-            throw json ? Failure.notFound : Failure.unavailable
+            throw Self.missing(contentType: http.value(forHTTPHeaderField: "Content-Type"), body: data)
         }
         guard http.statusCode == 200, data.count < 64 * 1024,
               let body = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw Failure.unavailable }

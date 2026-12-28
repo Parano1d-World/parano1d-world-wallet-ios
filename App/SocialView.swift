@@ -32,6 +32,8 @@ struct SocialVoice: Identifiable {
     let days: [Int], hasAvatar: Bool
     /// Per-day posts, likes, reposts and replies in the selected range (oldest first).
     let series: [String: [Int]]
+    /// Influence in the last 7 days and the 7 before, from the site. Nil until it has both weeks in full.
+    let rise: (now: Int, before: Int)?
     var engagement: Int { likes + reposts + replies + quotes }
     var profile: URL? { SocialFeed.profileURL(handle) }
     /// The website's influence score: likes + 2 × reposts + 2 × quotes + 1.5 × replies + 3 × posts.
@@ -59,6 +61,15 @@ struct SocialVoice: Identifiable {
         var sr: [String: [Int]] = [:]
         for (k, v) in (d["series"] as? [String: Any] ?? [:]) where ["posts", "likes", "reposts", "replies"].contains(k) { sr[k] = (v as? [Int] ?? []).suffix(400).map { $0 } }
         series = sr
+        if let r = d["rise"] as? [String: Any], let now = (r["now"] as? NSNumber)?.intValue, let before = (r["before"] as? NSNumber)?.intValue { rise = (now, before) } else { rise = nil }
+    }
+    /// This week against the week before: the site's own numbers, or the days on screen when they cover both weeks.
+    /// Seven days alone would make everyone's week before look like 0.
+    var weekOnWeek: (now: Int, before: Int)? {
+        if let rise { return rise }
+        let daily = dailyInfluence
+        guard daily.count >= 14 else { return nil }
+        return (daily.suffix(7).reduce(0, +), daily.dropLast(7).suffix(7).reduce(0, +))
     }
     func value(_ metric: String) -> Int {
         switch metric { case "likes": return likes; case "reposts": return reposts; case "replies": return replies
@@ -129,9 +140,29 @@ struct SocialAccount: Identifiable {
     @Published private(set) var hasPrevious = false
     @Published private(set) var sample = false
     @Published private(set) var updated: String?
+    var updatedAt: Date? { updated.flatMap(Self.time) }
+    nonisolated static func time(_ text: String) -> Date? {
+        let precise = ISO8601DateFormatter(); precise.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return precise.date(from: text) ?? ISO8601DateFormatter().date(from: text)
+    }
     @Published private(set) var error: String?
     @Published private(set) var loading = false
     private(set) var hasData = false
+    /// The range and time of the last load that worked. A tab left open for days must not keep its first day's page.
+    private var loadedWindow: String?
+    private var loadedAt: Date?
+    nonisolated static func due(loadedWindow: String?, loadedAt: Date?, window: String, now: Date) -> Bool {
+        guard let loadedAt, loadedWindow == window else { return true }
+        let age = now.timeIntervalSince(loadedAt)
+        return age > 60 || age < 0
+    }
+    /// Runs while the page is on screen: loads when due, then every 5 minutes, as the website does.
+    func keepFresh(window: String) async {
+        while !Task.isCancelled {
+            if Self.due(loadedWindow: loadedWindow, loadedAt: loadedAt, window: window, now: Date()) { await load(window: window, sort: "reposts") }
+            try? await Task.sleep(nanoseconds: 300_000_000_000)
+        }
+    }
 
     /// The API's field name for the project's own accounts' posts. It is a data key, not shown wording, so it is spelled
     /// out of parts to keep the neutral-wording check (which scans string literals) about what people see.
@@ -178,6 +209,7 @@ struct SocialAccount: Identifiable {
             return
         }
         apply(body)
+        loadedWindow = window; loadedAt = Date()
     }
 
     private func apply(_ body: [String: Any]) {
@@ -301,6 +333,7 @@ struct SocialView: View {
     @State private var tapClears = false
     @Environment(\.openURL) private var openURL
     @Environment(\.walletTabActive) private var tabActive
+    @Environment(\.scenePhase) private var scenePhase
     private var hidden: Set<String> { Set(hiddenRaw.split(separator: ",").map(String.init)) }
     private func hide(_ handle: String) { var h = hidden; h.insert(handle.lowercased()); hiddenRaw = h.sorted().joined(separator: ",") }
     private func visible(_ posts: [SocialPost]) -> [SocialPost] { posts.filter { !hidden.contains($0.handle.lowercased()) } }
@@ -341,7 +374,11 @@ struct SocialView: View {
         .coordinateSpace(name: "socialScroll")
         .onPreferenceChange(SocialScrollOffset.self) { y in scrolled(y) }
         .refreshable { await feed.load(window: window, sort: "reposts") }
-        .task(id: window) { await feed.load(window: window, sort: "reposts") }
+        // The main tabs stay alive, so this restarts on coming back to the tab or the app, and stops when either is left.
+        .task(id: "\(window)-\(tabActive)-\(scenePhase == .active)") {
+            guard tabActive, scenePhase == .active else { return }
+            await feed.keepFresh(window: window)
+        }
         .onChange(of: tabActive) { _, active in if !active { showTabBar() } }
         .onDisappear { showTabBar() }
         .sheet(item: $profile) { voice in
@@ -365,6 +402,7 @@ struct SocialView: View {
             }
             Text("The people, posts and topics behind $NOID on X. Community activity only: not advice, and it predicts nothing.")
                 .font(Theme.subheadline).foregroundStyle(Theme.secondary)
+            if let at = feed.updatedAt { Text(L10n.f("Updated %@", at.formatted(date: .abbreviated, time: .shortened))).font(Theme.caption).foregroundStyle(Theme.secondary) }
             if feed.sample { Text("Sample data").font(Theme.caption.weight(.semibold)).foregroundStyle(.orange) }
             Menu {
                 Picker("Period", selection: $window) {
@@ -816,7 +854,7 @@ struct SocialView: View {
 
     private var officialAccounts: some View {
         panel {
-            sectionTitle("Official accounts", "checkmark.seal")
+            sectionTitle("From the project accounts", "person.2")
             ForEach(feed.accounts) { account in
                 Button { open(SocialFeed.profileURL(account.handle)) } label: {
                     HStack(spacing: 10) {
@@ -860,10 +898,8 @@ struct SocialView: View {
 
     /// Accounts whose influence grew most against the week before (from each person's daily numbers).
     @ViewBuilder private var rising: some View {
-        let rows: [SocialRise] = byInfluence.map { v in
-            let daily = v.dailyInfluence
-            return SocialRise(voice: v, now: daily.suffix(7).reduce(0, +), before: daily.dropLast(7).suffix(7).reduce(0, +))
-        }.filter { $0.now > $0.before }.sorted { ($0.now - $0.before) > ($1.now - $1.before) }
+        let compared: [SocialRise] = byInfluence.compactMap { v in v.weekOnWeek.map { SocialRise(voice: v, now: $0.now, before: $0.before) } }
+        let rows = compared.filter { $0.now > $0.before }.sorted { ($0.now - $0.before) > ($1.now - $1.before) }
         if !rows.isEmpty {
             panel {
                 sectionTitle("Rising this week", "waveform.path.ecg")
@@ -885,6 +921,11 @@ struct SocialView: View {
                         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Pulse.stroke))
                     }.buttonStyle(.plain)
                 }
+            }
+        } else if compared.isEmpty, !feed.voices.isEmpty, window != "1d" {
+            panel {
+                sectionTitle("Rising this week", "waveform.path.ecg")
+                Text("There isn't enough history yet to compare two weeks.").font(Theme.caption).foregroundStyle(Theme.secondary)
             }
         }
     }

@@ -316,7 +316,7 @@ extension NameResolver {
         let session = URLSession(configuration: .ephemeral, delegate: RejectRedirects(), delegateQueue: nil)
         guard let (data, response) = try? await session.data(for: request), let http = response as? HTTPURLResponse else { throw Failure.unavailable }
         let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
-        if http.statusCode == 404 { throw json != nil && (http.value(forHTTPHeaderField: "Content-Type") ?? "").lowercased().contains("application/json") ? Failure.notFound : Failure.unavailable }
+        if http.statusCode == 404 { throw Self.missing(contentType: http.value(forHTTPHeaderField: "Content-Type"), body: data) }
         guard http.statusCode == 200, data.count < 128 * 1024, let json else { throw Failure.unavailable }
         return json
     }

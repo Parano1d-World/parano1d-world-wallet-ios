@@ -3640,7 +3640,7 @@
 "Likes" = "Me gusta";
 "Reposts" = "Reposts";
 "Voices" = "Voces";
-"Official accounts" = "Cuentas oficiales";
+"From the project accounts" = "De las cuentas del proyecto";
 "Top posts" = "Publicaciones destacadas";
 "Top voices" = "Voces principales";
 "Posts per day" = "Publicaciones por día";
@@ -4389,3 +4389,5 @@
 "The names service couldn't check the holder. Try again in a minute." = "El servicio de nombres no pudo comprobar al titular. Inténtalo de nuevo en un minuto.";
 "The approval couldn't be checked. Nothing was sent." = "No se pudo comprobar la aprobación. No se envió nada.";
 "The names service didn't accept this phone's approval." = "El servicio de nombres no aceptó la aprobación de este teléfono.";
+"Updated %@" = "Actualizado: %@";
+"There isn't enough history yet to compare two weeks." = "Aún no hay suficiente historial para comparar dos semanas.";

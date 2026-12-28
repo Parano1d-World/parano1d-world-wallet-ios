@@ -3640,7 +3640,7 @@
 "Likes" = "按讚";
 "Reposts" = "轉發";
 "Voices" = "發言者";
-"Official accounts" = "官方帳號";
+"From the project accounts" = "來自專案帳號";
 "Top posts" = "熱門貼文";
 "Top voices" = "活躍發言者";
 "Posts per day" = "每日貼文";
@@ -4389,3 +4389,5 @@
 "The names service couldn't check the holder. Try again in a minute." = "名字服務無法檢查持有人。請一分鐘後再試。";
 "The approval couldn't be checked. Nothing was sent." = "無法檢查批准。未發送任何內容。";
 "The names service didn't accept this phone's approval." = "名字服務未接受此手機的批准。";
+"Updated %@" = "更新於 %@";
+"There isn't enough history yet to compare two weeks." = "歷史資料還不夠，暫時無法比較兩週。";

@@ -3640,7 +3640,7 @@
 "Likes" = "点赞";
 "Reposts" = "转发";
 "Voices" = "发言者";
-"Official accounts" = "官方账号";
+"From the project accounts" = "来自项目账号";
 "Top posts" = "热门帖子";
 "Top voices" = "活跃发言者";
 "Posts per day" = "每日帖子";
@@ -4389,3 +4389,5 @@
 "The names service couldn't check the holder. Try again in a minute." = "名字服务无法检查持有人。请一分钟后再试。";
 "The approval couldn't be checked. Nothing was sent." = "无法检查批准。未发送任何内容。";
 "The names service didn't accept this phone's approval." = "名字服务未接受此手机的批准。";
+"Updated %@" = "更新于 %@";
+"There isn't enough history yet to compare two weeks." = "历史数据还不够，暂时无法比较两周。";
