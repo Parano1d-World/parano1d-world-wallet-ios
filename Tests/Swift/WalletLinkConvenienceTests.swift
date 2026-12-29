@@ -515,6 +515,7 @@ final class WalletLinkConvenienceTests: XCTestCase {
     @MainActor func testSocialSectionOpensAtItsFirstRow() {
         XCTAssertTrue(SocialView.startsAtTop(offset: -1800)); XCTAssertTrue(SocialView.startsAtTop(offset: -41))
         XCTAssertFalse(SocialView.startsAtTop(offset: 0)); XCTAssertFalse(SocialView.startsAtTop(offset: 60))
+        XCTAssertEqual(SocialView.settleDelays.first, 0); XCTAssertGreaterThan(SocialView.settleDelays.count, 1)
     }
     func testSocialPageReloadsAndComparesFullWeeks() {
         let now = Date(timeIntervalSince1970: 1_800_000_000)

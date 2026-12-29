@@ -1,6 +1,6 @@
-# Security review: Parano1d World Wallet 1.0.0 (build 150)
+# Security review: Parano1d World Wallet 1.0.0 (build 151)
 
-**Date:** 28 December 2026 · **Scope:** the source in this repository (App Store edition) and the Parano1d World alert service it can optionally use.
+**Date:** 29 December 2026 · **Scope:** the source in this repository (App Store edition) and the Parano1d World alert service it can optionally use.
 
 **What this is, and what it is not.** This is the publisher's own review, written by the team that builds the wallet. It is not an independent third-party audit, and it should not be read as one. It is published so that anyone can check the claims against the code. If you find something wrong, see `SECURITY.md`.
 
@@ -47,11 +47,11 @@ Without instant wallet alerts, nothing about your wallets is sent to the alert s
 
 ## What went wrong during this review, and what was done
 
-Problems found while preparing builds 36 to 150. Each was fixed before the build that carries it was released.
+Problems found while preparing builds 36 to 151. Each was fixed before the build that carries it was released.
 
 | Finding | Fix |
 | --- | --- |
-| Opening a section of the Social page from lower down kept the old scroll position, so a list could open half way down | A section opened from lower down now starts at its first row |
+| Opening a section of the Social page from lower down kept the old scroll position, so a list could open half way down | A section opened from lower down now starts at its first row (build 151 makes this work when the page is scrolled far down) |
 | Some error messages on the transaction review screen showed only in English | They are translated into Spanish, Simplified Chinese and Traditional Chinese; the checks behind them are unchanged |
 | When the names service was slow, a backup server's "unknown endpoint" answer was read as "no one holds this name", and could remove the wallet's own name from display | Only an answer from the names service itself counts as "not registered". Anything else says names can't be looked up right now, and nothing is removed |
 | The Social page could stay on old data for days without saying so | It reloads when you return to it and every 5 minutes on screen, and shows when its data was updated |

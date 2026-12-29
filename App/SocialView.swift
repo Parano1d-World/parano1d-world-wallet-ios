@@ -358,9 +358,11 @@ struct SocialView: View {
         ScrollViewReader { proxy in
         ScrollView {
             GeometryReader { g in Color.clear.preference(key: SocialScrollOffset.self, value: g.frame(in: .named("socialScroll")).minY) }.frame(height: 0)
+            // Build 151: the heading and the marker sit outside the lazy stack, so the marker always exists to scroll to
+            // (inside it, the marker was dropped once scrolled away and the jump did nothing).
+            header.padding(.horizontal, 16).padding(.top, 8).frame(maxWidth: .infinity, alignment: .leading)
+            Color.clear.frame(height: 1).id(Self.sectionTop).accessibilityHidden(true)
             LazyVStack(alignment: .leading, spacing: 16, pinnedViews: [.sectionHeaders]) {
-                header.padding(.horizontal, 16)
-                Color.clear.frame(height: 1).padding(.bottom, -16).id(Self.sectionTop).accessibilityHidden(true)
                 Section {
                     VStack(alignment: .leading, spacing: 18) {
                         switch part {
@@ -373,15 +375,17 @@ struct SocialView: View {
                         aboutData
                     }.padding(.horizontal, 16)
                 } header: { sectionBar }
-            }.padding(.vertical, 8)
+            }.padding(.bottom, 8)
         }
         .coordinateSpace(name: "socialScroll")
         .onPreferenceChange(SocialScrollOffset.self) { y in scrolled(y) }
         .onChange(of: part) { _, _ in
             guard Self.startsAtTop(offset: lastOffset) else { return }
             proxy.scrollTo(Self.sectionTop, anchor: .top)
-            // Once more after the new section is laid out: its height differs from the one that was on screen.
-            DispatchQueue.main.async { proxy.scrollTo(Self.sectionTop, anchor: .top) }
+            // Again once the new section is laid out: its height differs from the one that was on screen.
+            for delay in Self.settleDelays {
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay) { proxy.scrollTo(Self.sectionTop, anchor: .top) }
+            }
         }
         }
         .refreshable { await feed.load(window: window, sort: "reposts") }
@@ -1048,6 +1052,8 @@ struct SocialView: View {
     }
     /// Near the top of the page the heading stays in view; anywhere lower, a new section starts from its first row.
     static func startsAtTop(offset: CGFloat) -> Bool { offset < -40 }
+    /// When the jump to the first row is repeated after a section change (seconds).
+    static let settleDelays: [TimeInterval] = [0, 0.05, 0.25]
     private func showTabBar() {
         if TabBarAutoHide.shared.hidden { withAnimation(.easeInOut(duration: 0.2)) { TabBarAutoHide.shared.hidden = false } }
     }
