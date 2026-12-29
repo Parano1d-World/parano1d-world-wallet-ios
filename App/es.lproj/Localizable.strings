@@ -4391,3 +4391,16 @@
 "The names service didn't accept this phone's approval." = "El servicio de nombres no aceptó la aprobación de este teléfono.";
 "Updated %@" = "Actualizado: %@";
 "There isn't enough history yet to compare two weeks." = "Aún no hay suficiente historial para comparar dos semanas.";
+"Couldn't check the latest block. Review again." = "No se pudo comprobar el último bloque. Revisa de nuevo.";
+"Couldn't check the latest block. Try again in a moment." = "No se pudo comprobar el último bloque. Inténtalo de nuevo en un momento.";
+"Missing pinned chain. Review again." = "Falta la cadena fijada. Revisa de nuevo.";
+"Pinned chain identity unavailable." = "La identidad de la cadena fijada no está disponible.";
+"Plan belongs to another wallet." = "El plan pertenece a otra billetera.";
+"Submission identity mismatch. Saved authorization retained; check settlement before retrying." = "La identidad del envío no coincide. La autorización guardada se conserva; comprueba la liquidación antes de reintentar.";
+"The native verifier returned an incomplete review. No authorization was started. Retry preparation." = "El verificador nativo devolvió una revisión incompleta. No se inició ninguna autorización. Reintenta la preparación.";
+"The signing result did not match the reviewed transaction. Nothing was submitted from this screen. Check saved authorization in Send before retrying." = "El resultado de la firma no coincide con la transacción revisada. No se envió nada desde esta pantalla. Comprueba la autorización guardada en Enviar antes de reintentar.";
+"The verified seller differs from the NFT you selected. Refresh and review again." = "El vendedor verificado no coincide con el NFT que elegiste. Actualiza y revisa de nuevo.";
+"This gateway has transaction submission disabled." = "Esta pasarela tiene desactivado el envío de transacciones.";
+"Any saved authorization remains available in Send." = "Cualquier autorización guardada sigue disponible en Enviar.";
+"No authorization was started." = "No se inició ninguna autorización.";
+"Get a new price" = "Obtener un precio nuevo";

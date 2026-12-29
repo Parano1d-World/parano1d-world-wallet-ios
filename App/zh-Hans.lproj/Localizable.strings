@@ -4391,3 +4391,16 @@
 "The names service didn't accept this phone's approval." = "名字服务未接受此手机的批准。";
 "Updated %@" = "更新于 %@";
 "There isn't enough history yet to compare two weeks." = "历史数据还不够，暂时无法比较两周。";
+"Couldn't check the latest block. Review again." = "无法检查最新区块。请重新审核。";
+"Couldn't check the latest block. Try again in a moment." = "无法检查最新区块。请稍后再试。";
+"Missing pinned chain. Review again." = "缺少固定的链。请重新审核。";
+"Pinned chain identity unavailable." = "固定的链标识不可用。";
+"Plan belongs to another wallet." = "该计划属于另一个钱包。";
+"Submission identity mismatch. Saved authorization retained; check settlement before retrying." = "提交标识不一致。已保存的授权仍保留；重试前请先检查结算。";
+"The native verifier returned an incomplete review. No authorization was started. Retry preparation." = "本机验证器返回的审核不完整。未开始任何授权。请重试准备。";
+"The signing result did not match the reviewed transaction. Nothing was submitted from this screen. Check saved authorization in Send before retrying." = "签名结果与已审核的交易不一致。此屏幕未提交任何内容。重试前请在“发送”中检查已保存的授权。";
+"The verified seller differs from the NFT you selected. Refresh and review again." = "已验证的卖家与你选择的 NFT 不一致。请刷新后重新审核。";
+"This gateway has transaction submission disabled." = "此网关已停用交易提交。";
+"Any saved authorization remains available in Send." = "任何已保存的授权仍可在“发送”中使用。";
+"No authorization was started." = "未开始任何授权。";
+"Get a new price" = "获取新价格";

@@ -352,11 +352,15 @@ struct SocialView: View {
         switch sort { case "reposts": return "Reposts"; case "likes": return "Likes"; case "posts": return "Posts"; case "replies": return "Replies"; default: return "Influence" }
     }
 
+    /// Just above the section bar: opening a section from lower down starts at its first row, not where the last one was left.
+    private static let sectionTop = "social.section.top"
     var body: some View {
+        ScrollViewReader { proxy in
         ScrollView {
             GeometryReader { g in Color.clear.preference(key: SocialScrollOffset.self, value: g.frame(in: .named("socialScroll")).minY) }.frame(height: 0)
             LazyVStack(alignment: .leading, spacing: 16, pinnedViews: [.sectionHeaders]) {
                 header.padding(.horizontal, 16)
+                Color.clear.frame(height: 1).padding(.bottom, -16).id(Self.sectionTop).accessibilityHidden(true)
                 Section {
                     VStack(alignment: .leading, spacing: 18) {
                         switch part {
@@ -373,6 +377,13 @@ struct SocialView: View {
         }
         .coordinateSpace(name: "socialScroll")
         .onPreferenceChange(SocialScrollOffset.self) { y in scrolled(y) }
+        .onChange(of: part) { _, _ in
+            guard Self.startsAtTop(offset: lastOffset) else { return }
+            proxy.scrollTo(Self.sectionTop, anchor: .top)
+            // Once more after the new section is laid out: its height differs from the one that was on screen.
+            DispatchQueue.main.async { proxy.scrollTo(Self.sectionTop, anchor: .top) }
+        }
+        }
         .refreshable { await feed.load(window: window, sort: "reposts") }
         // The main tabs stay alive, so this restarts on coming back to the tab or the app, and stops when either is left.
         .task(id: "\(window)-\(tabActive)-\(scenePhase == .active)") {
@@ -432,7 +443,7 @@ struct SocialView: View {
     private var sectionBar: some View {
         HStack(spacing: 4) {
             ForEach(Part.allCases) { item in
-                Button { withAnimation(.easeOut(duration: 0.15)) { part = item } } label: {
+                Button { part = item } label: {
                     VStack(spacing: 4) {
                         Image(systemName: item.icon).font(.system(size: 15, weight: .semibold))
                         Text(L10n.t(item.title)).font(.system(size: 11, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.8)
@@ -758,7 +769,7 @@ struct SocialView: View {
                     if index < min(limit ?? people.count, people.count) - 1 { Divider().opacity(0.4) }
                 }
                 if let limit, people.count > limit {
-                    Button { withAnimation { part = .influencers } } label: {
+                    Button { part = .influencers } label: {
                         Text(L10n.f("View all %@ influencers", "\(people.count)")).font(Theme.subheadline.weight(.semibold)).frame(maxWidth: .infinity).frame(height: 42)
                             .foregroundStyle(Pulse.green).background(Pulse.green.opacity(0.10), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                             .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Pulse.green.opacity(0.4)))
@@ -800,7 +811,7 @@ struct SocialView: View {
         let posts = visible(feed.top)
         if !posts.isEmpty {
             panel {
-                sectionTitle("Top $NOID posts", "flame", trailing: limit == nil ? nil : "View all") { withAnimation { part = .posts } }
+                sectionTitle("Top $NOID posts", "flame", trailing: limit == nil ? nil : "View all") { part = .posts }
                 ForEach(Array(posts.prefix(limit ?? posts.count).enumerated()), id: \.element.id) { index, post in
                     if index == 0 || limit == nil { fullPost(post) } else { compactPost(post) }
                     if index < min(limit ?? posts.count, posts.count) - 1 { Divider().opacity(0.4) }
@@ -1035,6 +1046,8 @@ struct SocialView: View {
         if y > -60 || delta > 14 { showTabBar() }
         else if delta < -14, !TabBarAutoHide.shared.hidden { withAnimation(.easeInOut(duration: 0.2)) { TabBarAutoHide.shared.hidden = true } }
     }
+    /// Near the top of the page the heading stays in view; anywhere lower, a new section starts from its first row.
+    static func startsAtTop(offset: CGFloat) -> Bool { offset < -40 }
     private func showTabBar() {
         if TabBarAutoHide.shared.hidden { withAnimation(.easeInOut(duration: 0.2)) { TabBarAutoHide.shared.hidden = false } }
     }

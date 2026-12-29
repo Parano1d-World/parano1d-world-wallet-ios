@@ -1,6 +1,6 @@
-# Security review: Parano1d World Wallet 1.0.0 (build 149)
+# Security review: Parano1d World Wallet 1.0.0 (build 150)
 
-**Date:** 27 December 2026 · **Scope:** the source in this repository (App Store edition) and the Parano1d World alert service it can optionally use.
+**Date:** 28 December 2026 · **Scope:** the source in this repository (App Store edition) and the Parano1d World alert service it can optionally use.
 
 **What this is, and what it is not.** This is the publisher's own review, written by the team that builds the wallet. It is not an independent third-party audit, and it should not be read as one. It is published so that anyone can check the claims against the code. If you find something wrong, see `SECURITY.md`.
 
@@ -8,7 +8,7 @@
 
 | Area | How it was checked | Result |
 | --- | --- | --- |
-| App behaviour | The full XCTest suite (`Scripts/test-public.sh`) | 364 tests, 0 failures |
+| App behaviour | The full XCTest suite (`Scripts/test-public.sh`) | 365 tests, 0 failures |
 | Wallet core and on-device node | `cargo test --locked` for `Node/` and `Native/` | Node: 62 tests, 0 failures, run on the same planner files in the publisher's test edition for this build (the stake planning change below). Wallet core: 69 tests, 0 failures, including the stake lock checks and the trade receipt checks (shared test vectors). A dependency advisory gate (`Scripts/audit-deps.sh`) runs first and passed. The wallet core's tests run as part of every build |
 | Verifier additions | Verifier tests for the sealed verification record and the asset State guard | passed |
 | Live chain | A fresh sync from an empty folder, a second sync on saved data, and a peer-only balance check, all against mainnet | passed (see "What went wrong during this review") |
@@ -47,10 +47,12 @@ Without instant wallet alerts, nothing about your wallets is sent to the alert s
 
 ## What went wrong during this review, and what was done
 
-Problems found while preparing builds 36 to 149. Each was fixed before the build that carries it was released.
+Problems found while preparing builds 36 to 150. Each was fixed before the build that carries it was released.
 
 | Finding | Fix |
 | --- | --- |
+| Opening a section of the Social page from lower down kept the old scroll position, so a list could open half way down | A section opened from lower down now starts at its first row |
+| Some error messages on the transaction review screen showed only in English | They are translated into Spanish, Simplified Chinese and Traditional Chinese; the checks behind them are unchanged |
 | When the names service was slow, a backup server's "unknown endpoint" answer was read as "no one holds this name", and could remove the wallet's own name from display | Only an answer from the names service itself counts as "not registered". Anything else says names can't be looked up right now, and nothing is removed |
 | The Social page could stay on old data for days without saying so | It reloads when you return to it and every 5 minutes on screen, and shows when its data was updated |
 | NFT pictures from a second source could have been trusted without checks | Only files of the official Parano1d Names collection may come from our names service when the main art server has none, and they get exactly the same hash, format and size checks |

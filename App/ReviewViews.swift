@@ -292,7 +292,7 @@ struct OperationReview:View {
             }
             if let error {
                 Text(L10n.t(error)).foregroundStyle(.orange)
-                if checked==nil {Button(isTrade ? "Get a new price" : "Retry preparation"){Task{await prepare()}}.buttonStyle(MintButtonStyle()).disabled(working || wallet.locked || wallet.offlineMode)}
+                if checked==nil {Button(L10n.t(isTrade ? "Get a new price" : "Retry preparation")){Task{await prepare()}}.buttonStyle(MintButtonStyle()).disabled(working || wallet.locked || wallet.offlineMode)}
             }
             if let status {Text(L10n.t(status))}
             if let submittedID { TransactionExplorerLink(transactionID:submittedID) }
@@ -505,7 +505,7 @@ struct OperationReview:View {
                 if let stake {SendOutcome.finish(L10n.f("Staked %@ · confirming",stake.amountLabel(name:TokenNames.name(stake.asset))));dismiss()}
                 else if ["transfer_nft","transfer_token"].contains(action ?? "") {SendOutcome.finish("Sent "+(item ?? "item")+" · confirming");dismiss()}
                 onSubmitted?(signID)
-            }catch{if active(token){self.error=error.localizedDescription+(self.operation==nil ? " Any saved authorization remains available in Send." : " No authorization was started.")}}
+            }catch{if active(token){self.error=L10n.t(error.localizedDescription)+" "+L10n.t(self.operation==nil ? "Any saved authorization remains available in Send." : "No authorization was started.")}}
         }
     }
 }

@@ -512,6 +512,10 @@ final class WalletLinkConvenienceTests: XCTestCase {
     }
 
     /// Website vectors (names-device-approval-vectors.json, 25 Dec 2026): free display saves.
+    @MainActor func testSocialSectionOpensAtItsFirstRow() {
+        XCTAssertTrue(SocialView.startsAtTop(offset: -1800)); XCTAssertTrue(SocialView.startsAtTop(offset: -41))
+        XCTAssertFalse(SocialView.startsAtTop(offset: 0)); XCTAssertFalse(SocialView.startsAtTop(offset: 60))
+    }
     func testSocialPageReloadsAndComparesFullWeeks() {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         func due(_ w: String?, _ ago: TimeInterval?) -> Bool { SocialFeed.due(loadedWindow: w, loadedAt: ago.map { now.addingTimeInterval(-$0) }, window: "7d", now: now) }
