@@ -17,7 +17,7 @@ enum ParanoidNetwork {
         case "tradedata.parano1d.org": return true
         case "parano1d-scan.com", "www.parano1d-scan.com": return path.hasPrefix("/api")
         case "parano1dworld.com", "www.parano1dworld.com":
-            return path.hasPrefix("/api/explorer/") && !["/api/explorer/price", "/api/explorer/status", "/api/explorer/social"].contains(path) // social: public posts only, nothing about this wallet
+            return path.hasPrefix("/api/explorer/") && !["/api/explorer/price", "/api/explorer/status", "/api/explorer/social", "/api/explorer/network", "/api/explorer/blocks", "/api/explorer/txs", "/api/explorer/block"].contains(path) // social: public posts; network, blocks, txs, block: the same public chain pages for everyone
         default: return false
         }
     }

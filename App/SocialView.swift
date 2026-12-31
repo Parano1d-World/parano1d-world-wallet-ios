@@ -1243,33 +1243,6 @@ struct SocialAvatar: View {
     }
 }
 
-/// Explorer tab: look up a transaction or an address in the Parano1d World explorer.
-struct ExplorerLookupView: View {
-    @State private var text = ""
-    @Environment(\.openURL) private var openURL
-    private var trimmed: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
-    private var isTransaction: Bool { trimmed.count == 64 && trimmed.allSatisfy(\.isHexDigit) }
-    private var isAddress: Bool { AddressValidator.valid(trimmed) }
-    var body: some View {
-        Form {
-            Section {
-                TextField("Transaction ID or address", text: $text).textInputAutocapitalization(.never).autocorrectionDisabled()
-                    .font(.system(.body, design: .monospaced))
-                Button("Look up") {
-                    ForegroundScene.closeKeyboard()
-                    if isTransaction { Task { openURL(await ExplorerPages.transaction(trimmed.lowercased())) } }
-                    else if isAddress { openURL(ExplorerPages.address(trimmed)) }
-                }.disabled(!isTransaction && !isAddress)
-            } footer: { Text("Opens the explorer in your browser. Looking up an address tells that website which address you looked at.") }
-            // Build 115: what a transaction did, in plain words.
-            if isTransaction {
-                Section { NavigationLink { TransactionExplainView(txid: trimmed.lowercased()) } label: { Label("Explain this transaction", systemImage: "lightbulb") } }
-            }
-            Section { NavigationLink { ReceiptLookupView(scope: .all) } label: { Label("Verify a receipt on this phone", systemImage: "checkmark.seal") } }
-        }.navigationTitle("Explorer")
-    }
-}
-
 /// Contacts tab: connected contacts, with the address book one tap away.
 struct ContactsTabScreen: View {
     var body: some View {

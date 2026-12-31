@@ -182,6 +182,8 @@ actor ExplorerClient {
 /// Explorer pages open in the Parano1d World explorer.
 enum ExplorerPages {
     static let primary = URL(string: "https://parano1dworld.com")!
+    static let home = URL(string: "https://parano1dworld.com/#Explorer")!
+    static func block(_ height: UInt64) -> URL { URL(string: "https://parano1dworld.com/#Explorer/block/" + String(height))! }
     static func primaryTransaction(_ id: String) -> URL { URL(string: "https://parano1dworld.com/#Explorer/tx/" + id)! }
     static func backupTransaction(_ id: String) -> URL { ExplorerClient.website.appendingPathComponent("tx").appendingPathComponent(id) }
     private static let session = URLSession(configuration: .ephemeral, delegate: RejectRedirects(), delegateQueue: nil)
