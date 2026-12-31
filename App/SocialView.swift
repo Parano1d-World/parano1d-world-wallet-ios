@@ -109,11 +109,25 @@ struct SocialNewVoice: Identifiable {
 struct SocialAccount: Identifiable {
     var id: String { handle }
     let handle: String, name: String, hasAvatar: Bool, posts: [SocialPost]
+    /// Project accounts only. A post or a ranking by the old handle belongs to someone else and is never renamed.
+    static let renamed = ["ignotus": "ignotus_nemo"]
+    /// One row per account. If the site sends both handles, the row that really is his (with its posts) stays.
+    static func list(_ raw: [[String: Any]]) -> [SocialAccount] {
+        let right = Set(raw.compactMap { ($0["handle"] as? String)?.lowercased() })
+        var seen = Set<String>()
+        return raw.filter { d in
+            guard let sent = (d["handle"] as? String)?.lowercased(), let to = renamed[sent] else { return true }
+            return !right.contains(to)
+        }.compactMap(SocialAccount.init).filter { SocialFeed.clean($0.name) && seen.insert($0.handle.lowercased()).inserted }.prefix(6).map { $0 }
+    }
     init?(_ d: [String: Any]) {
-        guard let handle = d["handle"] as? String, SocialFeed.validHandle(handle) else { return nil }
-        self.handle = handle; name = (d["name"] as? String ?? handle).prefix(60).description
-        hasAvatar = d["avatar"] as? Bool ?? false
-        posts = (d["posts"] as? [[String: Any]] ?? []).compactMap(SocialPost.init).filter { SocialFeed.clean($0.text) }.prefix(6).map { $0 }
+        guard let sent = d["handle"] as? String, SocialFeed.validHandle(sent) else { return nil }
+        // Build 153 (owner, 31 Dec): the site's list can still name the developer by a handle that is not his. The row and
+        // its link use the right one, and nothing that came with the other account (picture, posts) is shown as his.
+        let right = Self.renamed[sent.lowercased()]
+        handle = right ?? sent; name = (d["name"] as? String ?? sent).prefix(60).description
+        hasAvatar = right == nil && d["avatar"] as? Bool ?? false
+        posts = (right != nil ? [] : d["posts"] as? [[String: Any]] ?? []).compactMap(SocialPost.init).filter { SocialFeed.clean($0.text) }.prefix(6).map { $0 }
     }
 }
 
@@ -224,7 +238,7 @@ struct SocialAccount: Identifiable {
         newDaily = (body["newDaily"] as? [Int] ?? []).suffix(400).map { $0 }
         tracked = body["tracked"] as? Int ?? 0
         top = (body["topPosts"] as? [[String: Any]] ?? []).compactMap(SocialPost.init).filter { Self.clean($0.text) }.prefix(20).map { $0 }
-        accounts = (body[Self.pinnedKey] as? [[String: Any]] ?? []).compactMap(SocialAccount.init).filter { Self.clean($0.name) }.prefix(6).map { $0 }
+        accounts = SocialAccount.list(body[Self.pinnedKey] as? [[String: Any]] ?? [])
         latest = ((body["feed"] as? [String: Any])?["latest"] as? [[String: Any]] ?? []).compactMap(SocialPost.init)
             .filter { Self.clean($0.text) }.prefix(40).map { $0 }
         paused = (body["paused"] as? String).map { String($0.prefix(120)) }

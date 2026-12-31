@@ -154,14 +154,37 @@ enum WalletLinkRelay {
         }
         return json
     }
-    /// Build 84: one quiet retry for a dropped connection (the first request right after a link opens the app can fail
-    /// while iOS is still bringing the network up for it).
-    static func info(_ sid: String) async throws -> [String: Any] {
-        do { return try await call("info?sid=" + sid) }
-        catch let error as URLError where [.networkConnectionLost, .notConnectedToInternet, .timedOut].contains(error.code) {
-            try await Task.sleep(nanoseconds: 1_200_000_000)
-            return try await call("info?sid=" + sid)
+    /// Build 153 (owner's recording, 31 Dec: "wallet link connect is not seamless"): the link service answers 503 when its
+    /// server is slow for a moment, and that means "ask again", never "failed". Linking now keeps asking by itself for
+    /// about half a minute. An expired or already answered code (404, 409) and a refusal are final and shown at once.
+    static func mayRecover(_ error: Error) -> Bool {
+        if let failure = error as? Failure { return failure.status == 0 || (500...599).contains(failure.status) }
+        if let url = error as? URLError {
+            return [.networkConnectionLost, .notConnectedToInternet, .timedOut, .cannotConnectToHost, .cannotFindHost, .dnsLookupFailed].contains(url.code)
         }
+        return false
+    }
+    /// At least 3 tries, so time the phone spent suspended in the background doesn't use them up.
+    static func givesUp(tries: Int, seconds: TimeInterval) -> Bool { tries >= 8 || (tries >= 3 && seconds > 30) }
+    static func patiently<T>(pause: TimeInterval = 1, _ work: () async throws -> T) async throws -> T {
+        let start = Date()
+        var tries = 0
+        while true {
+            do { return try await work() }
+            catch {
+                tries += 1
+                guard !Task.isCancelled, mayRecover(error), !givesUp(tries: tries, seconds: Date().timeIntervalSince(start)) else { throw error }
+                try await Task.sleep(nanoseconds: UInt64(pause * Double(min(tries, 3)) * 1_000_000_000))
+            }
+        }
+    }
+    static func info(_ sid: String) async throws -> [String: Any] {
+        try await patiently { try await call("info?sid=" + sid, timeout: 12) }
+    }
+    /// The wallet's hello. The relay takes the same box from the same wallet key again, and the site refuses a repeated
+    /// counter, so sending it twice can't link twice.
+    static func hello(_ sid: String, box: String, walletPub: String) async throws {
+        try await patiently { try await send(sid, box: box, walletPub: walletPub) }
     }
     /// Build 84 (owner, 10 Dec: "not answering" hid the real cause): say what actually went wrong.
     static func describe(_ error: Error) -> String {
@@ -227,7 +250,7 @@ struct WalletLinkOffer: Identifiable {
     /// A linked site asking to see the address; the question is shown on the Wallet Link panel (A3).
     @Published private(set) var asking: String?
     /// What the panel shows, most urgent first (A1).
-    enum PanelKind: Equatable { case request, payAsk, link, address, message, back }
+    enum PanelKind: Equatable { case request, payAsk, link, address, checking, message, back }
     /// Build 119 (website handoff 19 Dec, owner: "Ask in the moment"): a payment request from a site or app whose
     /// Payment requests switch is off asks first, instead of failing at once.
     struct PaymentAsk: Identifiable { let id = UUID(); let origin: String; let recipient: String; let micro: String; let reply: (Bool) -> Void }
@@ -243,15 +266,24 @@ struct WalletLinkOffer: Identifiable {
         if paymentAsk != nil { return .payAsk }
         if offer != nil { return .link }
         if asking != nil { return .address }
+        if checking != nil { return .checking }
         if notice != nil { return .message }
         if backTo != nil { return .back }
         return nil
     }
-    /// Links being checked with the relay right now, so the same link arriving twice shows one review.
-    private var opening: Set<String> = []
+    /// Build 153: the link being looked up right now. The panel shows "Connecting…" from the first moment, so the person
+    /// never lands on an app that seems to do nothing. The same link arriving twice is looked up once.
+    @Published private(set) var checking: String?
+    private var checkingText: String?
+    private var checkTask: Task<Void, Never>?
+    func cancelCheck() { checkTask?.cancel(); finishCheck() }
+    private func finishCheck() { checkTask = nil; checking = nil; checkingText = nil }
+    /// Set beside `notice` when the same link can simply be tried again.
+    @Published private(set) var retryText: String?
+    func tryAgain() { guard let text = retryText else { return }; notice = nil; open(text) }
     /// Links answering a request right now; waking the app leaves them alone.
     private var busy: Set<String> = []
-    @Published var notice: String?
+    @Published var notice: String? { didSet { retryText = nil } }
     /// "Back to <site>" after linking or approving, on the same phone only (owner 8 Dec, one-tap connect).
     @Published var backTo: URL?
     /// Build 132 (website handoff 22 Dec, "wallet does not open to connect unless it's unlocked already"): a site whose
@@ -264,7 +296,19 @@ struct WalletLinkOffer: Identifiable {
     private var cursors: [String: Int] = [:]
     private var lastActivity: [String: Date] = [:]
     /// A link opened while the wallet was locked; it opens after unlock.
-    var waiting: String?
+    private(set) var waiting: String? { didSet { waitingSince = waiting == nil ? nil : Date() } }
+    private var waitingSince: Date?
+    /// A site's code lives 10 minutes; an older one is not opened after an unlock.
+    nonisolated static func stillFresh(since: Date?, now: Date) -> Bool {
+        guard let since else { return false }
+        return (0..<600).contains(now.timeIntervalSince(since))
+    }
+    func openWaiting() {
+        guard let text = waiting else { return }
+        let fresh = Self.stillFresh(since: waitingSince, now: Date())
+        waiting = nil
+        if fresh { open(text) }
+    }
     weak var wallet: WalletState?
     private var tasks: [String: Task<Void, Never>] = [:]
     private var channels: [String: WalletLinkProtocol.Channel] = [:]
@@ -283,19 +327,31 @@ struct WalletLinkOffer: Identifiable {
         guard sessions.first(where: { $0.id == link.sid }) == nil else { wake(); return }
         // The same link can arrive twice (the system's link handoff and the URL handler, or a second tap): one check at a
         // time, and a review already showing for it stays as it is.
-        guard !opening.contains(link.sid), offer?.link.sid != link.sid else { return }
-        opening.insert(link.sid)
-        Task {
-            defer { opening.remove(link.sid) }
-            do {
-                let info = try await WalletLinkRelay.info(link.sid)
-                guard let origin = info["origin"] as? String, WalletLinkProtocol.originOK(origin) else { notice = "Only secure (https) sites can connect."; return }
-                if info["paired"] as? Bool == true { notice = "Another wallet already answered this code. If that wasn't you, ask the site for a new code."; return }
-                let me = P256.KeyAgreement.PrivateKey()
-                let keys = try WalletLinkProtocol.derive(me, sitePub: link.sitePub, sid: link.sid, origin: origin)
-                offer = WalletLinkOffer(link: link, origin: origin, code: keys.code, warnings: WalletLinkProtocol.warnings(origin), me: me, keys: keys,
-                                        returnURL: WalletLinkProtocol.returnPage(info["return"], origin: origin))
-            } catch { notice = WalletLinkRelay.describe(error) }
+        guard checking != link.sid, offer?.link.sid != link.sid else { return }
+        cancelCheck()
+        notice = nil
+        // Connect was pressed again on the site: the newest link is the one to answer.
+        switch step { case .sending, .connecting: break; default: offer = nil }
+        checking = link.sid; checkingText = text
+        checkTask = Task { await check(link, text: text) }
+    }
+    private func check(_ link: WalletLinkProtocol.Link, text: String) async {
+        do {
+            let info = try await WalletLinkRelay.info(link.sid)
+            guard !Task.isCancelled, checking == link.sid else { return }
+            defer { finishCheck() }
+            guard let origin = info["origin"] as? String, WalletLinkProtocol.originOK(origin) else { notice = "Only secure (https) sites can connect."; return }
+            if info["paired"] as? Bool == true { notice = "Another wallet already answered this code. If that wasn't you, ask the site for a new code."; return }
+            let me = P256.KeyAgreement.PrivateKey()
+            let keys = try WalletLinkProtocol.derive(me, sitePub: link.sitePub, sid: link.sid, origin: origin)
+            offer = WalletLinkOffer(link: link, origin: origin, code: keys.code, warnings: WalletLinkProtocol.warnings(origin), me: me, keys: keys,
+                                    returnURL: WalletLinkProtocol.returnPage(info["return"], origin: origin))
+        } catch {
+            // Cancelled, replaced by a newer link, or put aside by a lock: nothing to say.
+            guard !Task.isCancelled, checking == link.sid || checking == nil else { return }
+            finishCheck()
+            notice = WalletLinkRelay.describe(error)
+            if WalletLinkRelay.mayRecover(error) { retryText = text }
         }
     }
 
@@ -308,7 +364,7 @@ struct WalletLinkOffer: Identifiable {
             var channel = WalletLinkProtocol.Channel(keys: offer.keys, sid: sid)
             do {
                 let hello = try channel.seal(["type": "hello", "app": "ios", "name": "", "v": 1])
-                try await WalletLinkRelay.send(sid, box: hello, walletPub: WalletLinkProtocol.b64u(offer.me.publicKey.x963Representation))
+                try await WalletLinkRelay.hello(sid, box: hello, walletPub: WalletLinkProtocol.b64u(offer.me.publicKey.x963Representation))
                 // Build 85: one link per site name. A new link ends earlier ones and starts with no address access and
                 // only the trade setting just chosen, so it can never inherit what an earlier link was allowed.
                 for old in sessions.filter({ $0.origin == origin }) { disconnect(old.id) }
@@ -440,6 +496,7 @@ struct WalletLinkOffer: Identifiable {
         case .payAsk: answerPaymentAsk(false)
         case .link: offer = nil
         case .address: if let asking { wallet?.answerSitePrompt(asking, false) }
+        case .checking: cancelCheck()
         case .message: notice = nil
         case .back: backTo = nil
         case nil: break
@@ -491,6 +548,10 @@ struct WalletLinkOffer: Identifiable {
         for (sid, task) in tasks { task.cancel(); tasks[sid] = nil }
         if let pending { pending.finish(nil); self.pending = nil }
         backTo = nil
+        // Build 153: a link not answered yet comes back after the unlock, instead of asking for a new one on the site.
+        if let text = checkingText { waiting = text }
+        else if let offer, step == .review { waiting = WalletLinkProtocol.version + "." + offer.link.sid + "." + offer.link.sitePub }
+        cancelCheck()
         offer = nil
     }
     /// After unlock: each link carries on where it left off, without a new code.
@@ -546,7 +607,7 @@ struct WalletLinkOffer: Identifiable {
                 disconnect(sid, tellSite: false); notice = "The link with \(WalletLinkProtocol.displayName(origin)) has ended."; return
             } catch {
                 fails += 1
-                try? await Task.sleep(nanoseconds: UInt64(min(30.0, 1.5 * pow(2.0, Double(min(fails, 5))))) * 1_000_000_000)
+                try? await Task.sleep(nanoseconds: UInt64(min(30.0, 1.5 * pow(2.0, Double(min(fails, 5) - 1)))) * 1_000_000_000)
                 continue
             }
             // Build 89/287: a wait replaced by wake() leaves its messages to the new one (the channel would refuse a
@@ -904,7 +965,7 @@ struct WalletLinkRootModifier: ViewModifier {
                         .tint(Theme.mint).font(Theme.body))
                 }
                 // A link tapped while the app was still starting waits until the wallet is known.
-                if !wallet.locked, let text = WalletLinkCenter.shared.waiting { WalletLinkCenter.shared.waiting = nil; WalletLinkCenter.shared.open(text) }
+                if !wallet.locked { WalletLinkCenter.shared.openWaiting() }
                 WalletLinkPresenter.shared.sync()
             }
             .onChange(of: wallet.locked) { _, locked in
@@ -912,7 +973,7 @@ struct WalletLinkRootModifier: ViewModifier {
                 else {
                     WalletLinkCenter.shared.resumeAll()
                     WalletLinkCenter.shared.wake()
-                    if let text = WalletLinkCenter.shared.waiting { WalletLinkCenter.shared.waiting = nil; WalletLinkCenter.shared.open(text) }
+                    WalletLinkCenter.shared.openWaiting()
                 }
                 WalletLinkPresenter.shared.sync()
             }

@@ -61,7 +61,7 @@ import UIKit
     }
 
     private func style(_ controller: UIViewController, _ kind: WalletLinkCenter.PanelKind) {
-        let small = kind == .address || kind == .message || kind == .back || kind == .payAsk
+        let small = kind == .address || kind == .checking || kind == .message || kind == .back || kind == .payAsk
         // The link review and the address question are answered with a button, never by swiping the panel away.
         controller.isModalInPresentation = kind == .link || kind == .address
         guard let sheet = controller.sheetPresentationController else { return }
@@ -98,6 +98,8 @@ struct WalletLinkPanel: View {
             if let offer = center.offer { NavigationStack { WalletLinkOfferView(offer: offer) }.id(offer.id) }
         case .address:
             if let origin = center.asking { WalletLinkAddressQuestion(origin: origin).padding(28) }
+        case .checking:
+            WalletLinkCheckingView()
         case .message:
             WalletLinkMessageView(text: center.notice ?? "")
         case .back:
@@ -152,16 +154,36 @@ struct PaymentAskView: View {
     }
 }
 
+/// Build 153: shown the moment a site's link opens the app, until the site's name and code are ready to check.
+struct WalletLinkCheckingView: View {
+    var body: some View {
+        VStack(spacing: 18) {
+            ProgressView().controlSize(.large)
+            Text("Connecting…").font(.title3.bold())
+            Text("Reading the site's code. If the site is slow, this app keeps trying for you.")
+                .font(Theme.subheadline).foregroundStyle(Theme.secondary).multilineTextAlignment(.center)
+            Button("Cancel", role: .cancel) { WalletLinkCenter.shared.cancelCheck() }.frame(maxWidth: .infinity)
+        }
+        .padding(28).frame(maxHeight: .infinity, alignment: .top)
+    }
+}
+
 /// A message about a link (expired, already used, ended, no connection), shown on the panel instead of an alert that
 /// could not appear over an open sheet.
 struct WalletLinkMessageView: View {
     let text: String
+    @ObservedObject private var center = WalletLinkCenter.shared
     var body: some View {
         VStack(spacing: 18) {
             Image(systemName: "link.badge.plus").font(.system(size: 40)).foregroundStyle(Theme.mint)
             Text("Wallet Link").font(.title3.bold())
             Text(L10n.t(text)).font(Theme.body).multilineTextAlignment(.center)
-            Button { WalletLinkCenter.shared.notice = nil } label: { Text("OK").frame(maxWidth: .infinity) }.buttonStyle(MintButtonStyle())
+            if center.retryText != nil {
+                Button { center.tryAgain() } label: { Text("Try again").frame(maxWidth: .infinity) }.buttonStyle(MintButtonStyle())
+                Button("Cancel", role: .cancel) { center.notice = nil }.frame(maxWidth: .infinity)
+            } else {
+                Button { center.notice = nil } label: { Text("OK").frame(maxWidth: .infinity) }.buttonStyle(MintButtonStyle())
+            }
         }
         .padding(28).frame(maxHeight: .infinity, alignment: .top)
     }

@@ -1,6 +1,6 @@
-# Security review: Parano1d World Wallet 1.0.0 (build 152)
+# Security review: Parano1d World Wallet 1.0.0 (build 153)
 
-**Date:** 30 December 2026 · **Scope:** the source in this repository (App Store edition) and the Parano1d World alert service it can optionally use.
+**Date:** 31 December 2026 · **Scope:** the source in this repository (App Store edition) and the Parano1d World alert service it can optionally use.
 
 **What this is, and what it is not.** This is the publisher's own review, written by the team that builds the wallet. It is not an independent third-party audit, and it should not be read as one. It is published so that anyone can check the claims against the code. If you find something wrong, see `SECURITY.md`.
 
@@ -8,7 +8,7 @@
 
 | Area | How it was checked | Result |
 | --- | --- | --- |
-| App behaviour | The full XCTest suite (`Scripts/test-public.sh`) | 371 tests, 0 failures |
+| App behaviour | The full XCTest suite (`Scripts/test-public.sh`) | 373 tests, 0 failures |
 | Wallet core and on-device node | `cargo test --locked` for `Node/` and `Native/` | Node: 62 tests, 0 failures, run on the same planner files in the publisher's test edition for this build (the stake planning change below). Wallet core: 69 tests, 0 failures, including the stake lock checks and the trade receipt checks (shared test vectors). A dependency advisory gate (`Scripts/audit-deps.sh`) runs first and passed. The wallet core's tests run as part of every build |
 | Verifier additions | Verifier tests for the sealed verification record and the asset State guard | passed |
 | Live chain | A fresh sync from an empty folder, a second sync on saved data, and a peer-only balance check, all against mainnet | passed (see "What went wrong during this review") |
@@ -48,10 +48,13 @@ Without instant wallet alerts, nothing about your wallets is sent to the alert s
 
 ## What went wrong during this review, and what was done
 
-Problems found while preparing builds 36 to 152. Each was fixed before the build that carries it was released.
+Problems found while preparing builds 36 to 153. Each was fixed before the build that carries it was released.
 
 | Finding | Fix |
 | --- | --- |
+| Linking a website gave up the first time the link service was slow, after several seconds with nothing on screen, so people had to reopen the app | "Connecting…" shows at once, and the app asks again by itself for about half a minute. Only a final answer (expired, already answered, refused) ends it. A link interrupted by the lock screen comes back after the unlock for up to 10 minutes. The code check, the Link button and every approval are unchanged |
+| The Social page could show a project account under a handle that is not that person's | The row and its link use the right handle, and no picture or post from the other account is shown under it |
+| A dependency (curve25519-dalek 4.1.3) had a published advisory in a part this wallet never builds | Updated to 4.1.4, which fixes it |
 | Opening a section of the Social page from lower down kept the old scroll position, so a list could open half way down | A section opened from lower down now starts at its first row (build 151 makes this work when the page is scrolled far down) |
 | Some error messages on the transaction review screen showed only in English | They are translated into Spanish, Simplified Chinese and Traditional Chinese; the checks behind them are unchanged |
 | When the names service was slow, a backup server's "unknown endpoint" answer was read as "no one holds this name", and could remove the wallet's own name from display | Only an answer from the names service itself counts as "not registered". Anything else says names can't be looked up right now, and nothing is removed |
@@ -242,7 +245,7 @@ Problems found while preparing builds 36 to 152. Each was fixed before the build
 
 - **The cold wallet is new in build 61 and had not been tried on physical devices when this was written.** It signs only while the phone reports no network path and Bluetooth off, after the same payment review as an ordinary send. A phone's radios are switched off, not removed, so it is below a dedicated hardware wallet.
 - **The Bluetooth hand-off to the internet is new in build 61** and had not been tried across three physical phones when this was written. It passes on only signed, encrypted packets exactly as received.
-- **One advisory waits for an upstream release.** curve25519-dalek 4.x (RUSTSEC-2026-0620) comes in through `crypto_box` 0.9.1, the newest stable release of the message-encryption library. Its only release on curve25519-dalek 5 is a pre-release, and moving encryption onto a pre-release would be a step down. The bug is in the AVX-512 backend, which is only compiled on nightly Rust with a special compiler flag. This wallet builds with a pinned stable Rust release, and a build guard fails the build if nightly Rust or that flag is ever turned on. It will be taken when `crypto_box` 0.10 is released. `bincode` 1.x and `paste` are flagged as unmaintained (no known vulnerability).
+- **No open advisories.** curve25519-dalek 4.x (RUSTSEC-2026-0620, AVX-512 code this wallet never builds) is now 4.1.4, which fixes it, so the dependency check passes with no exceptions. The build guard that refuses nightly Rust and that code stays. `bincode` 1.x and `paste` are flagged as unmaintained (no known vulnerability).
 - **Move to another device is new in build 86** and had not been tried between physical devices when this was written.
 - **Approving a stake (token lock) is turned on in build 96**, after being held off from build 90, so that it can be tried on a physical device with a live site. A lock cannot be undone before its unlock block; the review says so and needs the tick and the extra step described above. Its test data includes a test-only key made of repeated 07 bytes; it holds nothing.
 - **Social is new in build 95** and shows text written by other people; it is filtered but not reviewed post by post.

@@ -529,6 +529,50 @@ final class WalletLinkConvenienceTests: XCTestCase {
         let site = SocialVoice(["handle": "v1", "rise": ["now": 40, "before": 12]])?.weekOnWeek
         XCTAssertEqual(site?.now, 40); XCTAssertEqual(site?.before, 12)
     }
+    /// Build 153 (owner's recording, 31 Dec): a slow link service is asked again; only a final answer is shown at once.
+    @MainActor func testLinkingKeepsTryingWhenTheServiceIsSlow() async throws {
+        for status in [0, 500, 502, 503, 504] { XCTAssertTrue(WalletLinkRelay.mayRecover(WalletLinkRelay.Failure(status: status, message: "")), "\(status)") }
+        for status in [400, 401, 403, 404, 409, 429] { XCTAssertFalse(WalletLinkRelay.mayRecover(WalletLinkRelay.Failure(status: status, message: "")), "\(status)") }
+        XCTAssertTrue(WalletLinkRelay.mayRecover(URLError(.timedOut))); XCTAssertFalse(WalletLinkRelay.mayRecover(URLError(.serverCertificateUntrusted)))
+        var tries = 0
+        let answer: String = try await WalletLinkRelay.patiently(pause: 0) {
+            tries += 1
+            if tries < 4 { throw WalletLinkRelay.Failure(status: 503, message: "") }
+            return "ok"
+        }
+        XCTAssertEqual(answer, "ok"); XCTAssertEqual(tries, 4)
+        tries = 0
+        do { _ = try await WalletLinkRelay.patiently(pause: 0) { () async throws -> String in tries += 1; throw WalletLinkRelay.Failure(status: 404, message: "") }; XCTFail("404 is final") }
+        catch { XCTAssertEqual(tries, 1) }
+        tries = 0
+        do { _ = try await WalletLinkRelay.patiently(pause: 0) { () async throws -> String in tries += 1; throw WalletLinkRelay.Failure(status: 503, message: "") }; XCTFail("it must stop") }
+        catch { XCTAssertEqual(tries, 8) }
+        XCTAssertFalse(WalletLinkRelay.givesUp(tries: 1, seconds: 900), "time in the background doesn't use up the tries")
+        XCTAssertTrue(WalletLinkRelay.givesUp(tries: 3, seconds: 31))
+        let now = Date()
+        XCTAssertTrue(WalletLinkCenter.stillFresh(since: now.addingTimeInterval(-60), now: now))
+        XCTAssertFalse(WalletLinkCenter.stillFresh(since: now.addingTimeInterval(-601), now: now)); XCTAssertFalse(WalletLinkCenter.stillFresh(since: nil, now: now))
+    }
+
+    /// Build 153: the developer's row and link use the right handle, with nothing from the other account.
+    @MainActor func testSocialProjectAccountUsesTheRightHandle() {
+        let old: [String: Any] = ["handle": "Ignotus", "name": "Ignotus", "avatar": true, "posts": [["id": "5", "handle": "Ignotus", "text": "hi"]]]
+        let chain: [String: Any] = ["handle": "parano1d_chain", "name": "Parano1d", "avatar": true, "posts": [["id": "6", "handle": "parano1d_chain", "text": "hi"]]]
+        let fixed = SocialAccount.list([old, chain])
+        XCTAssertEqual(fixed.map(\.handle), ["ignotus_nemo", "parano1d_chain"])
+        XCTAssertEqual(SocialFeed.profileURL(fixed[0].handle)?.absoluteString, "https://x.com/ignotus_nemo")
+        XCTAssertEqual(fixed[0].name, "Ignotus"); XCTAssertFalse(fixed[0].hasAvatar); XCTAssertTrue(fixed[0].posts.isEmpty)
+        XCTAssertTrue(fixed[1].hasAvatar); XCTAssertEqual(fixed[1].posts.count, 1)
+        // Once the site sends the right one, its picture and posts show, and there is never a second row.
+        let new: [String: Any] = ["handle": "ignotus_nemo", "name": "Ignotus", "avatar": true, "posts": [["id": "7", "handle": "ignotus_nemo", "text": "hi"]]]
+        for list in [SocialAccount.list([old, new, chain]), SocialAccount.list([new, old, chain])] {
+            XCTAssertEqual(list.map(\.handle), ["ignotus_nemo", "parano1d_chain"]); XCTAssertEqual(list[0].posts.count, 1); XCTAssertTrue(list[0].hasAvatar)
+        }
+        // Someone else's posts and rankings are never put under his name.
+        XCTAssertEqual(SocialPost(["id": "5", "handle": "Ignotus", "text": "hi"])?.handle, "Ignotus")
+        XCTAssertEqual(SocialVoice(["handle": "Ignotus"])?.handle, "Ignotus")
+    }
+
     func testSlowNamesServiceIsNeverNotRegistered() {
         func answer(_ type: String?, _ text: String) -> NameResolver.Failure { NameResolver.missing(contentType: type, body: Data(text.utf8)) }
         XCTAssertEqual(answer("application/json", #"{"ok":false,"error":"Unknown endpoint"}"#), .unavailable)

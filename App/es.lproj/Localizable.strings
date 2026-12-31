@@ -4430,3 +4430,4 @@
 "Mined by" = "Minado por";
 "Block hash" = "Hash del bloque";
 "This block wasn't found." = "No se encontró este bloque.";
+"Reading the site's code. If the site is slow, this app keeps trying for you." = "Leyendo el código del sitio. Si el sitio va lento, esta app sigue intentándolo por ti.";

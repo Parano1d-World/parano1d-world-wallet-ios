@@ -1,13 +1,12 @@
 #!/bin/bash
 # Dependency advisory gate (peer review 8 Dec 2026, AF-01). Checks every committed Cargo.lock against the RustSec
-# database and fails on any known vulnerability, except the one below, which needs a major upgrade in the pinned
-# upstream code and cannot be reached in these builds:
-#   RUSTSEC-2026-0620 curve25519-dalek 4.x (via crypto_box 0.9): the bug is in the AVX-512 backend, which is only compiled
-#   on nightly Rust with the curve25519_dalek_backend flag. The guard below fails the build if either is ever turned on.
+# database and fails on any known vulnerability, with no exceptions.
+#   RUSTSEC-2026-0620 (curve25519-dalek, AVX-512 backend only) was the last exception; 4.1.4 fixes it (31 Dec 2026).
+#   The guard below stays: it fails the build if nightly Rust or that backend is ever turned on.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 command -v cargo-audit >/dev/null || cargo install cargo-audit --locked
-# Build guard (10 Dec 2026): proves the RUSTSEC-2026-0620 exception stays unreachable.
+# Build guard (10 Dec 2026): keeps the AVX-512 backend unreachable.
 guard_fail(){ echo "STOPPED (build guard): $1"; exit 1; }
 channel=$(sed -n 's/^channel *= *"\(.*\)".*/\1/p' rust-toolchain.toml)
 [[ "$channel" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]] || guard_fail "rust-toolchain.toml must pin a stable release (found '$channel')"
@@ -25,6 +24,6 @@ status=0
 for lock in Node/Cargo.lock Native/Cargo.lock Vendor/paramo1d/Cargo.lock Vendor/parano1d-sdk/Cargo.lock; do
   [ -f "$lock" ] || continue
   echo "== $lock"
-  cargo audit --file "$lock" --ignore RUSTSEC-2026-0620 || status=1
+  cargo audit --file "$lock" || status=1
 done
 exit $status

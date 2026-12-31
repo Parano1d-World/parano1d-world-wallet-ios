@@ -4430,3 +4430,4 @@
 "Mined by" = "礦工";
 "Block hash" = "區塊雜湊";
 "This block wasn't found." = "未找到該區塊。";
+"Reading the site's code. If the site is slow, this app keeps trying for you." = "正在讀取網站的代碼。如果網站較慢，本 App 會繼續為你重試。";
