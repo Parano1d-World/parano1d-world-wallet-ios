@@ -26,7 +26,7 @@ import XCTest
         XCTAssertEqual(l.smallest, l.deadline + l.delay + 1)
     }
     func testBadSettingsAreRefused() {
-        for bad in [limits(hours: 0), limits(hours: 4321), limits(cap: 101), limits(days: 29), limits(days: 1826), limits(1), limits(pocket: 200), limits(hours: 720, days: 30)] {
+        for bad in [limits(hours: 0), limits(hours: 4321), limits(cap: 101), limits(days: 29), limits(days: 1826), limits(1), limits(pocket: 200), limits(cap: 0, pocket: 5), limits(hours: 720, days: 30)] {
             if case .success = bad { XCTFail("accepted") }
         }
         if case .success = GuardianRules.limits(amount: 1000 * noid, tip: 0, hours: 24, capPercent: 10, pocket: 0, checkInDays: 365) { XCTFail("no chain yet") }
@@ -85,7 +85,19 @@ import XCTest
     func testDeepLockLeavesOnlyAClawBack() {
         let p = GuardianRules.presets.first { $0.id == "deep" }!
         guard case .success(let l) = GuardianRules.limits(amount: 1000 * noid, tip: 450_000, hours: p.hours, capPercent: p.cap, pocket: 0, checkInDays: p.checkIn) else { return XCTFail() }
-        XCTAssertEqual(l.delay, 60 * 2880); XCTAssertEqual(l.cap, l.smallest); XCTAssertLessThan(l.smallest, 2 * noid)
+        XCTAssertEqual(l.cap, 0); XCTAssertEqual(l.pocket, 0)
+    }
+    /// The core itself refuses to plan anything but the claw back, whatever a screen offers.
+    func testASealedVaultCannotPayAnyone() async throws {
+        let owner = try await NativeCore.shared.call(["op": "guardian_key", "vault_index": 0], master: key(7))["address"] as? String ?? "", safe = try await address(8), thief = try await address(9)
+        guard case .success(let l) = limits(cap: 0) else { return XCTFail() }
+        let o = try await NativeCore.shared.call(["op": "guardian_create", "terms": ["vault_key": owner, "safe": safe, "now": 450_000, "deadline": l.deadline, "delay_blocks": l.delay, "pocket": "0", "max_payout": String(l.cap), "max_fee": String(l.fee)]])["opening"] as? String ?? ""
+        let chain: [String: Any] = ["tip": 450_100, "epoch_anchor": String(repeating: "03", count: 32), "slot": 5, "amount": "1000000000", "creation_id": "9", "free_slots": [6, 7], "fee": "20000"]
+        for act in [["action": "announce", "to": thief], ["action": "withdraw", "to": thief, "amount": "1"], ["action": "instant", "amount": "1"]] {
+            do { _ = try await NativeCore.shared.call(["op": "guardian_plan", "opening": o, "chain": chain, "do": act]); XCTFail("planned \(act)") } catch {}
+        }
+        let back = try await NativeCore.shared.call(["op": "guardian_plan", "opening": o, "chain": chain, "do": ["action": "claw_back"]])["review"] as? [String: Any]
+        XCTAssertEqual(back?["to"] as? String, safe); XCTAssertEqual(back?["left_in_vault"] as? String, "0")
     }
     func testThePaperSafeIsProvedByTypingIt() async throws {
         let paper = try await PaperSafe.make(); XCTAssertEqual(paper.groups.count, 16); XCTAssertEqual(paper.groups.joined().count, 64)
@@ -144,5 +156,12 @@ import XCTest
         do { try await store.proveBeforeFunding(v.id); XCTFail("funded before the card was saved") } catch {}
         try store.change(v.id) { $0.cardSaved = true; $0.address = v.safe }
         do { try await store.proveBeforeFunding(v.id); XCTFail("funded a damaged record") } catch {}
+    }
+    @MainActor func testOnlyFactsFromMomentsAgoAreReused() {
+        let now = Date()
+        XCTAssertTrue(GuardianStore.recent(now.addingTimeInterval(-5), now: now))
+        XCTAssertFalse(GuardianStore.recent(now.addingTimeInterval(-16), now: now))
+        XCTAssertFalse(GuardianStore.recent(now.addingTimeInterval(60), now: now), "a clock set back is never trusted")
+        XCTAssertLessThan(GuardianStore.pause(waiting: true), GuardianStore.pause(waiting: false))
     }
 }

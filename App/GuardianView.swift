@@ -192,7 +192,7 @@ struct GuardianVaultScreen: View {
         .background(AmbientBackground()).navigationTitle(store.vault(id)?.name ?? "").navigationBarTitleDisplayMode(.inline)
         .refreshable { await check() }
         .task { alertsOn = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus == .authorized
-            while !Task.isCancelled { if phase == .active, !working, paying == nil, review == nil { await check() }; try? await Task.sleep(for: .seconds(25)) } }
+            while !Task.isCancelled { if phase == .active, !working, paying == nil, review == nil { await check() }; try? await Task.sleep(for: .seconds(GuardianStore.pause(waiting: store.vault(id)?.pending != nil))) } }
         .sheet(item: $review) { r in NavigationStack { GuardianReviewView(review: r) } }
         .sheet(item: $paying) { kind in NavigationStack { GuardianPayView(id: id, kind: kind) } }
         .sheet(isPresented: $card) { NavigationStack { GuardianCardView(id: id).sheetDone() } }
@@ -320,7 +320,8 @@ struct GuardianVaultScreen: View {
         Panel {
             Text("This vault's rules").font(Theme.headline)
             fact("It takes", L10n.t(v.lock.title))
-            fact("Countdown", GuardianRules.time(blocks: v.delay)); fact("Most per withdrawal", GuardianWords.noid(v.cap)); fact("Smallest withdrawal", GuardianWords.noid(v.smallest))
+            if v.sealed { fact("Most per withdrawal", L10n.t("Nothing. Claw back only")) }
+            else { fact("Countdown", GuardianRules.time(blocks: v.delay)); fact("Most per withdrawal", GuardianWords.noid(v.cap)); fact("Smallest withdrawal", GuardianWords.noid(v.smallest)) }
             fact("No-wait payments", v.pocket == "0" ? L10n.t("Off") : L10n.f("%@ left of %@", GuardianWords.noid(v.pocketLeft), GuardianWords.noid(v.pocket)))
             fact("Always stays in", GuardianWords.noid(v.maxFee))
             fact("Check-in date", GuardianRules.date(block: v.deadline, tip: max(v.tip, 1)).formatted(date: .abbreviated, time: .omitted))

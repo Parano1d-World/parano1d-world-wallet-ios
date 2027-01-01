@@ -64,6 +64,8 @@ struct GuardianRecord: Codable, Identifiable, Equatable {
     var madeHere: Bool?
     var lock: GuardianLock { lockKind ?? .wallet }
     /// Nothing but the smallest possible payment can leave, so the way out is a claw back.
+    /// The limit is 0: the network refuses every call of this vault's key except closing to the safe (from build 161).
+    var sealed: Bool { cap == "0" }
     var clawBackOnly: Bool { (UInt64(cap) ?? 0) <= (UInt64(smallest) ?? 0) && pocket == "0" }
 
     var balance: UInt64 { coin.flatMap { UInt64($0.amount) } ?? 0 }
@@ -127,7 +129,7 @@ enum GuardianRules {
     static let presets: [Preset] = [
         .init(id: "everyday", title: "Everyday saver", detail: "24-hour countdown · up to 10% at a time", hours: 24, cap: 10, pocket: 2, checkIn: 365, needsHeir: false),
         .init(id: "maximum", title: "Maximum security", detail: "3-day countdown · up to 5% at a time", hours: 72, cap: 5, pocket: 0, checkIn: 365, needsHeir: false),
-        .init(id: "deep", title: "Deep lock", detail: "60-day countdown · nothing leaves except by clawing back to your safe, at once", hours: 1440, cap: 0, pocket: 0, checkIn: 365, needsHeir: false),
+        .init(id: "deep", title: "Deep lock", detail: "Nothing can leave except to your safe, with no waiting", hours: 24, cap: 0, pocket: 0, checkIn: 365, needsHeir: false),
         .init(id: "trader", title: "Trader", detail: "12-hour countdown · up to 20% at a time · small no-wait payments to one address", hours: 12, cap: 20, pocket: 5, checkIn: 365, needsHeir: false),
         .init(id: "family", title: "Family and inheritance", detail: "24-hour countdown · someone you choose can open it if you stop checking in", hours: 24, cap: 10, pocket: 0, checkIn: 180, needsHeir: true),
         .init(id: "custom", title: "Set my own", detail: "One question at a time. You choose everything", hours: 24, cap: 10, pocket: 0, checkIn: 365, needsHeir: false)]
@@ -143,10 +145,12 @@ enum GuardianRules {
         let smallest = deadline + delay + 1
         // Room for a network fee to rise, without letting a fee eat a small vault.
         let fee = min(noid, max(noid / 5, amount / 50))
-        let cap = max(smallest, amount / 100 * capPercent)
+        // 0 is exactly nothing: no countdown can even be started. Only a claw back leaves.
+        let cap = capPercent == 0 ? 0 : max(smallest, amount / 100 * capPercent)
         // A countdown payment, one withdrawal and a claw back must all fit.
         let least = smallest * 2 + fee * 3
         guard amount >= least else { return .failure(AppFailure(L10n.f("This vault needs at least %@ NOID.", Amounts.format(String((least + 99_999) / 100_000 * 100_000)) ?? ""))) }
+        guard pocket == 0 || cap > 0 else { return .failure(AppFailure("No-wait payments need a withdrawal limit above 0%.")) }
         guard pocket == 0 || (pocket >= smallest && pocket <= cap) else {
             return .failure(AppFailure(L10n.f("No-wait payments must be between %@ and %@ NOID, or off.", Amounts.format(String(smallest)) ?? "", Amounts.format(String(cap)) ?? "")))
         }
@@ -169,7 +173,7 @@ enum GuardianRules {
         add(15, v.cardSaved, "Save or print the vault card")
         add(15, alerts, "Turn on notifications")
         add(10, v.lock != .wallet, "A vault code, so your wallet's key alone isn't enough")
-        add(10, v.delay >= 2880, "A countdown of 24 hours or more")
+        add(10, v.sealed || v.delay >= 2880, "A countdown of 24 hours or more")
         add(10, v.heir != nil, "Choose someone who can open it if you can't")
         add(10, v.pocket == "0" || v.approved != nil, "Turn no-wait payments off")
         return (value, missing)
@@ -336,10 +340,17 @@ final class GuardianFile: @unchecked Sendable {
             now.state = done.state; now.unlock = done.unlock; now.pocketLeft = done.pocketLeft; now.events = done.events; now.closed = done.closed
             if !sentMeanwhile { now.pending = done.pending }
         }
+        if !done.closed { proven[id] = (done.address, facts, Date()) } else { proven[id] = nil }
         for event in news { Self.alert(event, vault: done) }
         if let now = vault(id) { Self.schedule(now) }
     }
     func refreshAll(node: DeviceNode) async { for v in vaults where !v.closed { try? await refresh(v.id, node: node) } }
+
+    private var proven: [String: (address: String, facts: [String: Any], at: Date)] = [:]
+    /// Facts a check proved moments ago. Under one block's time, so nothing older is ever signed against.
+    static func recent(_ at: Date, now: Date = Date()) -> Bool { let age = now.timeIntervalSince(at); return age >= 0 && age < 15 }
+    /// Look often while a call is on its way, so the screen says so soon after it lands.
+    static func pause(waiting: Bool) -> Double { waiting ? 8 : 25 }
 
     // MARK: vault calls
     struct Review: Identifiable { let id: String; let vault: String; let action: String, to: String, amount: String, fee: String, left: String; let unlock: UInt64?; let plan: [String: Any]; let next: String? }
@@ -347,7 +358,10 @@ final class GuardianFile: @unchecked Sendable {
     func review(_ id: String, action: [String: Any], node: DeviceNode) async throws -> Review {
         try await refresh(id, node: node)
         guard let v = vault(id), !v.closed, let coin = v.coin else { throw AppFailure("There is no NOID in this vault.") }
-        let facts = try await chain(v.address, node: node)
+        // The check above just proved these facts. Asking the chain a second time only made a claw back slower, so that
+        // happens only when another check was already running and this one brought nothing of its own.
+        let facts: [String: Any]
+        if let p = proven[id], p.address == v.address, Self.recent(p.at), Self.coins(p.facts).contains(coin) { facts = p.facts } else { facts = try await chain(v.address, node: node) }
         guard Self.coins(facts).contains(coin) else { throw AppFailure("This vault changed just now. Try again.") }
         let close = ["claw_back", "recover"].contains(action["action"] as? String ?? "")
         // Under heavy load the doubled fee can pass the vault's own limit: the limit itself is then the most it may pay.

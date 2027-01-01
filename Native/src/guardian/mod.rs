@@ -45,6 +45,8 @@ pub struct Terms {
     pub delay_blocks: u64,
     /// Most that can go to the approved address between two countdowns.
     pub pocket: u64,
+    /// 0 makes a sealed vault (Deep lock): the network then refuses every call of
+    /// the vault key except closing to the safe. No announcement, no payment.
     pub max_payout: u64,
     pub max_fee: u64,
 }
@@ -96,13 +98,21 @@ impl Terms {
         if self.deadline <= now.saturating_add(self.delay_blocks) || self.deadline > 100_000_000 {
             return Err(TermsError::Deadline);
         }
-        if self.max_payout < self.smallest_withdrawal() {
+        if self.sealed() {
+            if self.pocket != 0 || self.approved.is_some() {
+                return Err(TermsError::Pocket);
+            }
+        } else if self.max_payout < self.smallest_withdrawal() {
             return Err(TermsError::Cap);
         }
         if self.max_fee == 0 {
             return Err(TermsError::Fee);
         }
         Ok(())
+    }
+
+    pub fn sealed(&self) -> bool {
+        self.max_payout == 0
     }
 
     /// Payments below this are announcements, never withdrawals.
@@ -136,7 +146,11 @@ impl Terms {
                 // Always enough left to pay for the claw back.
                 min_retained: self.max_fee,
                 max_payout: self.max_payout,
-                modes: CLAIM_CONTINUE | CLAIM_CLOSE | RECOVERY_CLOSE | ANY_PAYOUT_RECIPIENT,
+                modes: if self.sealed() {
+                    CLAIM_CLOSE | RECOVERY_CLOSE
+                } else {
+                    CLAIM_CONTINUE | CLAIM_CLOSE | RECOVERY_CLOSE | ANY_PAYOUT_RECIPIENT
+                },
             },
         })
     }

@@ -4774,3 +4774,9 @@
 "Type it from your paper for full control on this phone. Without it, this phone watches the vault and alerts you." = "Escríbelo desde tu papel para tener control total en este teléfono. Sin él, este teléfono vigila la bóveda y te avisa.";
 "Add with full control" = "Añadir con control total";
 "Only watch it" = "Solo vigilarla";
+"Nothing can leave except to your safe, with no waiting" = "Nada puede salir salvo a tu lugar seguro, sin esperar";
+"No-wait payments need a withdrawal limit above 0%." = "Los pagos sin espera necesitan un límite de retiro superior al 0%.";
+"With everything it takes: still nothing for them. They can only send it all to your safe, which costs the vault a network fee of up to %@." = "Con todo lo necesario: tampoco se llevan nada. Solo pueden enviarlo todo a tu lugar seguro, lo que cuesta a la bóveda una comisión de red de hasta %@.";
+"Your safe's key is what matters now. Keep it far away from this phone." = "Ahora lo que importa es la clave de tu lugar seguro. Guárdala lejos de este teléfono.";
+"Claw back only · opens without you from about %@ (block %@)" = "Solo recuperar · se abre sin ti desde aproximadamente el %@ (bloque %@)";
+"This vault is locked. The only way out is a claw back to your safe." = "Esta bóveda está cerrada. La única salida es recuperarlo todo en tu lugar seguro.";

@@ -248,8 +248,8 @@ struct GuardianSetupView: View {
         Panel {
             line("Going in", GuardianWords.noid(String(micro)), .amount)
             line("It takes", lock.map { L10n.t($0.title) } ?? "", .lock)
-            line("Countdown", hours.map { GuardianRules.time(blocks: GuardianRules.blocks(hours: $0)) } ?? "", .wait)
-            line("Most per withdrawal", { if case .success(let l) = result { return GuardianWords.noid(String(l.cap)) }; return cap.map { "\($0)%" } ?? "" }(), .cap)
+            if cap != 0 { line("Countdown", hours.map { GuardianRules.time(blocks: GuardianRules.blocks(hours: $0)) } ?? "", .wait) }
+            line("Most per withdrawal", { if cap == 0 { return L10n.t("Nothing. Claw back only") }; if case .success(let l) = result { return GuardianWords.noid(String(l.cap)) }; return cap.map { "\($0)%" } ?? "" }(), .cap)
             line("Check-in date", days.map { Date().addingTimeInterval(Double($0) * 86_400).formatted(date: .abbreviated, time: .omitted) } ?? "", .checkIn)
             line("Who can open it after that", wantsHeir == true && !heir.isEmpty ? String(heir.prefix(8)) + "…" + String(heir.suffix(5)) : L10n.t("Your safe"), .heir)
             line("Your safe", String(safe.prefix(8)) + "…" + String(safe.suffix(5)), .safe)
@@ -271,8 +271,13 @@ struct GuardianSetupView: View {
             Panel {
                 Text("What a thief could do").font(Theme.subheadline.weight(.semibold))
                 if lock != .wallet { Text("With your wallet's key alone: nothing. They need the vault code too.").font(Theme.footnote) }
+                if l.cap == 0 {
+                    Text(L10n.f("With everything it takes: still nothing for them. They can only send it all to your safe, which costs the vault a network fee of up to %@.", GuardianWords.noid(String(l.fee)))).font(Theme.footnote)
+                    Text("Your safe's key is what matters now. Keep it far away from this phone.").font(Theme.footnote).foregroundStyle(Theme.secondary)
+                } else {
                 Text(L10n.f("With everything it takes: starting a withdrawal uses up to about %@. Then they wait %@ while you claw the rest back. If you never notice, they could take up to %@ and wait again for more.", GuardianWords.noid(String(l.smallest + l.fee)), GuardianRules.time(blocks: l.delay), GuardianWords.noid(String(l.cap)))).font(Theme.footnote)
                 Text(L10n.f("The smallest withdrawal is %@. %@ always stays in so you can claw back.", GuardianWords.noid(String(l.smallest)), GuardianWords.noid(String(l.fee)))).font(Theme.footnote).foregroundStyle(Theme.secondary)
+                }
             }
         }
         next(canCreate(result), working ? "Making your vault…" : "Create vault") { create() }

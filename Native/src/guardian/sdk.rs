@@ -155,6 +155,7 @@ pub fn plan(opening_hex: &str, approved: Option<&str>, chain: &Chain, action: Ac
     if matches!(action, Action::Recover {}) != (h >= t.deadline) {
         return Err(if h >= t.deadline { "The check-in date has passed. Only the heir can open this vault now." } else { "This vault can't be opened by the heir yet." }.into());
     }
+    if t.sealed() && !matches!(action, Action::ClawBack {} | Action::Recover {}) { return Err("This vault is locked. The only way out is a claw back to your safe.".into()); }
     let room = chain.amount.saturating_sub(chain.fee).saturating_sub(t.max_fee);
     let pay = |to: Address, amount: u64| -> Res<TxPage> {
         if amount > t.max_payout { return Err(format!("This vault sends at most {} NOID at a time.", micro(t.max_payout))); }
@@ -330,6 +331,18 @@ mod tests {
         let take = |tip: u64, amount: &str| ask(json!({"op":"guardian_plan","opening":started,"chain":chain(tip),"do":{"action":"withdraw","to":own(9,0),"amount":amount}}), 7);
         assert!(take(unlock - 1000, "1674001").is_err(), "before the 60 days"); assert!(take(unlock, "1674002").is_err(), "one more than the minimum"); take(unlock, "1674001").unwrap();
         let back = ask(json!({"op":"guardian_plan","opening":started,"chain":chain(450_130),"do":{"action":"claw_back"}}), 7).unwrap(); assert_eq!(back["review"]["to"], own(8, 0)); assert_eq!(back["review"]["left_in_vault"], "0");
+    }
+    /// A sealed vault: the limit is 0, so the vault key can do nothing but send everything to the safe.
+    #[test] fn a_sealed_vault_lets_out_nothing_and_claws_back_at_once() {
+        let key = ask(json!({"op":"guardian_key","vault_index":0}), 7).unwrap()["address"].as_str().unwrap().to_owned();
+        let terms = |pocket: &str| json!({"op":"guardian_create","terms":{"vault_key":key,"safe":own(8,0),"now":450_000,"deadline":1_501_200,"delay_blocks":2880,"pocket":pocket,"max_payout":"0","max_fee":NOID.to_string()}});
+        assert!(ask(terms("5000000"), 7).is_err(), "no-wait payments and a sealed vault don't go together");
+        let c = ask(terms("0"), 7).unwrap(); let o = c["opening"].as_str().unwrap(); assert_eq!(inspect(o, 450_100).unwrap()["max_payout"], "0");
+        for go in [json!({"action":"announce","to":own(9,0)}), json!({"action":"withdraw","to":own(9,0),"amount":"1"}), json!({"action":"instant","amount":"1"})] { assert!(ask(json!({"op":"guardian_plan","opening":o,"chain":chain(450_100),"do":go}), 7).unwrap_err().to_string().contains("locked")); }
+        let p = ask(json!({"op":"guardian_plan","opening":o,"chain":chain(450_100),"do":{"action":"claw_back"}}), 7).unwrap(); assert_eq!(p["review"]["to"], own(8, 0)); assert_eq!(p["review"]["left_in_vault"], "0");
+        ask(json!({"op":"guardian_sign","plan":p["plan"],"vault_index":0,"approved_txid":p["review"]["txid"]}), 7).unwrap();
+        let f = ask(json!({"op":"guardian_follow","opening":o,"page":p["plan"]["page"],"height":450_101}), 7).unwrap(); assert_eq!(f["call"]["action"], "claw_back");
+        let r = ask(json!({"op":"guardian_plan","opening":o,"chain":chain(1_501_200),"do":{"action":"recover"}}), 8).unwrap(); assert_eq!(r["review"]["to"], own(8, 0));
     }
     #[test] fn a_claw_back_is_signed_only_as_reviewed_and_is_recognised_on_the_chain() {
         let (o, _) = vault(); let p = ask(json!({"op":"guardian_plan","opening":o,"chain":chain(450_100),"do":{"action":"claw_back"}}), 7).unwrap();

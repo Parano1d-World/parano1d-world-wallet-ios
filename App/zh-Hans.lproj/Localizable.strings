@@ -4774,3 +4774,9 @@
 "Type it from your paper for full control on this phone. Without it, this phone watches the vault and alerts you." = "照着纸输入即可在这部手机上获得完全控制权。没有它，这部手机只会查看并提醒你。";
 "Add with full control" = "以完全控制权添加";
 "Only watch it" = "仅查看";
+"Nothing can leave except to your safe, with no waiting" = "除了立即转到你的安全地址，任何方式都无法转出";
+"No-wait payments need a withdrawal limit above 0%." = "免等待付款需要高于 0% 的提款上限。";
+"With everything it takes: still nothing for them. They can only send it all to your safe, which costs the vault a network fee of up to %@." = "即使拿到全部所需：对方仍然一无所得。他们只能把全部 NOID 转到你的安全地址，保险库最多支付 %@ 的网络费。";
+"Your safe's key is what matters now. Keep it far away from this phone." = "现在最重要的是安全地址的密钥。请把它放在远离这部手机的地方。";
+"Claw back only · opens without you from about %@ (block %@)" = "只能追回 · 约从 %@ 起无需你也能打开（区块 %@）";
+"This vault is locked. The only way out is a claw back to your safe." = "此保险库已锁定。唯一的取出方式是追回到你的安全地址。";

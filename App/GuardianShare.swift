@@ -120,7 +120,8 @@ enum GuardianCardFile {
             for (name, value) in [("Vault", v.id), ("Your safe", v.safe), ("Who can open it after that", v.heir ?? L10n.t("Your safe"))] {
                 write(L10n.t(name), CGRect(x: 44, y: y, width: 524, height: 16), 10, .semibold, .darkGray); write(value, CGRect(x: 44, y: y + 14, width: 524, height: 30), 9.5, .regular, .black, mono: true); y += 42
             }
-            write(L10n.f("Countdown %@ · opens without you from about %@ (block %@)", GuardianRules.time(blocks: v.delay), GuardianRules.date(block: v.deadline, tip: max(v.tip, 1), now: v.checked ?? v.created).formatted(date: .long, time: .omitted), String(v.deadline)), CGRect(x: 44, y: y + 6, width: 524, height: 34), 11)
+            let opens = GuardianRules.date(block: v.deadline, tip: max(v.tip, 1), now: v.checked ?? v.created).formatted(date: .long, time: .omitted)
+            write(v.sealed ? L10n.f("Claw back only · opens without you from about %@ (block %@)", opens, String(v.deadline)) : L10n.f("Countdown %@ · opens without you from about %@ (block %@)", GuardianRules.time(blocks: v.delay), opens, String(v.deadline)), CGRect(x: 44, y: y + 6, width: 524, height: 34), 11)
             write(L10n.t("Print it again after money leaves the vault, if you can. An older card still works while the app can read the vault's history."), CGRect(x: 44, y: 736, width: 524, height: 34), 9.5, .regular, .darkGray)
         }
         return url
