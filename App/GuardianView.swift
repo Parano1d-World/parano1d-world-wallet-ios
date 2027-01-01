@@ -212,7 +212,12 @@ struct GuardianVaultScreen: View {
         Button { prepare(["action": "claw_back"]) } label: { Label(working ? "Getting it ready…" : "Claw back", systemImage: "arrow.uturn.backward") }
             .disabled(working || store.busy != nil || v.root == nil || v.pastDeadline)
     }
+    private func safeIsHere(_ v: GuardianRecord) -> Bool {
+        let local = wallet.localWallet
+        return ((local?.accounts ?? []).map(\.address) + (local?.profiles ?? []).flatMap { [$0.address] + $0.accounts.map(\.address) }).contains(v.safe)
+    }
     @ViewBuilder private func home(_ v: GuardianRecord) -> some View {
+        if safeIsHere(v), v.root != nil, !v.closed { Label("Your safe's key is on this phone. A thief with this phone would get both. Keep the safe on another device or on paper only.", systemImage: "exclamationmark.triangle").font(Theme.footnote).foregroundStyle(Theme.caution) }
         let tint = v.closed ? Theme.secondary : v.state == "idle" ? Theme.mint : Theme.caution
         GuardianDial(progress: v.state == "countdown" ? Double(v.blocksLeft) / Double(max(v.delay, 1)) : 1, tint: tint) {
             VStack(spacing: 4) {
@@ -238,7 +243,7 @@ struct GuardianVaultScreen: View {
             Button("Take off the list") { removing = true }.buttonStyle(ThemedButtonStyle())
         } else if !v.funded {
             if !v.cardSaved { Button { card = true } label: { Label("Save the vault card first", systemImage: "doc.text") }.buttonStyle(MintButtonStyle()) }
-            else { Button { funding = true } label: { Label("Put NOID in", systemImage: "arrow.down.to.line") }.buttonStyle(MintButtonStyle()) }
+            else if v.madeHere == true { Button { funding = true } label: { Label("Put NOID in", systemImage: "arrow.down.to.line") }.buttonStyle(MintButtonStyle()) }
             Button("Take off the list") { removing = true }.buttonStyle(ThemedButtonStyle())
         } else if v.pastDeadline {
             Text("Your phone's vault key no longer works for this vault. The person you chose can open it now, or your safe if you chose nobody.").font(Theme.footnote).foregroundStyle(Theme.secondary)
@@ -247,7 +252,8 @@ struct GuardianVaultScreen: View {
             Text("This phone watches the vault. Use the phone that holds its key to move NOID.").font(Theme.footnote).foregroundStyle(Theme.secondary)
         } else {
             if v.state == "idle" {
-                Button { paying = .withdraw } label: { Label("Withdraw", systemImage: "arrow.up.right") }.buttonStyle(MintButtonStyle())
+                if v.clawBackOnly { Text("This vault is locked. The way out is a claw back to your safe, with no waiting.").font(Theme.subheadline).multilineTextAlignment(.center) }
+                else { Button { paying = .withdraw } label: { Label("Withdraw", systemImage: "arrow.up.right") }.buttonStyle(MintButtonStyle()) }
                 if v.approved != nil, v.pocketLeft != "0" { Button { paying = .instant } label: { Label("No-wait payment", systemImage: "bolt") }.buttonStyle(ThemedButtonStyle()) }
             } else if let to = v.destination {
                 Panel {
@@ -313,6 +319,7 @@ struct GuardianVaultScreen: View {
         }
         Panel {
             Text("This vault's rules").font(Theme.headline)
+            fact("It takes", L10n.t(v.lock.title))
             fact("Countdown", GuardianRules.time(blocks: v.delay)); fact("Most per withdrawal", GuardianWords.noid(v.cap)); fact("Smallest withdrawal", GuardianWords.noid(v.smallest))
             fact("No-wait payments", v.pocket == "0" ? L10n.t("Off") : L10n.f("%@ left of %@", GuardianWords.noid(v.pocketLeft), GuardianWords.noid(v.pocket)))
             fact("Always stays in", GuardianWords.noid(v.maxFee))
@@ -400,6 +407,8 @@ struct GuardianReviewView: View {
     @ObservedObject private var store = GuardianStore.shared
     @Environment(\.dismiss) private var dismiss
     @State private var error: String?
+    @State private var code = ""
+    private var asks: Bool { store.needsCode(review) }
     private var title: String { review.action == "claw_back" ? "Claw back" : review.action == "announce" ? "Start the countdown" : review.action == "recover" ? "Open this vault" : "Approve payment" }
     var body: some View {
         ScrollView {
@@ -414,9 +423,15 @@ struct GuardianReviewView: View {
                 }
                 if review.action == "announce" { Text("You can still claw everything else back until the withdrawal lands. This first payment can't come back.").font(Theme.footnote).foregroundStyle(Theme.secondary) }
                 if review.action == "claw_back" { Text("This closes the vault.").font(Theme.footnote).foregroundStyle(Theme.secondary) }
+                if asks {
+                    Panel {
+                        Text("Vault code").font(Theme.subheadline.weight(.semibold))
+                        TextField("8 groups from your paper", text: $code, axis: .vertical).textInputAutocapitalization(.never).autocorrectionDisabled().font(.body.monospaced()).privacySensitive()
+                    }
+                }
                 if let error { Text(error).font(Theme.footnote).foregroundStyle(Theme.theft) }
                 if let busy = store.busy { ProgressView(L10n.t(busy)) }
-                Button(L10n.t(title)) { approve() }.buttonStyle(MintButtonStyle()).disabled(store.busy != nil || store.vault(review.vault)?.pending?.txid == review.id)
+                Button(L10n.t(title)) { approve() }.buttonStyle(MintButtonStyle()).disabled(store.busy != nil || store.vault(review.vault)?.pending?.txid == review.id || (asks && GuardianCode.clean(code) == nil))
             }.padding(20).frame(maxWidth: 620).frame(maxWidth: .infinity)
         }.background(AmbientBackground()).navigationTitle(L10n.t(title)).navigationBarTitleDisplayMode(.inline)
         .toolbar { ToolbarItem(placement: .cancellationAction) { Button(store.vault(review.vault)?.pending?.txid == review.id ? "Close" : "Cancel") { dismiss() }.disabled(store.busy != nil) } }
@@ -424,7 +439,7 @@ struct GuardianReviewView: View {
     }
     private func approve() {
         error = nil
-        Task { do { try await store.approve(review, wallet: wallet, node: node); dismiss() } catch is CancellationError {} catch { self.error = L10n.t(error.localizedDescription) } }
+        Task { do { try await store.approve(review, code: asks ? code : nil, wallet: wallet, node: node); code = ""; dismiss() } catch is CancellationError {} catch { self.error = L10n.t(error.localizedDescription) } }
     }
 }
 
@@ -432,8 +447,14 @@ struct GuardianReviewView: View {
 struct GuardianFundView: View {
     let id: String
     @ObservedObject private var store = GuardianStore.shared
+    @State private var proven = false
+    @State private var error: String?
     var body: some View {
-        if let v = store.vault(id) { SendView(initialRecipient: v.address, initialAmount: Amounts.format(v.planned ?? "") ?? "", returnsHome: false, fixedAmount: true, fixedRecipient: true).sheetDone() }
+        if !proven {
+            VStack(spacing: 14) { if let error { Text(error).font(Theme.subheadline).foregroundStyle(Theme.theft).multilineTextAlignment(.center) } else { ProgressView() } }
+                .padding(30).frame(maxWidth: .infinity, maxHeight: .infinity).background(AmbientBackground()).sheetDone()
+                .task { do { try await store.proveBeforeFunding(id); proven = true } catch { self.error = L10n.t(error.localizedDescription) } }
+        } else if let v = store.vault(id) { SendView(initialRecipient: v.address, initialAmount: Amounts.format(v.planned ?? "") ?? "", returnsHome: false, fixedAmount: true, fixedRecipient: true).sheetDone() }
     }
 }
 

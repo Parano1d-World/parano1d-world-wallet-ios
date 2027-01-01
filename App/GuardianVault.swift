@@ -57,6 +57,14 @@ struct GuardianRecord: Codable, Identifiable, Equatable {
     var signed: [String] = []
     /// The amount chosen in set-up (micro-NOID). The limits were worked out from it, so funding sends exactly this.
     var planned: String?
+    /// What it takes to move NOID before the check-in date. nil: this wallet's key alone (vaults made before the vault code).
+    var lockKind: GuardianLock?
+    /// Made on this phone. A vault that came from a card can be followed and clawed back, never funded from here: a
+    /// forged card could name somebody else's safe.
+    var madeHere: Bool?
+    var lock: GuardianLock { lockKind ?? .wallet }
+    /// Nothing but the smallest possible payment can leave, so the way out is a claw back.
+    var clawBackOnly: Bool { (UInt64(cap) ?? 0) <= (UInt64(smallest) ?? 0) && pocket == "0" }
 
     var balance: UInt64 { coin.flatMap { UInt64($0.amount) } ?? 0 }
     var funded: Bool { coin != nil }
@@ -70,6 +78,46 @@ struct GuardianRecord: Codable, Identifiable, Equatable {
     var pastDeadline: Bool { tip > 0 && tip + 1 >= deadline }
 }
 
+/// What a thief would need. The vault code is a second secret, never printed on the vault card.
+enum GuardianLock: String, Codable, CaseIterable {
+    case wallet, code, typed
+    var title: String { switch self { case .wallet: "My wallet's key"; case .code: "My wallet's key and a vault code"; case .typed: "My wallet's key and a code I type every time" } }
+    var detail: String { switch self {
+        case .wallet: "Nothing extra to keep. Someone who gets your wallet's key can start a withdrawal, and you claw it back."
+        case .code: "You write down one more code. Your wallet's key alone can't touch this vault. This phone keeps the code, so Claw back stays one tap."
+        case .typed: "The code is not kept on this phone. Nobody with this phone can start anything, but you need your paper to claw back too." } }
+}
+/// A vault's code: 16 random bytes, written down as 8 groups. Kept on this phone only when the owner chose that; then it
+/// never leaves the phone and is in no backup. It is useless without the wallet's own protected key.
+enum GuardianCode {
+    private static let service = "com.koajent.parano1d.guardian-code.v1"
+    private static func query(_ vault: String) -> [String: Any] { [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: vault] }
+    static func make() throws -> String {
+        var bytes = Data(count: 16); defer { bytes.resetBytes(in: 0..<16) }
+        guard bytes.withUnsafeMutableBytes({ SecRandomCopyBytes(kSecRandomDefault, 16, $0.baseAddress!) }) == errSecSuccess else { throw AppFailure("Secure random generation failed.") }
+        return bytes.map { String(format: "%02x", $0) }.joined()
+    }
+    /// What was typed, without spaces, dashes or capitals; nil unless it is a whole code.
+    static func clean(_ typed: String) -> String? {
+        let text = typed.lowercased().filter { !$0.isWhitespace && $0 != "-" }
+        return text.count == 32 && Data(hex: text) != nil ? text : nil
+    }
+    static func groups(_ code: String) -> [String] { let c = Array(code); return stride(from: 0, to: c.count, by: 4).map { String(c[$0..<min($0 + 4, c.count)]) } }
+    static func save(_ code: String, vault: String) throws {
+        guard let code = clean(code) else { throw AppFailure("The vault code has 8 groups of 4 letters and numbers.") }
+        SecItemDelete(query(vault) as CFDictionary)
+        var item = query(vault); item[kSecValueData as String] = Data(code.utf8); item[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly; item[kSecAttrSynchronizable as String] = false
+        guard SecItemAdd(item as CFDictionary, nil) == errSecSuccess, load(vault) == code else { throw AppFailure("This phone couldn't keep the vault code.") }
+    }
+    static func load(_ vault: String) -> String? {
+        var q = query(vault); q[kSecReturnData as String] = true
+        var found: CFTypeRef?
+        guard SecItemCopyMatching(q as CFDictionary, &found) == errSecSuccess, let data = found as? Data else { return nil }
+        return String(data: data, encoding: .utf8).flatMap(clean)
+    }
+    static func forget(_ vault: String) { SecItemDelete(query(vault) as CFDictionary) }
+}
+
 /// The rules for choosing a vault's settings. No storage or network, so every line is tested.
 enum GuardianRules {
     static let blockSeconds: UInt64 = 30
@@ -79,6 +127,7 @@ enum GuardianRules {
     static let presets: [Preset] = [
         .init(id: "everyday", title: "Everyday saver", detail: "24-hour countdown · up to 10% at a time", hours: 24, cap: 10, pocket: 2, checkIn: 365, needsHeir: false),
         .init(id: "maximum", title: "Maximum security", detail: "3-day countdown · up to 5% at a time", hours: 72, cap: 5, pocket: 0, checkIn: 365, needsHeir: false),
+        .init(id: "deep", title: "Deep lock", detail: "60-day countdown · nothing leaves except by clawing back to your safe, at once", hours: 1440, cap: 0, pocket: 0, checkIn: 365, needsHeir: false),
         .init(id: "trader", title: "Trader", detail: "12-hour countdown · up to 20% at a time · small no-wait payments to one address", hours: 12, cap: 20, pocket: 5, checkIn: 365, needsHeir: false),
         .init(id: "family", title: "Family and inheritance", detail: "24-hour countdown · someone you choose can open it if you stop checking in", hours: 24, cap: 10, pocket: 0, checkIn: 180, needsHeir: true),
         .init(id: "custom", title: "Set my own", detail: "One question at a time. You choose everything", hours: 24, cap: 10, pocket: 0, checkIn: 365, needsHeir: false)]
@@ -86,8 +135,8 @@ enum GuardianRules {
     /// Turns what the owner picked into the vault's exact numbers, or says what to change.
     static func limits(amount: UInt64, tip: UInt64, hours: UInt64, capPercent: UInt64, pocket: UInt64, checkInDays: Int) -> Result<Limits, AppFailure> {
         guard tip > 0 else { return .failure(AppFailure("Your phone hasn't checked the chain yet. Try again in a moment.")) }
-        guard (1...720).contains(hours) else { return .failure(AppFailure("Choose a countdown between 1 hour and 30 days.")) }
-        guard (1...100).contains(capPercent) else { return .failure(AppFailure("Choose a withdrawal limit between 1% and 100%.")) }
+        guard (1...4320).contains(hours) else { return .failure(AppFailure("Choose a countdown between 1 hour and 180 days.")) }
+        guard (0...100).contains(capPercent) else { return .failure(AppFailure("Choose a withdrawal limit between 0% and 100%.")) }
         guard (30...1825).contains(checkInDays) else { return .failure(AppFailure("Choose a check-in between 30 days and 5 years.")) }
         let delay = blocks(hours: hours), deadline = tip + blocks(hours: UInt64(checkInDays) * 24)
         guard deadline > tip + delay + 2880 else { return .failure(AppFailure("The check-in must be later than the countdown.")) }
@@ -115,10 +164,11 @@ enum GuardianRules {
 
     /// 0 to 100: how well this vault protects its owner, and what would raise it.
     static func score(_ v: GuardianRecord, alerts: Bool) -> (value: Int, missing: [String]) {
-        var value = 40, missing: [String] = []
+        var value = 30, missing: [String] = []
         func add(_ points: Int, _ ok: Bool, _ text: String) { if ok { value += points } else { missing.append(text) } }
         add(15, v.cardSaved, "Save or print the vault card")
         add(15, alerts, "Turn on notifications")
+        add(10, v.lock != .wallet, "A vault code, so your wallet's key alone isn't enough")
         add(10, v.delay >= 2880, "A countdown of 24 hours or more")
         add(10, v.heir != nil, "Choose someone who can open it if you can't")
         add(10, v.pocket == "0" || v.approved != nil, "Turn no-wait payments off")
@@ -126,13 +176,13 @@ enum GuardianRules {
     }
 
     /// The vault card: everything another phone needs to follow this vault, as one line of text. No key is in it:
-    /// first record . current record (- when unchanged) . number . no-wait address . name
+    /// first record . current record (- when unchanged) . number, then c or t when a vault code is needed . no-wait address . name
     static let prefix = "p1w-guardian:1:"
     static func card(_ v: GuardianRecord) -> String {
         func pack(_ hex: String) -> String { Data(hex: hex)?.base64EncodedString() ?? "" }
-        return prefix + [pack(v.first), v.opening == v.first ? "-" : pack(v.opening), v.index.map { String($0) } ?? "-", v.approved ?? "-", Data(v.name.utf8).base64EncodedString()].joined(separator: ".")
+        return prefix + [pack(v.first), v.opening == v.first ? "-" : pack(v.opening), v.index.map { String($0) + (v.lock == .wallet ? "" : v.lock == .code ? "c" : "t") } ?? "-", v.approved ?? "-", Data(v.name.utf8).base64EncodedString()].joined(separator: ".")
     }
-    struct Card: Equatable { let first: String, opening: String, name: String, index: UInt64?, approved: String? }
+    struct Card: Equatable { let first: String, opening: String, name: String, index: UInt64?, approved: String?; var lock = GuardianLock.wallet }
     static func read(card text: String) -> Card? {
         guard text.count < 16_384, let start = text.range(of: prefix) else { return nil }
         let line = text[start.upperBound...].components(separatedBy: .whitespacesAndNewlines).joined()
@@ -141,7 +191,8 @@ enum GuardianRules {
         guard parts.count == 5, let first = unpack(parts[0]), let opening = parts[1] == "-" ? first : unpack(parts[1]) else { return nil }
         if parts[3] != "-" { guard AddressValidator.valid(parts[3]) else { return nil } }
         let name = Data(base64Encoded: parts[4]).flatMap { String(data: $0, encoding: .utf8) } ?? ""
-        return Card(first: first, opening: opening, name: String(name.prefix(32)), index: UInt64(parts[2]).flatMap { $0 < 1000 ? $0 : nil }, approved: parts[3] == "-" ? nil : parts[3])
+        return Card(first: first, opening: opening, name: String(name.prefix(32)), index: UInt64(parts[2].filter(\.isNumber)).flatMap { $0 < 1000 ? $0 : nil }, approved: parts[3] == "-" ? nil : parts[3],
+                    lock: parts[2].hasSuffix("c") ? .code : parts[2].hasSuffix("t") ? .typed : .wallet)
     }
 }
 
@@ -196,7 +247,7 @@ final class GuardianFile: @unchecked Sendable {
     /// Only a vault with no money in it can be taken off the list.
     func remove(_ id: String) throws {
         guard let v = vault(id), v.pending == nil, !v.funded, v.extras.isEmpty else { throw AppFailure("This vault still holds NOID.") }
-        let next = vaults.filter { $0.id != id }; try file.save(next); vaults = next
+        let next = vaults.filter { $0.id != id }; try file.save(next); vaults = next; GuardianCode.forget(id)
     }
     func nextIndex(root: String) -> UInt64 { (vaults.filter { $0.root == root }.compactMap(\.index).max().map { $0 + 1 }) ?? 0 }
 
@@ -313,13 +364,20 @@ final class GuardianFile: @unchecked Sendable {
                       unlock: (r["unlock"] as? NSNumber)?.uint64Value, plan: plan, next: r["next_opening"] as? String)
     }
     /// Signs exactly what was reviewed and sends it. The signed bytes are saved first, so sending can be repeated.
-    func approve(_ r: Review, wallet: WalletState, node: DeviceNode) async throws {
+    /// The code isn't on this phone: chosen that way, or the vault came from its card.
+    func needsCode(_ r: Review) -> Bool { guard let v = vault(r.vault) else { return false }; return r.action != "recover" && v.lock != .wallet && GuardianCode.load(v.id) == nil }
+    func approve(_ r: Review, code typed: String? = nil, wallet: WalletState, node: DeviceNode) async throws {
         guard busy == nil else { throw AppFailure("A vault action is already running.") }
         guard let v = vault(r.vault) else { throw AppFailure("This vault isn't on this phone.") }
+        var code: String?
+        if r.action != "recover", v.lock != .wallet {
+            code = typed.flatMap(GuardianCode.clean) ?? GuardianCode.load(v.id)
+            guard code != nil else { throw AppFailure("Type this vault's code from your paper.") }
+        }
         let reason = r.action == "claw_back" ? "Send everything in this vault to your safe" : r.action == "recover" ? "Open this vault" : "Approve this vault payment"
         let context = try await wallet.requireAuthentication(L10n.t(reason), fresh: true)
         busy = "Signing on this phone…"; defer { busy = nil }
-        let signed = try await WalletVault.shared.guardianSign(plan: r.plan, txid: r.id, root: v.root, index: v.index, opener: r.action == "recover" ? [v.heir, v.safe].compactMap { $0 } : nil, context: context)
+        let signed = try await WalletVault.shared.guardianSign(plan: r.plan, txid: r.id, root: v.root, index: v.index, code: code, opener: r.action == "recover" ? [v.heir, v.safe].compactMap { $0 } : nil, context: context)
         guard let intent = signed["intent_hex"] as? String, signed["txid"] as? String == r.id else { throw AppFailure("The vault call couldn't be signed.") }
         let height = (r.plan["height"] as? NSNumber)?.uint64Value ?? v.tip + 1
         try change(r.vault) { $0.signed.append(r.id); $0.pending = GuardianPending(action: r.action, to: r.to, amount: r.amount, txid: r.id, intent: intent, height: height, next: r.next) }
@@ -333,31 +391,49 @@ final class GuardianFile: @unchecked Sendable {
         _ = try await node.paymentOperation(["op": "guardian_send", "intent_hex": p.intent, "txid": p.txid, "height": p.height])
     }
 
+    /// Right before money goes in: the saved record must still produce exactly this address, safe and person.
+    func proveBeforeFunding(_ id: String) async throws {
+        guard let v = vault(id), v.madeHere == true, v.root != nil, v.cardSaved, v.opening == v.first, !v.closed, v.coin == nil else { throw AppFailure("This vault can't take NOID from here.") }
+        let look = try await NativeCore.shared.call(["op": "guardian_inspect", "opening": v.opening, "tip": max(v.tip, 1)])
+        guard look["vault"] as? String == v.address, v.address == v.id, look["safe"] as? String == v.safe, look["heir"] as? String == v.heir else { throw AppFailure("This vault's record is damaged. Don't put NOID in it. Make a new vault.") }
+        if v.lock == .code, GuardianCode.load(v.id) == nil { throw AppFailure("This phone couldn't keep the vault code.") }
+    }
+
     // MARK: making and adding vaults
-    struct Draft { var name = "", safe = "", heir: String?, approved: String?, amount: UInt64 = 0; var limits: GuardianRules.Limits; var tip: UInt64 }
+    struct Draft { var name = "", safe = "", heir: String?, approved: String?, amount: UInt64 = 0, lock = GuardianLock.wallet, code: String?; var limits: GuardianRules.Limits; var tip: UInt64 }
     func create(_ d: Draft, wallet: WalletState) async throws -> String {
         guard let local = wallet.localWallet, local.recoveryVerified else { throw AppFailure("Confirm this wallet's backup first.") }
         let context = try await wallet.requireAuthentication(L10n.t("Create a Guardian vault"))
         let root = local.selectedRoot, index = nextIndex(root: local.selectedRoot)
-        let key = try await WalletVault.shared.guardianKey(index: index, root: root, context: context)
+        guard (d.lock == .wallet) == (d.code == nil) else { throw AppFailure("Type this vault's code from your paper.") }
+        let key = try await WalletVault.shared.guardianKey(index: index, root: root, code: d.code, context: context)
         var terms: [String: Any] = ["vault_key": key, "safe": d.safe, "now": d.tip, "deadline": d.limits.deadline, "delay_blocks": d.limits.delay,
                                     "pocket": String(d.limits.pocket), "max_payout": String(d.limits.cap), "max_fee": String(d.limits.fee)]
         if let heir = d.heir { terms["heir"] = heir }
         if let approved = d.approved { terms["approved"] = approved }
         let made = try await NativeCore.shared.call(["op": "guardian_create", "terms": terms])
         guard let opening = made["opening"] as? String else { throw AppFailure("The vault couldn't be created.") }
-        return try await adopt(.init(first: opening, opening: opening, name: d.name, index: index, approved: d.approved), root: root, tip: d.tip, cardSaved: false, planned: String(d.amount))
+        let id = made["vault"] as? String ?? ""
+        // Kept before the vault exists here, so a vault is never listed without the code this phone promised to keep.
+        if d.lock == .code, let code = d.code { try GuardianCode.save(code, vault: id) }
+        do { return try await adopt(.init(first: opening, opening: opening, name: d.name, index: index, approved: d.approved, lock: d.lock), root: root, tip: d.tip, cardSaved: false, planned: String(d.amount)) }
+        catch { GuardianCode.forget(id); throw error }
     }
     /// A vault from its card. Full control only when this wallet's own key is the vault's key; otherwise watch only.
-    func importCard(_ text: String, wallet: WalletState, tip: UInt64) async throws -> String {
+    func importCard(_ text: String, code typed: String? = nil, wallet: WalletState, tip: UInt64) async throws -> String {
         guard let card = GuardianRules.read(card: text) else { throw AppFailure("This isn't a Guardian vault card.") }
         var root: String?
         let look = try await NativeCore.shared.call(["op": "guardian_inspect", "opening": card.opening, "tip": tip])
-        if let index = card.index, let local = wallet.localWallet, local.recoveryVerified {
+        let code = typed.flatMap(GuardianCode.clean)
+        if typed != nil, code == nil { throw AppFailure("The vault code has 8 groups of 4 letters and numbers.") }
+        if card.lock == .wallet || code != nil, let index = card.index, let local = wallet.localWallet, local.recoveryVerified {
             let context = try await wallet.requireAuthentication(L10n.t("Check whether this vault belongs to this wallet"))
-            if try await WalletVault.shared.guardianKey(index: index, root: local.selectedRoot, context: context) == look["vault_key"] as? String { root = local.selectedRoot }
+            if try await WalletVault.shared.guardianKey(index: index, root: local.selectedRoot, code: code, context: context) == look["vault_key"] as? String { root = local.selectedRoot }
+            else if code != nil { throw AppFailure("That code and this wallet don't open this vault. Nothing was added.") }
         }
-        return try await adopt(card, root: root, tip: tip, cardSaved: true)
+        let id = try await adopt(card, root: root, tip: tip, cardSaved: true)
+        if card.lock == .code, root != nil, let code { try GuardianCode.save(code, vault: id) }
+        return id
     }
     private func adopt(_ card: GuardianRules.Card, root: String?, tip: UInt64, cardSaved: Bool, planned: String? = nil) async throws -> String {
         let start = try await NativeCore.shared.call(["op": "guardian_inspect", "opening": card.first, "tip": tip])
@@ -372,7 +448,7 @@ final class GuardianFile: @unchecked Sendable {
         try add(GuardianRecord(id: id, name: card.name.isEmpty ? L10n.t("My vault") : card.name, root: root, index: root == nil ? nil : card.index, first: card.first, opening: card.opening,
                                address: s("vault"), safe: s("safe"), heir: now["heir"] as? String, approved: card.approved, deadline: deadline, delay: delay, pocket: s("pocket"), cap: s("max_payout"),
                                maxFee: s("max_fee"), smallest: s("smallest_withdrawal"), created: Date(), state: status?["state"] as? String ?? "idle",
-                               unlock: (status?["unlock"] as? NSNumber)?.uint64Value, pocketLeft: status?["pocket_left"] as? String ?? "0", cardSaved: cardSaved, planned: planned))
+                               unlock: (status?["unlock"] as? NSNumber)?.uint64Value, pocketLeft: status?["pocket_left"] as? String ?? "0", cardSaved: cardSaved, planned: planned, lockKind: card.lock == .wallet ? nil : card.lock, madeHere: !cardSaved))
         return id
     }
 

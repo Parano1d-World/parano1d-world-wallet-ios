@@ -26,7 +26,7 @@ import XCTest
         XCTAssertEqual(l.smallest, l.deadline + l.delay + 1)
     }
     func testBadSettingsAreRefused() {
-        for bad in [limits(hours: 0), limits(hours: 721), limits(cap: 0), limits(cap: 101), limits(days: 29), limits(days: 1826), limits(1), limits(pocket: 200), limits(hours: 720, days: 30)] {
+        for bad in [limits(hours: 0), limits(hours: 4321), limits(cap: 101), limits(days: 29), limits(days: 1826), limits(1), limits(pocket: 200), limits(hours: 720, days: 30)] {
             if case .success = bad { XCTFail("accepted") }
         }
         if case .success = GuardianRules.limits(amount: 1000 * noid, tip: 0, hours: 24, capPercent: 10, pocket: 0, checkInDays: 365) { XCTFail("no chain yet") }
@@ -69,6 +69,23 @@ import XCTest
         try Data("damaged".utf8).write(to: url)
         let broken = GuardianStore(file: GuardianFile(url: url)); XCTAssertThrowsError(try broken.add(v))
         XCTAssertEqual(try Data(contentsOf: url), Data("damaged".utf8))
+    }
+    func testAVaultCodeIsNeededAndKeptOnlyOnThisPhone() async throws {
+        let code = try GuardianCode.make(); XCTAssertEqual(GuardianCode.groups(code).count, 8)
+        XCTAssertEqual(GuardianCode.clean(GuardianCode.groups(code).joined(separator: " - ").uppercased()), code)
+        XCTAssertNil(GuardianCode.clean("abcd")); XCTAssertNil(GuardianCode.clean(String(repeating: "z", count: 32)))
+        func key(_ c: String?) async throws -> String { var r: [String: Any] = ["op": "guardian_key", "vault_index": 0]; if let c { r["vault_code"] = c }; return try await NativeCore.shared.call(r, master: self.key(7))["address"] as? String ?? "" }
+        let plain = try await key(nil), coded = try await key(code), other = try await key(try GuardianCode.make())
+        XCTAssertEqual(Set([plain, coded, other]).count, 3)
+        var v = try await vault(); let same = v; v.lockKind = .typed
+        XCTAssertEqual(GuardianRules.read(card: GuardianRules.card(v))?.lock, .typed); XCTAssertEqual(GuardianRules.read(card: GuardianRules.card(v))?.index, 0)
+        v.lockKind = .code; XCTAssertEqual(GuardianRules.read(card: GuardianRules.card(v))?.lock, .code); XCTAssertEqual(GuardianRules.read(card: GuardianRules.card(same))?.lock, .wallet)
+        XCTAssertFalse(GuardianRules.card(v).contains(code)); XCTAssertGreaterThan(GuardianRules.score(v, alerts: true).value, GuardianRules.score(same, alerts: true).value)
+    }
+    func testDeepLockLeavesOnlyAClawBack() {
+        let p = GuardianRules.presets.first { $0.id == "deep" }!
+        guard case .success(let l) = GuardianRules.limits(amount: 1000 * noid, tip: 450_000, hours: p.hours, capPercent: p.cap, pocket: 0, checkInDays: p.checkIn) else { return XCTFail() }
+        XCTAssertEqual(l.delay, 60 * 2880); XCTAssertEqual(l.cap, l.smallest); XCTAssertLessThan(l.smallest, 2 * noid)
     }
     func testThePaperSafeIsProvedByTypingIt() async throws {
         let paper = try await PaperSafe.make(); XCTAssertEqual(paper.groups.count, 16); XCTAssertEqual(paper.groups.joined().count, 64)
@@ -116,5 +133,16 @@ import XCTest
         WorldGame.shared.makeRoom(locked: false, waiting: true); XCTAssertTrue(game.isHidden)
         WorldGame.shared.makeRoom(locked: false, waiting: false); XCTAssertFalse(game.isHidden)
         WorldGame.shared.close(); XCTAssertFalse(WorldGame.shared.isOpen); XCTAssertTrue(game.isHidden)
+    }
+    /// A card can come from anyone. It may be watched, but this phone never offers to put money in it.
+    func testAVaultFromACardIsNeverFundedFromHere() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).appendingPathComponent("v.json"), store = GuardianStore(file: GuardianFile(url: url))
+        var v = try await vault(); v.cardSaved = true; v.madeHere = false; try store.add(v)
+        do { try await store.proveBeforeFunding(v.id); XCTFail("funded a vault from a card") } catch {}
+        try store.change(v.id) { $0.madeHere = true }; try await store.proveBeforeFunding(v.id)
+        try store.change(v.id) { $0.cardSaved = false }
+        do { try await store.proveBeforeFunding(v.id); XCTFail("funded before the card was saved") } catch {}
+        try store.change(v.id) { $0.cardSaved = true; $0.address = v.safe }
+        do { try await store.proveBeforeFunding(v.id); XCTFail("funded a damaged record") } catch {}
     }
 }

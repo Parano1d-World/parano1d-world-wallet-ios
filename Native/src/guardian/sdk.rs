@@ -242,7 +242,16 @@ pub fn run(v: &Value, master: Option<&[u8]>) -> Res<Value> {
     fn part<T: for<'a> Deserialize<'a>>(v: &Value, k: &str) -> Res<T> { serde_json::from_value(v[k].clone()).map_err(|e| format!("{k}: {e}")) }
     let key = || -> Res<SpendSecret> {
         let index = n("vault_index")?; if index >= KEYS { return Err("Invalid vault number".into()); }
-        let m = zeroize::Zeroizing::new(<[u8; 32]>::try_from(master.ok_or("Missing key")?).map_err(|_| "Key length")?);
+        let mut m = zeroize::Zeroizing::new(<[u8; 32]>::try_from(master.ok_or("Missing key")?).map_err(|_| "Key length")?);
+        // A vault code mixes in a second secret: neither the wallet key nor the code can open the vault alone.
+        if let Some(code) = v["vault_code"].as_str() {
+            let code = zeroize::Zeroizing::new(hex::decode(code).map_err(|_| "Invalid vault code")?);
+            if code.len() != 16 { return Err("Invalid vault code".into()); }
+            let mut h = sha3::Sha3_256::default();
+            use sha3::Digest;
+            h.update(b"p1w-guardian-code:1"); h.update(&m[..]); h.update(&code[..]); h.update(index.to_le_bytes());
+            m.copy_from_slice(&h.finalize());
+        }
         Ok(crate::derive_secret(&m, KEY_BASE + index as u32))
     };
     match v["op"].as_str().unwrap_or("") {
@@ -297,6 +306,30 @@ mod tests {
         let (_, key) = vault(); assert!((0..50).all(|i| own(7, i) != key));
         assert!(ask(json!({"op":"guardian_key","vault_index":1000}), 7).is_err());
         assert!(crate::run(format!(r#"{{"op":"address","account_index":{KEY_BASE}}}"#).as_bytes(), Some(&[7; 32])).is_err());
+    }
+    #[test] fn a_vault_code_is_needed_together_with_the_wallet_key() {
+        let key = |m: u8, code: Option<&str>| ask(match code { Some(c) => json!({"op":"guardian_key","vault_index":0,"vault_code":c}), None => json!({"op":"guardian_key","vault_index":0}) }, m);
+        let (a, b) = ("11".repeat(16), "12".repeat(16));
+        let with = key(7, Some(&a)).unwrap()["address"].as_str().unwrap().to_owned();
+        assert_eq!(with, key(7, Some(&a)).unwrap()["address"]);
+        assert!(with != key(7, None).unwrap()["address"] && with != key(7, Some(&b)).unwrap()["address"] && with != key(8, Some(&a)).unwrap()["address"]);
+        assert!(key(7, Some("11")).is_err() && key(7, Some("zz")).is_err());
+        let o = ask(json!({"op":"guardian_create","terms":{"vault_key":with,"safe":own(8,0),"now":450_000,"deadline":1_501_200,"delay_blocks":172_800,"pocket":"0","max_payout":"1674001","max_fee":NOID.to_string()}}), 7).unwrap()["opening"].as_str().unwrap().to_owned();
+        let p = ask(json!({"op":"guardian_plan","opening":o,"chain":chain(450_100),"do":{"action":"announce","to":own(9,0)}}), 7).unwrap();
+        let sign = |code: Option<&str>| { let mut r = json!({"op":"guardian_sign","plan":p["plan"],"vault_index":0,"approved_txid":p["review"]["txid"]}); if let Some(c) = code { r["vault_code"] = json!(c); } ask(r, 7) };
+        assert!(sign(None).is_err(), "the wallet key alone"); assert!(sign(Some(&b)).is_err(), "a wrong code"); sign(Some(&a)).unwrap();
+    }
+    /// "Deep lock": 60 days, and only the smallest withdrawal. Everything can still be clawed back at once.
+    #[test] fn a_deep_lock_lets_out_only_the_minimum_but_claws_back_at_once() {
+        let key = ask(json!({"op":"guardian_key","vault_index":0}), 7).unwrap()["address"].as_str().unwrap().to_owned();
+        let c = ask(json!({"op":"guardian_create","terms":{"vault_key":key,"safe":own(8,0),"now":450_000,"deadline":1_501_200,"delay_blocks":172_800,"pocket":"0","max_payout":"1674001","max_fee":NOID.to_string()}}), 7).unwrap();
+        let o = c["opening"].as_str().unwrap();
+        let p = ask(json!({"op":"guardian_plan","opening":o,"chain":chain(450_100),"do":{"action":"announce","to":own(9,0)}}), 7).unwrap();
+        let started = p["review"]["next_opening"].as_str().unwrap(); let unlock = p["review"]["unlock"].as_u64().unwrap();
+        assert!(p["review"]["amount"].as_str().unwrap().parse::<u64>().unwrap() < NOID);
+        let take = |tip: u64, amount: &str| ask(json!({"op":"guardian_plan","opening":started,"chain":chain(tip),"do":{"action":"withdraw","to":own(9,0),"amount":amount}}), 7);
+        assert!(take(unlock - 1000, "1674001").is_err(), "before the 60 days"); assert!(take(unlock, "1674002").is_err(), "one more than the minimum"); take(unlock, "1674001").unwrap();
+        let back = ask(json!({"op":"guardian_plan","opening":started,"chain":chain(450_130),"do":{"action":"claw_back"}}), 7).unwrap(); assert_eq!(back["review"]["to"], own(8, 0)); assert_eq!(back["review"]["left_in_vault"], "0");
     }
     #[test] fn a_claw_back_is_signed_only_as_reviewed_and_is_recognised_on_the_chain() {
         let (o, _) = vault(); let p = ask(json!({"op":"guardian_plan","opening":o,"chain":chain(450_100),"do":{"action":"claw_back"}}), 7).unwrap();

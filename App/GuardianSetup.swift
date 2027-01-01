@@ -3,7 +3,7 @@ import SwiftUI
 /// Setting up a Guardian vault. A preset goes straight to "Your limits", already filled in; "Set my own" asks one
 /// question per page with nothing chosen for the person. Both end on the same page, and nothing is made before it.
 struct GuardianSetupView: View {
-    enum Step: Int { case preset, wait, cap, checkIn, amount, safe, paper, heir, limits, done }
+    enum Step: Int { case preset, wait, cap, checkIn, amount, lock, code, safe, paper, heir, limits, done }
     @AppStorage(DisplayStyle.storageKey) private var appDisplayStyle = "system"
     @EnvironmentObject private var wallet: WalletState
     @EnvironmentObject private var node: DeviceNode
@@ -31,6 +31,9 @@ struct GuardianSetupView: View {
     @State private var made: String?
     @State private var groups: [String] = []
     @State private var typed = ""
+    @State private var lock: GuardianLock?
+    @State private var code: String?
+    @State private var codeProven = false
     @State private var written = false
     @State private var scan: Scan?
     @State private var invite = false
@@ -38,14 +41,19 @@ struct GuardianSetupView: View {
     enum Scan: String, Identifiable { case safe, heir, approved; var id: String { rawValue } }
     private var step: Step { path.last ?? .preset }
     private var micro: UInt64 { UInt64(Amounts.parse(amount) ?? "") ?? 0 }
+    @Environment(\.scenePhase) private var phase
+    @State private var captured = UIScreen.main.isCaptured
+    /// Keys are on screen only while the app is in front and nothing is recording or mirroring the screen.
+    private var showsKeys: Bool { phase == .active && !captured }
     var body: some View {
-        ScrollView {
+        // The container keeps its identity from page to page, so "disappeared" means the whole set-up was closed.
+        ZStack { ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 page
                 if let error { Text(error).font(Theme.footnote).foregroundStyle(Theme.theft) }
             }.padding(20).frame(maxWidth: 620).frame(maxWidth: .infinity)
         }.id(step)
-        .scrollDismissesKeyboard(.interactively)
+        .scrollDismissesKeyboard(.interactively) }
         .background(AmbientBackground()).navigationTitle("New vault").navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
@@ -53,9 +61,11 @@ struct GuardianSetupView: View {
             }
         }
         .interactiveDismissDisabled(path.count > 1)
-        .onChange(of: wallet.locked) { _, locked in if locked { forgetPaper(); dismiss() } }
-        .onDisappear { forgetPaper() }
+        .onChange(of: wallet.locked) { _, locked in if locked { forgetPaper(); forgetCode(); dismiss() } }
+        .onDisappear { forgetPaper(); forgetCode() }
+        .onReceive(NotificationCenter.default.publisher(for: UIScreen.capturedDidChangeNotification)) { _ in captured = UIScreen.main.isCaptured }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.userDidTakeScreenshotNotification)) { _ in
+            if step == .code, !codeProven { forgetCode(); path.removeLast(); error = L10n.t("That screenshot may show the vault code, so this code was thrown away. Delete the picture and make a new one.") }
             if step == .paper, !groups.isEmpty { forgetPaper(); safe = ""; error = L10n.t("That screenshot may show your safe's key, so this key was thrown away. Delete the picture and make a new one.") }
         }
         .sheet(item: $scan) { target in AddressScanner { found in switch target { case .safe: safe = found; safeProven = false; case .heir: heir = found; case .approved: approved = found } } }
@@ -66,8 +76,9 @@ struct GuardianSetupView: View {
         }
     }
     private func forgetPaper() { groups = []; typed = ""; written = false }
+    private func forgetCode() { code = nil; codeProven = false; typed = ""; written = false }
     private func go(_ next: Step) { error = nil; path.append(next) }
-    private func back() { error = nil; if step == .paper { forgetPaper() }; if path.count > 1 { path.removeLast() }; if step == .limits { editing = false } }
+    private func back() { error = nil; if step == .paper { forgetPaper() }; if step == .code { forgetCode() }; if path.count > 1 { path.removeLast() }; if step == .limits { editing = false } }
     /// The next page of the chosen path. When one line of "Your limits" is being changed, straight back to it.
     private func advance(_ next: Step) { if editing { error = nil; editing = false; while let last = path.last, last != .limits { path.removeLast() }; if path.isEmpty { path = [.preset, .limits] } } else { go(next) } }
     private func edit(_ at: Step) { editing = true; go(at) }
@@ -83,12 +94,12 @@ struct GuardianSetupView: View {
             }
         case .wait:
             heading("How long should withdrawals wait?", "This is how long you have to notice a thief and claw back.")
-            choices([12, 24, 48, 72, 168], selected: hours, label: { $0 < 48 ? L10n.f("%@ hours", String($0)) : L10n.f("%@ days", String($0 / 24)) }, pick: { hours = $0 }, custom: .hours, customLabel: hours.map { L10n.f("%@ hours", String($0)) })
+            choices([12, 24, 72, 168, 720, 1440], selected: hours, label: { $0 < 48 ? L10n.f("%@ hours", String($0)) : L10n.f("%@ days", String($0 / 24)) }, pick: { hours = $0 }, custom: .hours, customLabel: hours.map { L10n.f("%@ hours", String($0)) })
             if let hours, hours < 24 { warn(L10n.f("You'd need to answer an alert within %@ hours, even asleep or travelling.", String(hours))) }
             next(hours != nil) { advance(.cap) }
         case .cap:
             heading("The most that can leave at once", "If you miss an alert, this is the most a thief gets each time.")
-            choices([5, 10, 20, 50], selected: cap, label: { "\($0)%" }, pick: { cap = $0 }, custom: .cap, customLabel: cap.map { "\($0)%" })
+            choices([0, 5, 10, 20, 50], selected: cap, label: { $0 == 0 ? L10n.t("Nothing. Claw back only") : "\($0)%" }, pick: { cap = $0 }, custom: .cap, customLabel: cap.map { "\($0)%" })
             if let cap, cap > 25 { warn(L10n.f("One missed alert could lose %@% of the vault.", String(cap))) }
             next(cap != nil) { advance(.checkIn) }
         case .checkIn:
@@ -102,7 +113,9 @@ struct GuardianSetupView: View {
                 if let spendable = node.balanceOwner == wallet.address ? node.balanceMicronoid : nil { Text(L10n.f("In this wallet: %@", GuardianWords.noid(spendable))).font(Theme.footnote).foregroundStyle(Theme.secondary) }
             }
             Panel { Text("Name").font(Theme.subheadline.weight(.semibold)); TextField("My vault", text: $name).onChange(of: name) { _, n in if n.count > 32 { name = String(n.prefix(32)) } } }
-            next(micro > 0) { if case .failure(let why) = limits() { error = L10n.t(why.message) } else { advance(.safe) } }
+            next(micro > 0) { if case .failure(let why) = limits() { error = L10n.t(why.message) } else { advance(.lock) } }
+        case .lock: lockPage
+        case .code: codePage
         case .safe: safePage
         case .paper: paperPage
         case .heir: heirPage
@@ -118,6 +131,44 @@ struct GuardianSetupView: View {
     private func limits() -> Result<GuardianRules.Limits, AppFailure> {
         GuardianRules.limits(amount: micro, tip: node.verifiedHeight ?? 0, hours: hours ?? 0, capPercent: cap ?? 0, pocket: wantsNoWait == true ? UInt64(Amounts.parse(pocket) ?? "") ?? 0 : 0, checkInDays: days ?? 0)
     }
+    // MARK: what it takes to open it
+    @ViewBuilder private var lockPage: some View {
+        heading("What should it take to open this vault?", "Your safe has its own key either way. This is about starting a withdrawal.")
+        ForEach([GuardianLock.code, .typed, .wallet], id: \.self) { kind in
+            Button { choose(kind) } label: {
+                Panel(accent: lock == kind) { HStack { VStack(alignment: .leading, spacing: 4) { Text(L10n.t(kind.title)).font(Theme.headline)
+                    if kind == .code { Text("Best for most people").font(Theme.caption).foregroundStyle(Theme.mint) }
+                    Text(L10n.t(kind.detail)).font(Theme.footnote).foregroundStyle(Theme.secondary) }; Spacer(minLength: 0); Image(systemName: "chevron.right").foregroundStyle(Theme.secondary) } }
+            }.buttonStyle(.plain)
+        }
+    }
+    private func choose(_ kind: GuardianLock) {
+        lock = kind; forgetCode()
+        if kind == .wallet { advance(.safe); return }
+        do { code = try GuardianCode.make(); go(.code) } catch { self.error = L10n.t(error.localizedDescription) }
+    }
+    @ViewBuilder private var codePage: some View {
+        if !written {
+            heading("Write down the vault code", "On paper, by hand. Keep it apart from your wallet's key and your safe's key, so one thief can't find them all.")
+            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
+                ForEach(Array(GuardianCode.groups(code ?? "").enumerated()), id: \.offset) { at, group in
+                    HStack(spacing: 10) { Text(String(at + 1)).font(.caption.monospacedDigit()).foregroundStyle(Theme.secondary).frame(width: 22, alignment: .trailing); Text(showsKeys ? group : "••••").font(.title3.monospaced()); Spacer(minLength: 0) }
+                        .padding(.vertical, 12).padding(.horizontal, 8).background(Theme.panel, in: RoundedRectangle(cornerRadius: 9))
+                }
+            }.privacySensitive()
+            if captured { warn(L10n.t("Your screen is being recorded or shared, so the key is hidden. Stop that first.")) }
+            Text(lock == .typed ? "You will type it for every claw back. If you lose it, the vault stays shut until the check-in date." : "You need it if you lose this phone. Without it, a new phone can't open the vault until the check-in date.").font(Theme.footnote).foregroundStyle(Theme.secondary)
+            next(code != nil && !captured, "I wrote it down") { typed = ""; written = true }
+        } else {
+            heading("Now type it from the paper", "This proves the paper is right.")
+            Panel { TextField("8 groups", text: $typed, axis: .vertical).textInputAutocapitalization(.never).autocorrectionDisabled().font(.body.monospaced()).privacySensitive() }
+            Button("Show the code again") { written = false }.buttonStyle(ThemedButtonStyle())
+            next(GuardianCode.clean(typed) != nil) {
+                guard GuardianCode.clean(typed) == code else { error = L10n.t("That doesn't match. Compare each group with your paper."); return }
+                codeProven = true; typed = ""; written = false; path.removeLast(); advance(.safe)
+            }
+        }
+    }
     // MARK: your safe
     @ViewBuilder private var safePage: some View {
         heading("Where should clawed back NOID go?", "Your safe's key must not be on this phone. A thief who has this phone must not get both.")
@@ -125,6 +176,7 @@ struct GuardianSetupView: View {
         Panel {
             Text("Use an address I already have").font(Theme.subheadline.weight(.semibold))
             Text("From another device or a cold wallet.").font(Theme.footnote).foregroundStyle(Theme.secondary)
+            Text("It must be your own key, never an exchange's deposit address. Everything you claw back goes there, and nobody can change it later.").font(Theme.footnote).foregroundStyle(Theme.caution)
             addressField("o1… address", text: $safe, target: .safe).onChange(of: safe) { _, _ in safeProven = false }
         }
         next(AddressValidator.valid(safe) && !working, working ? "Checking…" : "Check this safe") { Task { await proveSafe() } }
@@ -156,12 +208,13 @@ struct GuardianSetupView: View {
             heading("Write this down", "On paper, by hand, in a private place. No photos. It is shown once and never saved on this phone.")
             LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
                 ForEach(Array(groups.enumerated()), id: \.offset) { at, group in
-                    HStack(spacing: 10) { Text(String(at + 1)).font(.caption.monospacedDigit()).foregroundStyle(Theme.secondary).frame(width: 22, alignment: .trailing); Text(group).font(.title3.monospaced()); Spacer(minLength: 0) }
+                    HStack(spacing: 10) { Text(String(at + 1)).font(.caption.monospacedDigit()).foregroundStyle(Theme.secondary).frame(width: 22, alignment: .trailing); Text(showsKeys ? group : "••••").font(.title3.monospaced()); Spacer(minLength: 0) }
                         .padding(.vertical, 12).padding(.horizontal, 8).background(Theme.panel, in: RoundedRectangle(cornerRadius: 9))
                 }
             }.privacySensitive()
+            if captured { warn(L10n.t("Your screen is being recorded or shared, so the key is hidden. Stop that first.")) }
             Text("To use the safe later, open this app on another phone and choose Import a wallet.").font(Theme.footnote).foregroundStyle(Theme.secondary)
-            next(!groups.isEmpty, "I wrote it down") { written = true }
+            next(!groups.isEmpty && !captured, "I wrote it down") { written = true }
         } else {
             heading("Now type it from the paper", "This proves the paper is right. If it were wrong, a claw back would be lost.")
             Panel { TextField("16 groups", text: $typed, axis: .vertical).lineLimit(4...8).textInputAutocapitalization(.never).autocorrectionDisabled().font(.body.monospaced()).privacySensitive() }
@@ -194,6 +247,7 @@ struct GuardianSetupView: View {
         heading("Your limits", preset.map { L10n.f("%@. Tap any line to change it.", L10n.t($0.title)) } ?? "")
         Panel {
             line("Going in", GuardianWords.noid(String(micro)), .amount)
+            line("It takes", lock.map { L10n.t($0.title) } ?? "", .lock)
             line("Countdown", hours.map { GuardianRules.time(blocks: GuardianRules.blocks(hours: $0)) } ?? "", .wait)
             line("Most per withdrawal", { if case .success(let l) = result { return GuardianWords.noid(String(l.cap)) }; return cap.map { "\($0)%" } ?? "" }(), .cap)
             line("Check-in date", days.map { Date().addingTimeInterval(Double($0) * 86_400).formatted(date: .abbreviated, time: .omitted) } ?? "", .checkIn)
@@ -216,7 +270,8 @@ struct GuardianSetupView: View {
         case .success(let l):
             Panel {
                 Text("What a thief could do").font(Theme.subheadline.weight(.semibold))
-                Text(L10n.f("Nothing for %@ after they start. If you never notice, they could then take up to %@, and wait again for more.", GuardianRules.time(blocks: l.delay), GuardianWords.noid(String(l.cap)))).font(Theme.footnote)
+                if lock != .wallet { Text("With your wallet's key alone: nothing. They need the vault code too.").font(Theme.footnote) }
+                Text(L10n.f("With everything it takes: starting a withdrawal uses up to about %@. Then they wait %@ while you claw the rest back. If you never notice, they could take up to %@ and wait again for more.", GuardianWords.noid(String(l.smallest + l.fee)), GuardianRules.time(blocks: l.delay), GuardianWords.noid(String(l.cap)))).font(Theme.footnote)
                 Text(L10n.f("The smallest withdrawal is %@. %@ always stays in so you can claw back.", GuardianWords.noid(String(l.smallest)), GuardianWords.noid(String(l.fee)))).font(Theme.footnote).foregroundStyle(Theme.secondary)
             }
         }
@@ -224,15 +279,15 @@ struct GuardianSetupView: View {
         Text("Making it is free. No NOID moves yet.").font(Theme.footnote).foregroundStyle(Theme.secondary)
     }
     private func canCreate(_ r: Result<GuardianRules.Limits, AppFailure>) -> Bool {
-        guard case .success = r, safeProven, !working, preset?.needsHeir != true || AddressValidator.valid(heir) else { return false }
+        guard case .success = r, safeProven, !working, let lock, lock == .wallet || (codeProven && code != nil), preset?.needsHeir != true || AddressValidator.valid(heir) else { return false }
         return wantsNoWait != true || (AddressValidator.valid(approved) && (UInt64(Amounts.parse(pocket) ?? "") ?? 0) > 0)
     }
     private func create() {
         guard case .success(let l) = limits(), !working else { return }
         working = true; error = nil
         let draft = GuardianStore.Draft(name: name.trimmingCharacters(in: .whitespacesAndNewlines), safe: safe, heir: wantsHeir == true ? heir : nil,
-                                        approved: wantsNoWait == true ? AddressValidator.cleaned(approved) : nil, amount: micro, limits: l, tip: node.verifiedHeight ?? 0)
-        Task { defer { working = false }; do { made = try await store.create(draft, wallet: wallet); path = [.done] } catch { self.error = L10n.t(error.localizedDescription) } }
+                                        approved: wantsNoWait == true ? AddressValidator.cleaned(approved) : nil, amount: micro, lock: lock ?? .wallet, code: lock == .wallet ? nil : code, limits: l, tip: node.verifiedHeight ?? 0)
+        Task { defer { working = false }; do { made = try await store.create(draft, wallet: wallet); forgetCode(); path = [.done] } catch { self.error = L10n.t(error.localizedDescription) } }
     }
     @ViewBuilder private var donePage: some View {
         if let made, let v = store.vault(made) {
@@ -272,12 +327,12 @@ struct GuardianSetupView: View {
     private func checkInName(_ n: UInt64) -> String {
         switch n { case 30: return L10n.t("1 month"); case 90: return L10n.t("3 months"); case 180: return L10n.t("6 months"); case 365: return L10n.t("1 year"); case 730: return L10n.t("2 years"); default: return L10n.f("%@ days", String(n)) }
     }
-    private var customTitle: String { custom == .hours ? L10n.t("Hours (1 to 720)") : custom == .cap ? L10n.t("Percent (1 to 100)") : L10n.t("Days (30 to 1825)") }
+    private var customTitle: String { custom == .hours ? L10n.t("Hours (1 to 4320)") : custom == .cap ? L10n.t("Percent (0 to 100)") : L10n.t("Days (30 to 1825)") }
     private func useCustom() {
         guard let n = UInt64(customText), let which = custom else { return }
         switch which {
-        case .hours: if (1...720).contains(n) { hours = n } else { error = customTitle }
-        case .cap: if (1...100).contains(n) { cap = n } else { error = customTitle }
+        case .hours: if (1...4320).contains(n) { hours = n } else { error = customTitle }
+        case .cap: if (0...100).contains(n) { cap = n } else { error = customTitle }
         case .days: if (30...1825).contains(n) { days = Int(n) } else { error = customTitle }
         }
     }
@@ -292,9 +347,20 @@ struct GuardianAddView: View {
     @State private var scanning = false
     @State private var picking = false
     @State private var working = false
+    @State private var waiting: String?
+    @State private var code = ""
     var body: some View {
         ScrollView {
             VStack(spacing: 18) {
+                if let waiting {
+                    Panel {
+                        Text("This vault has a vault code").font(Theme.headline)
+                        Text("Type it from your paper for full control on this phone. Without it, this phone watches the vault and alerts you.").font(Theme.footnote).foregroundStyle(Theme.secondary)
+                        TextField("8 groups", text: $code, axis: .vertical).textInputAutocapitalization(.never).autocorrectionDisabled().font(.body.monospaced()).privacySensitive()
+                    }
+                    Button("Add with full control") { add(waiting, code: code) }.buttonStyle(MintButtonStyle()).disabled(working || GuardianCode.clean(code) == nil)
+                    Button("Only watch it") { add(waiting, code: "") }.buttonStyle(ThemedButtonStyle()).disabled(working)
+                }
                 Panel { GuardianLine(icon: "doc.text", title: "A vault card holds the vault's rules", text: "No key is on it. With the vault's own wallet you get full control here. Otherwise this phone watches it and alerts you.") }
                 Button { scanning = true } label: { Label("Scan the card", systemImage: "qrcode.viewfinder") }.buttonStyle(MintButtonStyle()).disabled(working)
                 Button { picking = true } label: { Label("Choose the card's file", systemImage: "folder") }.buttonStyle(ThemedButtonStyle()).disabled(working)
@@ -311,11 +377,13 @@ struct GuardianAddView: View {
             if let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size < 65_536, let text = try? String(contentsOf: url, encoding: .utf8) { add(text) } else { error = L10n.t("This isn't a Guardian vault card.") }
         }
     }
-    private func add(_ text: String) {
-        working = true; error = nil
+    private func add(_ text: String, code typed: String? = nil) {
+        error = nil
+        if typed == nil, let card = GuardianRules.read(card: text), card.lock != .wallet, card.index != nil { waiting = text; code = ""; return }
+        working = true
         Task { defer { working = false }
             do { guard let tip = node.verifiedHeight else { throw AppFailure("Your phone hasn't checked the chain yet. Try again in a moment.") }
-                let id = try await GuardianStore.shared.importCard(text, wallet: wallet, tip: tip); dismiss(); try? await GuardianStore.shared.refresh(id, node: node)
+                let id = try await GuardianStore.shared.importCard(text, code: typed?.isEmpty == false ? typed : nil, wallet: wallet, tip: tip); code = ""; dismiss(); try? await GuardianStore.shared.refresh(id, node: node)
             } catch { self.error = L10n.t(error.localizedDescription) } }
     }
 }
