@@ -566,6 +566,22 @@ final class WalletLinkConvenienceTests: XCTestCase {
         XCTAssertFalse(WalletLinkCenter.stillAnswered(nil, current: "o1aaa")); XCTAssertFalse(WalletLinkCenter.stillAnswered("", current: ""))
     }
 
+    /// Build 155: only Parano1d World, only for the wallet on screen, only one well-formed browser key.
+    @MainActor func testApprovingABrowserKeyIsNarrow() {
+        let site = "https://parano1dworld.com", me = "o15crrzk2cwvmfsfngnnl9xc64jmnm9lxwa4en4653rj44w6xz76vshvt9ln"
+        let key = "d04ab232742bb4ab3a1368bd4615e4e6d0224ab71a016baf8520a332c9778737"
+        XCTAssertEqual(WalletLinkCenter.deviceKey([["address": me, "key": key]], origin: site, wallet: me), key)
+        XCTAssertNil(WalletLinkCenter.deviceKey([["address": me, "key": key]], origin: "https://example-dex.com", wallet: me))
+        XCTAssertNil(WalletLinkCenter.deviceKey([["address": me, "key": key]], origin: "https://parano1dworld.com.evil.example", wallet: me))
+        XCTAssertNil(WalletLinkCenter.deviceKey([["address": me, "key": key]], origin: site, wallet: "o1other"))
+        XCTAssertNil(WalletLinkCenter.deviceKey([["address": me, "key": key.uppercased()]], origin: site, wallet: me))
+        XCTAssertNil(WalletLinkCenter.deviceKey([["address": me, "key": String(repeating: "0", count: 64)]], origin: site, wallet: me))
+        XCTAssertNil(WalletLinkCenter.deviceKey([["address": me, "key": key, "amount": "1"]], origin: site, wallet: me))
+        XCTAssertNil(WalletLinkCenter.deviceKey([["address": me, "key": key], ["address": me, "key": key]], origin: site, wallet: me))
+        XCTAssertNil(WalletLinkCenter.deviceKey(nil, origin: site, wallet: me))
+        XCTAssertTrue(WalletLinkCenter.waitsForUnlock("p1w_approveDevice"))
+    }
+
     /// Build 153: the developer's row and link use the right handle, with nothing from the other account.
     @MainActor func testSocialProjectAccountUsesTheRightHandle() {
         let old: [String: Any] = ["handle": "Ignotus", "name": "Ignotus", "avatar": true, "posts": [["id": "5", "handle": "Ignotus", "text": "hi"]]]

@@ -101,16 +101,22 @@ enum NameDisplay {
     /// to the chain. The proof names only this wallet's address and this device key.
     static func link(address: String, key: Curve25519.Signing.PrivateKey, context: LAContext) async throws {
         let device = hex(key.publicKey.rawRepresentation)
-        let proof = try await WalletVault.shared.walletProof(deviceKey: device, context: context)
-        guard proof["address"] as? String == address, proof["message"] as? String == "parano1d-world:inbox-key:\(address):\(device)",
-              let pages = proof["pages_hex"] as? String, pages.count == 646, let intent = proof["intent_hex"] as? String, !intent.isEmpty else {
-            throw AppFailure("The approval couldn't be checked. Nothing was sent.")
-        }
-        guard let (status, answer) = await post("inbox-link", ["address": address, "key": device, "proof": ["pages_hex": pages, "intent_hex": intent]]) else {
+        let proof = try await approval(address: address, device: device, context: context)
+        guard let (status, answer) = await post("inbox-link", ["address": address, "key": device, "proof": proof]) else {
             throw AppFailure("Names can't be looked up right now. Try again shortly.")
         }
         guard status == 200, answer["ok"] as? Bool == true else {
             throw AppFailure((answer["error"] as? String).flatMap { NameRecordRules.plainText($0, max: 200) } ?? "The names service didn't accept this phone's approval.")
         }
+    }
+    /// The wallet proof for one device key, checked before it leaves the wallet core's answer. Build 155: also used for the
+    /// key of a browser the person approves on the Wallet Link panel.
+    static func approval(address: String, device: String, context: LAContext) async throws -> [String: Any] {
+        let proof = try await WalletVault.shared.walletProof(deviceKey: device, context: context)
+        guard proof["address"] as? String == address, proof["message"] as? String == "parano1d-world:inbox-key:\(address):\(device)",
+              let pages = proof["pages_hex"] as? String, pages.count == 646, let intent = proof["intent_hex"] as? String, !intent.isEmpty else {
+            throw AppFailure("The approval couldn't be checked. Nothing was sent.")
+        }
+        return ["pages_hex": pages, "intent_hex": intent]
     }
 }

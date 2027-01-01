@@ -4436,3 +4436,9 @@
 "Go back to the site and it finishes by itself." = "返回網站後會自動完成。";
 "Tap ◀ at the top left of the screen to go back to your page." = "點一下螢幕左上角的 ◀ 返回你的網頁。";
 "No ◀ there? Open the site in a new tab" = "沒有 ◀？在新分頁中開啟網站";
+"Approve this browser?" = "核准此瀏覽器？";
+"It can save what your @name profile shows and make your share pictures, without a payment each time. It can also send your offer messages." = "它可以儲存你的 @name 個人檔案顯示的內容並製作分享圖片，無需每次付款。它也可以傳送你的出價訊息。";
+"It can't move money, see your key or change where payments go." = "它不能轉移資金、查看你的金鑰或變更收款去向。";
+"Only approve if you asked for this in your own browser, just now. Nothing is sent to the chain." = "只有在你剛剛於自己的瀏覽器提出此要求時才核准。不會傳送任何內容到鏈上。";
+"Approve this browser for your profile. Nothing is sent." = "為你的個人檔案核准此瀏覽器。不會傳送任何內容。";
+"Approve" = "核准";

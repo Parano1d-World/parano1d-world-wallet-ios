@@ -1,4 +1,4 @@
-# Security review: Parano1d World Wallet 1.0.0 (build 154)
+# Security review: Parano1d World Wallet 1.0.0 (build 155)
 
 **Date:** 31 December 2026 · **Scope:** the source in this repository (App Store edition) and the Parano1d World alert service it can optionally use.
 
@@ -8,7 +8,7 @@
 
 | Area | How it was checked | Result |
 | --- | --- | --- |
-| App behaviour | The full XCTest suite (`Scripts/test-public.sh`) | 374 tests, 0 failures |
+| App behaviour | The full XCTest suite (`Scripts/test-public.sh`) | 375 tests, 0 failures |
 | Wallet core and on-device node | `cargo test --locked` for `Node/` and `Native/` | Node: 62 tests, 0 failures, run on the same planner files in the publisher's test edition for this build (the stake planning change below). Wallet core: 69 tests, 0 failures, including the stake lock checks and the trade receipt checks (shared test vectors). A dependency advisory gate (`Scripts/audit-deps.sh`) runs first and passed. The wallet core's tests run as part of every build |
 | Verifier additions | Verifier tests for the sealed verification record and the asset State guard | passed |
 | Live chain | A fresh sync from an empty folder, a second sync on saved data, and a peer-only balance check, all against mainnet | passed (see "What went wrong during this review") |
@@ -48,10 +48,11 @@ Without instant wallet alerts, nothing about your wallets is sent to the alert s
 
 ## What went wrong during this review, and what was done
 
-Problems found while preparing builds 36 to 154. Each was fixed before the build that carries it was released.
+Problems found while preparing builds 36 to 155. Each was fixed before the build that carries it was released.
 
 | Finding | Fix |
 | --- | --- |
+| (Feature) A browser linked to this app had to pay a proof for every profile change and couldn't make share pictures | The app can approve that browser's own key once, with Face ID or the app code. Only parano1dworld.com may ask, only for the wallet on screen, and only with one well-formed key. The key can save what a profile shows, make share pictures and send offer messages. It can't move money or change payment details; those still need a payment from the wallet. Nothing is sent to the chain |
 | Linking a website took two screens, the way back opened a second browser tab on the wrong page, and a linked site asked for the same address again after 15 minutes or a lock | The Link screen shows the exact address and Link shares it, once, for that link and that account only (5 minutes). While the link lives the same account stays answered; another account is always asked about. The phone's own ◀ is the way back. Payments, trades and locks still open their own review with Face ID or the app code every time, and their switches still start off |
 | Linking a website gave up the first time the link service was slow, after several seconds with nothing on screen, so people had to reopen the app | "Connecting…" shows at once, and the app asks again by itself for about half a minute. Only a final answer (expired, already answered, refused) ends it. A link interrupted by the lock screen comes back after the unlock for up to 10 minutes. The code check, the Link button and every approval are unchanged |
 | The Social page could show a project account under a handle that is not that person's | The row and its link use the right handle, and no picture or post from the other account is shown under it |

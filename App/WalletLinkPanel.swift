@@ -61,7 +61,7 @@ import UIKit
     }
 
     private func style(_ controller: UIViewController, _ kind: WalletLinkCenter.PanelKind) {
-        let small = kind == .address || kind == .checking || kind == .message || kind == .back || kind == .payAsk
+        let small = kind == .address || kind == .checking || kind == .message || kind == .back || kind == .payAsk || kind == .device
         // The link review and the address question are answered with a button, never by swiping the panel away.
         controller.isModalInPresentation = kind == .link || kind == .address
         guard let sheet = controller.sheetPresentationController else { return }
@@ -94,6 +94,8 @@ struct WalletLinkPanel: View {
             if let item = center.pending { SiteNativeReview(item: item).id(item.id) }
         case .payAsk:
             if let ask = center.paymentAsk { PaymentAskView(ask: ask).padding(28).id(ask.id) }
+        case .device:
+            if let ask = center.deviceAsk { DeviceAskView(ask: ask).padding(28).id(ask.id) }
         case .link:
             if let offer = center.offer { NavigationStack { WalletLinkOfferView(offer: offer) }.id(offer.id) }
         case .address:
@@ -168,6 +170,45 @@ struct WalletLinkCheckingView: View {
     }
 }
 
+/// Build 155: approve the browser's own key for the @name profile, once.
+struct DeviceAskView: View {
+    let ask: WalletLinkCenter.DeviceAsk
+    @EnvironmentObject private var wallet: WalletState
+    @State private var working = false
+    @State private var problem: String?
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                Text("Approve this browser?").font(.title2.bold())
+                Text(ask.origin).font(Theme.headline).textSelection(.enabled)
+                Label("It can save what your @name profile shows and make your share pictures, without a payment each time. It can also send your offer messages.", systemImage: "checkmark")
+                Label("It can't move money, see your key or change where payments go.", systemImage: "xmark")
+                Text(ask.address).font(.footnote.monospaced()).foregroundStyle(Theme.secondary).textSelection(.enabled)
+                Text("Only approve if you asked for this in your own browser, just now. Nothing is sent to the chain.").font(Theme.caption).foregroundStyle(Theme.secondary)
+                if let problem { Text(L10n.t(problem)).font(Theme.caption).foregroundStyle(.orange) }
+                Button { Task { await approve() } } label: {
+                    if working { ProgressView().frame(maxWidth: .infinity) } else { Text("Approve").frame(maxWidth: .infinity) }
+                }.buttonStyle(MintButtonStyle()).disabled(working)
+                Button("Not now", role: .cancel) { WalletLinkCenter.shared.answerDeviceAsk(nil) }.frame(maxWidth: .infinity).disabled(working)
+            }
+        }
+    }
+    private func approve() async {
+        guard !working else { return }
+        working = true; problem = nil
+        WalletLinkCenter.authorizing = true
+        defer { working = false; WalletLinkCenter.authorizing = false }
+        do {
+            let context = try await wallet.requireAuthentication(L10n.t("Approve this browser for your profile. Nothing is sent."), fresh: true)
+            guard wallet.address == ask.address else { throw AppFailure("Selected wallet changed; review again.") }
+            let proof = try await NameDisplay.approval(address: ask.address, device: ask.key, context: context)
+            guard WalletLinkCenter.shared.deviceAsk?.id == ask.id else { return }
+            WalletLinkCenter.shared.answerDeviceAsk(proof)
+        } catch is CancellationError { return }
+        catch { problem = error.localizedDescription }
+    }
+}
+
 /// A message about a link (expired, already used, ended, no connection), shown on the panel instead of an alert that
 /// could not appear over an open sheet.
 struct WalletLinkMessageView: View {
@@ -228,7 +269,7 @@ struct WalletLinkWaitingBanner: View {
     @ObservedObject private var center = WalletLinkCenter.shared
     @EnvironmentObject private var wallet: WalletState
     var body: some View {
-        if !wallet.locked, let origin = center.pending?.origin ?? center.paymentAsk?.origin ?? center.asking {
+        if !wallet.locked, let origin = center.pending?.origin ?? center.paymentAsk?.origin ?? center.deviceAsk?.origin ?? center.asking {
             Button { WalletLinkPresenter.shared.sync() } label: {
                 Label(L10n.f("%@ is waiting for you · Review", URL(string: origin)?.host ?? origin), systemImage: "bell.badge.fill")
                     .font(Theme.caption.weight(.semibold)).lineLimit(1)

@@ -4436,3 +4436,9 @@
 "Go back to the site and it finishes by itself." = "返回网站后会自动完成。";
 "Tap ◀ at the top left of the screen to go back to your page." = "轻点屏幕左上角的 ◀ 返回你的网页。";
 "No ◀ there? Open the site in a new tab" = "没有 ◀？在新标签页中打开网站";
+"Approve this browser?" = "批准此浏览器？";
+"It can save what your @name profile shows and make your share pictures, without a payment each time. It can also send your offer messages." = "它可以保存你的 @name 资料显示的内容并制作分享图片，无需每次付款。它也可以发送你的报价消息。";
+"It can't move money, see your key or change where payments go." = "它不能转移资金、查看你的密钥或更改收款去向。";
+"Only approve if you asked for this in your own browser, just now. Nothing is sent to the chain." = "仅当你刚刚在自己的浏览器中提出此请求时才批准。不会向链上发送任何内容。";
+"Approve this browser for your profile. Nothing is sent." = "为你的资料批准此浏览器。不会发送任何内容。";
+"Approve" = "批准";
