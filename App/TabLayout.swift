@@ -1,13 +1,13 @@
 import SwiftUI
 
 enum WalletTab: String, CaseIterable, Identifiable {
-    case chat, nfts, ecosystem, mining, giftCards, social, receipts, explorer, contacts, walletLink, send, receive
+    case chat, nfts, ecosystem, mining, giftCards, social, receipts, explorer, contacts, walletLink, send, receive, vault
     var id: String { rawValue }
     var title: String {
-        switch self { case .nfts: "NFTs"; case .chat: "Chat"; case .ecosystem: "Ecosystem"; case .mining: "Mining"; case .giftCards: "Gift Cards"; case .social: "Social"; case .receipts: "Receipts"; case .explorer: "Explorer"; case .contacts: "Contacts"; case .walletLink: "Wallet Link"; case .send: "Send"; case .receive: "Receive" }
+        switch self { case .nfts: "NFTs"; case .chat: "Chat"; case .ecosystem: "Ecosystem"; case .mining: "Mining"; case .giftCards: "Gift Cards"; case .social: "Social"; case .receipts: "Receipts"; case .explorer: "Explorer"; case .contacts: "Contacts"; case .walletLink: "Wallet Link"; case .send: "Send"; case .receive: "Receive"; case .vault: "Vault" }
     }
     var icon: String {
-        switch self { case .nfts: "square.3.layers.3d"; case .chat: "bubble.left"; case .ecosystem: "safari"; case .mining: "pickaxe"; case .giftCards: "gift"; case .social: "person.3"; case .receipts: "checkmark.seal"; case .explorer: "magnifyingglass"; case .contacts: "person.2"; case .walletLink: "link"; case .send: "arrow.up.right"; case .receive: "arrow.down.left" }
+        switch self { case .nfts: "square.3.layers.3d"; case .chat: "bubble.left"; case .ecosystem: "safari"; case .mining: "pickaxe"; case .giftCards: "gift"; case .social: "person.3"; case .receipts: "checkmark.seal"; case .explorer: "magnifyingglass"; case .contacts: "person.2"; case .walletLink: "link"; case .send: "arrow.up.right"; case .receive: "arrow.down.left"; case .vault: "lock.shield" }
     }
 }
 
@@ -16,7 +16,7 @@ struct TabLayout {
     /// Public-edition tabs: gallery, private chat and links by default; Mining or Gift Cards can replace any of them.
     /// Owner, 1 Dec: NFTs, Gift Cards, Chat by default (Gift Cards over Mining: most people won't mine).
     static let defaults: [WalletTab] = [.nfts, .giftCards, .chat]
-    static let choices: [WalletTab] = [.nfts, .chat, .ecosystem, .mining, .giftCards, .social, .receipts, .explorer, .contacts, .walletLink, .send, .receive]
+    static let choices: [WalletTab] = [.nfts, .chat, .ecosystem, .mining, .giftCards, .social, .receipts, .explorer, .contacts, .walletLink, .send, .receive, .vault]
     /// A saved layout is used only when all three slots are distinct public choices; otherwise the defaults.
     static func read(_ raw: String) -> [WalletTab] {
         let saved = raw.split(separator: ",", omittingEmptySubsequences: false).compactMap { WalletTab(rawValue: String($0)) }
@@ -81,7 +81,7 @@ struct TabSymbol: View {
 /// is empty unless chosen. Home stays first; the three main slots keep their own storage.
 extension WalletTab {
     static var everyday: [WalletTab] { [.send, .receive, .chat, .giftCards, .nfts].filter(TabLayout.offered.contains) }
-    static var walletTools: [WalletTab] { ([.receipts, .explorer, .contacts, .walletLink] + TabLayout.offered.filter { $0.rawValue == "trade" }).filter(TabLayout.offered.contains) }
+    static var walletTools: [WalletTab] { ([.vault, .receipts, .explorer, .contacts, .walletLink] + TabLayout.offered.filter { $0.rawValue == "trade" }).filter(TabLayout.offered.contains) }
     static var community: [WalletTab] { TabLayout.offered.filter { !everyday.contains($0) && !walletTools.contains($0) } }
 }
 /// Menu rows take a plain Image: iOS turns menu icons into system images, and a composed view (TabSymbol)

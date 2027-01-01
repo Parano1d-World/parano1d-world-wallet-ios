@@ -1,5 +1,6 @@
 //! Minimal on-device node bridge. No secrets and no web-accessible dispatcher.
 mod balance;
+mod guardian;
 mod mesh_refresh;
 mod payment_plan;
 mod payment_epoch;
@@ -48,7 +49,7 @@ fn execute(bytes:&[u8])->Value {
     let result=(||->Result<Value,String>{
         let mut request:Value=serde_json::from_slice(bytes).map_err(|_|"Invalid node request")?;
         match request["op"].as_str() {
-            Some("node_status"|"node_active"|"node_trim_memory"|"native_state_ready"|"sync_once"|"native_holdings"|"native_planning_probe"|"native_swap_probe"|"native_prepare"|"native_listings"|"native_collections"|"native_markets"|"native_state_space"|"receipt_check"|"wallet_balance"|"wallet_balance_light"|"transaction_status"|"transaction_evidence"|"payment_plan"|"payment_prefetch"|"payment_epoch_check"|"broadcast_send"|"native_submit"|"settle_payment"|"verify_parent"|"expire_payment"|"payment_outcome"|"market_history"|"chain_identity"|"source_crosscheck"|"verified_seal_key"|"block_times"|"mesh_request_info"|"mesh_export"|"mesh_import")=>{},
+            Some("node_status"|"node_active"|"node_trim_memory"|"native_state_ready"|"sync_once"|"native_holdings"|"native_planning_probe"|"native_swap_probe"|"native_prepare"|"native_listings"|"native_collections"|"native_markets"|"native_state_space"|"receipt_check"|"wallet_balance"|"wallet_balance_light"|"transaction_status"|"transaction_evidence"|"payment_plan"|"payment_prefetch"|"payment_epoch_check"|"broadcast_send"|"native_submit"|"settle_payment"|"verify_parent"|"expire_payment"|"payment_outcome"|"market_history"|"chain_identity"|"source_crosscheck"|"verified_seal_key"|"block_times"|"mesh_request_info"|"mesh_export"|"mesh_import"|"guardian_chain"|"guardian_find"|"guardian_send")=>{},
             _=>return Err("Unsupported node operation".into())
         }
         // Optional extra node endpoints from Settings → Network (failover only).
@@ -206,6 +207,13 @@ fn execute(bytes:&[u8])->Value {
             let plan=native_port::prepare_with_pool(&request,reserved,floor,pool.as_ref())?;
             return Ok(json!({"ok":true,"result":plan}));
         }
+        // Guardian Vault (1 Jan 2027).
+        if let Some(op @ ("guardian_chain"|"guardian_find"|"guardian_send"))=request["op"].as_str().map(str::to_owned).as_deref() {
+            paramo1d::ensure_verification_hardware().map_err(|e|e.to_string())?;
+            if op=="guardian_chain" {if let Some(pending)=mempool_snapshot(&request){request["mempool"]=pending;}}
+            let out=match op {"guardian_chain"=>guardian::chain(&request),"guardian_find"=>guardian::find(&request),_=>{forget_mempool_snapshot();guardian::send(&request)}};
+            return out.map(|v|json!({"ok":true,"result":v})).map_err(|e|e.to_string());
+        }
         if request["op"]=="native_submit" {
             forget_mempool_snapshot();
             paramo1d::ensure_verification_hardware().map_err(|e|e.to_string())?;
@@ -337,7 +345,7 @@ fn step_words(op:&str)->&'static str {
         "payment_plan"|"native_prepare"|"native_planning_probe"=>"preparing the review",
         "payment_prefetch"=>"pre-loading",
         "payment_epoch_check"|"verify_parent"=>"checking the latest block",
-        "broadcast_send"|"native_submit"=>"sending",
+        "broadcast_send"|"native_submit"|"guardian_send"=>"sending",
         "transaction_status"|"transaction_evidence"|"settle_payment"|"expire_payment"|"payment_outcome"=>"checking the transaction",
         "source_crosscheck"=>"cross-checking your coins",
         "wallet_balance"|"wallet_balance_light"|"sync_once"=>"checking the chain",
@@ -352,7 +360,8 @@ fn network_deadline(op:&str)->std::time::Duration {
         // the whole chain sync first, so on a device's first sync (several minutes on an iPad) a 90 s limit stopped it
         // every time and it never finished. It now has the same budget as the sync itself.
         "sync_once"|"wallet_balance"|"mesh_export"|"mesh_import"=>900,
-        "broadcast_send"|"native_submit"=>45,
+        "broadcast_send"|"native_submit"|"guardian_send"=>45,
+        "guardian_chain"=>900,
         "payment_plan"|"native_prepare"|"native_planning_probe"|"verify_parent"|"payment_epoch_check"=>60,
         "payment_prefetch"=>15,
         "source_crosscheck"=>40,

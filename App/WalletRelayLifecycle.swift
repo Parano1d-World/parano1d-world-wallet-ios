@@ -45,6 +45,7 @@ import UserNotifications
     nonisolated func userNotificationCenter(_ center:UNUserNotificationCenter,didReceive response:UNNotificationResponse,withCompletionHandler completionHandler:@escaping ()->Void) {
         let info=response.notification.request.content.userInfo
         Task {@MainActor in
+            WorldGame.shared.close()
             if info["route"] as? String == "mining" {
                 NotificationCenter.default.post(name:MiningAlerts.opened,object:nil)
             }

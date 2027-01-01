@@ -12,7 +12,7 @@ enum DeviceNodeBridge {
     // Control calls remain outside the lock so a running verifier can be paused.
     private static let nativeStateLock = NSLock()
     private static let nativeStateOperations: Set<String> = [
-        "sync_once", "verify_parent", "wallet_balance", "payment_plan",
+        "sync_once", "verify_parent", "wallet_balance", "payment_plan", "guardian_chain",
         "native_holdings", "native_planning_probe", "native_prepare", "native_listings", "native_collections", "native_markets", "native_state_space"
     ]
     private static let nativeStateReads: Set<String> = ["native_holdings", "native_listings", "native_collections", "native_markets", "native_state_space"]
@@ -400,7 +400,7 @@ enum NodeWork {
             }
         }
         guard !running else{throw AppFailure("The on-device node is still checking the chain. Try again in a minute.")}
-        guard let op=input["op"] as? String,["payment_plan","payment_epoch_check","broadcast_send","native_submit","native_prepare","native_planning_probe","transaction_status","settle_payment","verify_parent","expire_payment","payment_outcome","market_history"].contains(op) else{throw AppFailure("Unsupported node action.")}
+        guard let op=input["op"] as? String,["payment_plan","payment_epoch_check","broadcast_send","native_submit","native_prepare","native_planning_probe","transaction_status","settle_payment","verify_parent","expire_payment","payment_outcome","market_history","guardian_chain","guardian_find","guardian_send"].contains(op) else{throw AppFailure("Unsupported node action.")}
         guard let artifacts=Bundle.main.url(forResource:"NodeParameters",withExtension:nil) else{throw AppFailure("Verification parameters are missing.")}
         let directory=try FileManager.default.url(for:.applicationSupportDirectory,in:.userDomainMask,appropriateFor:nil,create:true).appendingPathComponent("VerifiedNode",isDirectory:true)
         try FileManager.default.createDirectory(at:directory,withIntermediateDirectories:true,attributes:[.protectionKey:FileProtectionType.completeUntilFirstUserAuthentication])
@@ -408,7 +408,8 @@ enum NodeWork {
         switch op {
         case "verify_parent": paymentStage=PrivacyLevel.peerWallet ? "Checking the latest block with mainnet peers…" : "Checking the latest block…"
         case "native_prepare","payment_plan": paymentStage="Preparing the exact terms…"
-        case "broadcast_send","native_submit": paymentStage="Sending…"
+        case "broadcast_send","native_submit","guardian_send": paymentStage="Sending…"
+        case "guardian_chain","guardian_find": paymentStage="Checking your vault…"
         case "transaction_status","settle_payment","payment_outcome": paymentStage="Checking the transaction…"
         default: paymentStage="Working…"
         }

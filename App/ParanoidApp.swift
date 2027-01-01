@@ -68,6 +68,7 @@ struct RootView: View {
     @EnvironmentObject private var node: DeviceNode
     @EnvironmentObject private var quotes: PriceFeed
     @EnvironmentObject private var nearby: NearbyTransport
+    @State private var showHeirInvite=false
     @AppStorage("meshRelayEnabled") private var meshRelayEnabled=true
     @AppStorage("livePrices") private var livePrices = true
     @AppStorage("externalMedia") private var externalMedia = true
@@ -218,6 +219,7 @@ struct RootView: View {
                                 case .walletLink: ConnectedSitesView()
                                 case .send: SendView()
                                 case .receive: ReceiveView()
+                                case .vault: GuardianView()
                                 default: PublicEcosystemView()
                                 }
                             }
@@ -474,6 +476,9 @@ struct RootView: View {
             // Build 89/287 (A1): a Wallet Link can arrive here as well as through the web-link handoff; open() shows one
             // review even if both deliver it.
             if WalletLinkProtocol.parse(url.absoluteString) != nil { WalletLinkCenter.shared.open(url.absoluteString); return }
+            WorldGame.shared.close()
+            // Guardian: the "Open in the app" button on the invitation page. It carries nothing and only opens a screen.
+            if url.scheme?.lowercased()=="paramo1d",url.host?.lowercased()=="heir" { showHeirInvite=true; return }
             // Gift card: paramo1d://claim?v=2&c=… (the website's "Open in the app" button), same fields as the web link.
             if url.scheme?.lowercased()=="paramo1d",url.host?.lowercased()=="claim",let query=url.query,!query.isEmpty {
                 let web="https://parano1dworld.com/#Claim?"+query
@@ -499,9 +504,9 @@ struct RootView: View {
         // opens here from the Camera app when the website's app-link file lists this app.
         .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
             if let url=activity.webpageURL,WalletLinkProtocol.parse(url.absoluteString) != nil { WalletLinkCenter.shared.open(url.absoluteString) }
-            else if let url=activity.webpageURL,GiftCardCodec.parse(url.absoluteString) != nil { giftLink=url.absoluteString }
-            else if let url=activity.webpageURL,let code=RigPairCode.parse(url.absoluteString) { openMiningPairing(code) }
-            else if let url=activity.webpageURL,let request=NameLink.parse(url) { if wallet.locked {pendingPayLink=request} else {watchHandoff=request} }
+            else if let url=activity.webpageURL,GiftCardCodec.parse(url.absoluteString) != nil { WorldGame.shared.close(); giftLink=url.absoluteString }
+            else if let url=activity.webpageURL,let code=RigPairCode.parse(url.absoluteString) { WorldGame.shared.close(); openMiningPairing(code) }
+            else if let url=activity.webpageURL,let request=NameLink.parse(url) { WorldGame.shared.close(); if wallet.locked {pendingPayLink=request} else {watchHandoff=request} }
             else if let url=activity.webpageURL { UIApplication.shared.open(url) }
         }
         .onChange(of:wallet.locked) {_,locked in if !locked,let code=RigPairRequest.shared.code {openMiningPairing(code)}}
@@ -525,6 +530,7 @@ struct RootView: View {
         .fullScreenCover(item: $setupMode) { mode in NavigationStack { WalletSetupView(mode: mode) }.interactiveDismissDisabled(wallet.localWallet?.recoveryVerified == false) }
         .background(WindowActivityObserver { wallet.touch() }.frame(width: 0, height: 0))
         .sheet(isPresented: $settings) { SettingsView() }
+        .sheet(isPresented: $showHeirInvite) { NavigationStack { GuardianInvitedView().sheetDone() } }
         .sheet(isPresented: $watchEntry) { NavigationStack { WatchAddressEntryView() } }
         .alert("Unable to open wallet", isPresented: $showOnboardingError) {
             Button("OK", role: .cancel) { }

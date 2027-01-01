@@ -860,7 +860,7 @@ struct SendView:View {
                                 else {Spacer(minLength:4);SendUnitSwitch(usd:$usdMode)}
                             }
                         }
-                        if fixedAmount {Text("The gift card's amount. To change it, make a new card.").font(Theme.caption).foregroundStyle(Theme.secondary)}
+                        if fixedAmount {Text(fixedRecipient ? "The amount you chose for this vault." : "The gift card's amount. To change it, make a new card.").font(Theme.caption).foregroundStyle(Theme.secondary)}
                         if standardKind == .noid {usdLine}
                     }
                 }
@@ -1131,7 +1131,7 @@ struct SendView:View {
                     }
                 }
             }
-            if fixedAmount {Text("The gift card's amount. To change it, make a new card.").font(Theme.caption).foregroundStyle(Theme.secondary)}
+            if fixedAmount {Text(fixedRecipient ? "The amount you chose for this vault." : "The gift card's amount. To change it, make a new card.").font(Theme.caption).foregroundStyle(Theme.secondary)}
             if standardKind == .noid && !fixedAmount && !sendMax {HStack {usdLine;Spacer();SendUnitSwitch(usd:$usdMode)}}
             if standardKind != .nft && !fixedAmount {
                 HStack(spacing:8) {

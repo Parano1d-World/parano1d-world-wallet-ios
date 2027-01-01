@@ -86,6 +86,21 @@ struct ContactInvitationScanner:View {
         }
     }
 }
+/// Scans a Guardian vault card (1 Jan 2027). It holds the vault's rules and never a key.
+struct GuardianCardScanner:View {
+    @AppStorage(DisplayStyle.storageKey) private var appDisplayStyle="system"
+    let receive:(String)->Void
+    @Environment(\.dismiss) private var dismiss
+    var body:some View {
+        NavigationStack {
+            CameraQRView(receive:{card in receive(card);dismiss()},parse:{GuardianRules.read(card:$0)==nil ? nil : $0},
+                         instruction:"Scan the QR code on the vault card.",
+                         invalidMessage:"This isn't a Guardian vault card. Nothing was added.")
+                .navigationTitle("Scan vault card").navigationBarTitleDisplayMode(.inline)
+                .toolbar{ToolbarItem(placement:.cancellationAction){Button("Cancel"){dismiss()}}}
+        }
+    }
+}
 /// Scans the pairing QR shown by the Parano1d Mining dashboard on the owner's computer.
 struct RigPairScanner:View {
     @AppStorage(DisplayStyle.storageKey) private var appDisplayStyle="system"

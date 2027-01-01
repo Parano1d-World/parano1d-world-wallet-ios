@@ -18,6 +18,7 @@ import UIKit
 
     func sync() {
         let center = WalletLinkCenter.shared
+        WorldGame.shared.makeRoom(locked: center.wallet?.locked ?? true, waiting: center.panelKind != nil)
         // Nothing shows over the lock screen: the panel waits for unlock.
         guard let wallet = center.wallet, !wallet.locked, let kind = center.panelKind else { closeSoon(); return }
         if let host, host.presentingViewController != nil, !host.isBeingDismissed {
@@ -262,7 +263,9 @@ struct WalletLinkBackView: View {
         VStack(spacing: 16) {
             Image(systemName: "checkmark.circle.fill").font(.system(size: 40)).foregroundStyle(Theme.mint)
             Text(L10n.f("Back to %@", url.host ?? "")).font(.title3.bold())
-            BackToBrowserView(url: url) { WalletLinkCenter.shared.backTo = nil }
+            // The World is already open right behind this panel, so closing it is the way back.
+            if WorldGame.shared.isOpen { Button { WalletLinkCenter.shared.backTo = nil } label: { Text("Back to the game").frame(maxWidth: .infinity) }.buttonStyle(MintButtonStyle()) }
+            else { BackToBrowserView(url: url) { WalletLinkCenter.shared.backTo = nil } }
         }
         .padding(28).frame(maxHeight: .infinity, alignment: .top)
     }

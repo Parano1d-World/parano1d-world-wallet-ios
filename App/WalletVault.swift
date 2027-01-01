@@ -373,6 +373,32 @@ actor WalletVault {
         let selected=try await accountSummary(record)
         return try await core.call(["op":"wallet_proof","device_key":deviceKey,"account_index":selected.selectedIndex,"expected_address":selected.address],master:record.master)
     }
+    /// Guardian Vault (1 Jan 2027): a vault's own address key, from this wallet's recovery key at a number no ordinary
+    /// account can have. Restoring the wallet restores it.
+    func guardianKey(index:UInt64,root:String,context:LAContext) async throws -> String {
+        try enter();defer{busy=false}
+        guard let record=try read(context),record.recoveryVerified else{throw AppFailure("Complete recovery verification first.")}
+        guard record.address==root else{throw AppFailure("Selected wallet changed; review again.")}
+        guard let address=try await core.call(["op":"guardian_key","vault_index":index],master:record.master)["address"] as? String else{throw AppFailure("Missing address.")}
+        return address
+    }
+    /// Signs exactly the reviewed vault call. `opener`: the heir's or safe's address, when an ordinary wallet account
+    /// opens a vault after its check-in date; any account saved on this phone may be the one.
+    func guardianSign(plan:[String:Any],txid:String,root:String?,index:UInt64?,opener:[String]?,context:LAContext) async throws -> [String:Any] {
+        try enter();defer{busy=false}
+        guard let portfolio=try readPortfolio(context) else{throw AppFailure("Complete recovery verification first.")}
+        if let opener {
+            for record in portfolio.wallets where record.recoveryVerified {
+                let accounts=record.accounts ?? [.init(index:0,address:record.address,name:"Wallet 1",knownUsed:false)]
+                for account in accounts where account.index<=100_000 && opener.first==account.address {
+                    return try await core.call(["op":"guardian_recover_sign","plan":plan,"approved_txid":txid,"account_index":account.index],master:record.master)
+                }
+            }
+            throw AppFailure("The wallet that can open this vault isn't on this phone.")
+        }
+        guard let root,let index,let record=portfolio.wallets.first(where:{$0.address==root}),record.recoveryVerified else{throw AppFailure("This phone can only watch this vault.")}
+        return try await core.call(["op":"guardian_sign","plan":plan,"approved_txid":txid,"vault_index":index],master:record.master)
+    }
     func authorizeNative(_ request:[String:Any],context:LAContext) async throws -> [String:Any] {
         try enter();defer{busy=false}
         guard let record=try read(context),record.recoveryVerified else{throw AppFailure("Complete recovery verification first.")}

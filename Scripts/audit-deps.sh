@@ -20,6 +20,8 @@ rustc --version | grep -qE 'nightly|beta' && guard_fail "the active Rust compile
 echo "BUILD GUARD PASSED: stable Rust $channel, no curve25519 backend flag"
 # Neutral wording (11 Dec 2026): the app shows token facts only and never promotes a token.
 python3 Scripts/check-no-promotion.py
+# Nothing disappears without approval (31 Dec 2026): every control, label and default setting is still there.
+python3 Scripts/check-nothing-removed.py
 status=0
 for lock in Node/Cargo.lock Native/Cargo.lock Vendor/paramo1d/Cargo.lock Vendor/parano1d-sdk/Cargo.lock; do
   [ -f "$lock" ] || continue
