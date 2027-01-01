@@ -189,7 +189,7 @@ struct DeviceAskView: View {
                 Button { Task { await approve() } } label: {
                     if working { ProgressView().frame(maxWidth: .infinity) } else { Text("Approve").frame(maxWidth: .infinity) }
                 }.buttonStyle(MintButtonStyle()).disabled(working)
-                Button("Not now", role: .cancel) { WalletLinkCenter.shared.answerDeviceAsk(nil) }.frame(maxWidth: .infinity).disabled(working)
+                Button("Not now", role: .cancel) { WalletLinkCenter.shared.answerDeviceAsk(false) }.frame(maxWidth: .infinity).disabled(working)
             }
         }
     }
@@ -202,8 +202,12 @@ struct DeviceAskView: View {
             let context = try await wallet.requireAuthentication(L10n.t("Approve this browser for your profile. Nothing is sent."), fresh: true)
             guard wallet.address == ask.address else { throw AppFailure("Selected wallet changed; review again.") }
             let proof = try await NameDisplay.approval(address: ask.address, device: ask.key, context: context)
+            // Taken back on the site meanwhile: nothing leaves this phone.
             guard WalletLinkCenter.shared.deviceAsk?.id == ask.id else { return }
-            WalletLinkCenter.shared.answerDeviceAsk(proof)
+            // Saved first, then answered. If the service can't be reached the question stays, so Approve can be tapped again.
+            try await NameDisplay.register(address: ask.address, device: ask.key, proof: proof)
+            guard WalletLinkCenter.shared.deviceAsk?.id == ask.id else { return }
+            WalletLinkCenter.shared.answerDeviceAsk(true)
         } catch is CancellationError { return }
         catch { problem = error.localizedDescription }
     }

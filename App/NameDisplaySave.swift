@@ -101,14 +101,19 @@ enum NameDisplay {
     /// to the chain. The proof names only this wallet's address and this device key.
     static func link(address: String, key: Curve25519.Signing.PrivateKey, context: LAContext) async throws {
         let device = hex(key.publicKey.rawRepresentation)
-        let proof = try await approval(address: address, device: device, context: context)
+        try await register(address: address, device: device, proof: approval(address: address, device: device, context: context))
+    }
+    /// Hands a checked proof to the names service. Build 156: a browser's proof goes this way too. It is about 180,000
+    /// characters and a Wallet Link message holds 32 KB, so it could never travel back through the link.
+    static func register(address: String, device: String, proof: [String: Any]) async throws {
         guard let (status, answer) = await post("inbox-link", ["address": address, "key": device, "proof": proof]) else {
             throw AppFailure("Names can't be looked up right now. Try again shortly.")
         }
-        guard status == 200, answer["ok"] as? Bool == true else {
+        guard registered(status: status, body: answer) else {
             throw AppFailure((answer["error"] as? String).flatMap { NameRecordRules.plainText($0, max: 200) } ?? "The names service didn't accept this phone's approval.")
         }
     }
+    static func registered(status: Int, body: [String: Any]) -> Bool { status == 200 && body["ok"] as? Bool == true }
     /// The wallet proof for one device key, checked before it leaves the wallet core's answer. Build 155: also used for the
     /// key of a browser the person approves on the Wallet Link panel.
     static func approval(address: String, device: String, context: LAContext) async throws -> [String: Any] {

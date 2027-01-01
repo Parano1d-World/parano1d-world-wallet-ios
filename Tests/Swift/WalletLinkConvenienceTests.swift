@@ -566,6 +566,18 @@ final class WalletLinkConvenienceTests: XCTestCase {
         XCTAssertFalse(WalletLinkCenter.stillAnswered(nil, current: "o1aaa")); XCTAssertFalse(WalletLinkCenter.stillAnswered("", current: ""))
     }
 
+    /// Build 156: a request the site took back never counts as a rejection, and reopening a live link shows the way back.
+    @MainActor func testALiveLinkStaysAndShowsTheWayBack() {
+        XCTAssertTrue(WalletLinkCenter.countsAsRejection(code: 4001, takenBack: false))
+        XCTAssertFalse(WalletLinkCenter.countsAsRejection(code: 4001, takenBack: true))
+        XCTAssertFalse(WalletLinkCenter.countsAsRejection(code: 4100, takenBack: false)); XCTAssertFalse(WalletLinkCenter.countsAsRejection(code: nil, takenBack: false))
+        let page = URL(string: "https://parano1dworld.com/#Names")!
+        let live = WalletLinkCenter.Session(id: "a", origin: "https://parano1dworld.com", code: "123 456", linkedAt: Date(), returnURL: page)
+        XCTAssertEqual(WalletLinkCenter.wayBack(opened: "a", sessions: [live], showing: nil), page)
+        XCTAssertNil(WalletLinkCenter.wayBack(opened: "a", sessions: [live], showing: .request), "a waiting request comes first")
+        XCTAssertNil(WalletLinkCenter.wayBack(opened: "b", sessions: [live], showing: nil))
+    }
+
     /// Build 155: only Parano1d World, only for the wallet on screen, only one well-formed browser key.
     @MainActor func testApprovingABrowserKeyIsNarrow() {
         let site = "https://parano1dworld.com", me = "o15crrzk2cwvmfsfngnnl9xc64jmnm9lxwa4en4653rj44w6xz76vshvt9ln"
@@ -580,6 +592,20 @@ final class WalletLinkConvenienceTests: XCTestCase {
         XCTAssertNil(WalletLinkCenter.deviceKey([["address": me, "key": key], ["address": me, "key": key]], origin: site, wallet: me))
         XCTAssertNil(WalletLinkCenter.deviceKey(nil, origin: site, wallet: me))
         XCTAssertTrue(WalletLinkCenter.waitsForUnlock("p1w_approveDevice"))
+    }
+
+    /// Build 156: a wallet proof is far larger than a link message, so the app saves it itself and answers in a few bytes.
+    @MainActor func testABrowserApprovalAnswerFitsALinkMessage() throws {
+        let proof: [String: Any] = ["id": "1", "result": ["pages_hex": String(repeating: "a", count: 646), "intent_hex": String(repeating: "b", count: 179_548)]]
+        XCTAssertGreaterThan(try JSONSerialization.data(withJSONObject: proof).count, WalletLinkProtocol.maxPlain)
+        var reply = WalletLinkCenter.deviceLinked; reply["id"] = "1"
+        XCTAssertLessThan(try JSONSerialization.data(withJSONObject: reply).count, 200)
+        XCTAssertEqual((reply["result"] as? [String: Any])?.count, 1)
+        XCTAssertEqual((reply["result"] as? [String: Any])?["linked"] as? Bool, true)
+        XCTAssertTrue(NameDisplay.registered(status: 200, body: ["ok": true, "linked": true]))
+        XCTAssertFalse(NameDisplay.registered(status: 200, body: [:]))
+        XCTAssertFalse(NameDisplay.registered(status: 200, body: ["ok": false]))
+        XCTAssertFalse(NameDisplay.registered(status: 503, body: ["ok": true]))
     }
 
     /// Build 153: the developer's row and link use the right handle, with nothing from the other account.

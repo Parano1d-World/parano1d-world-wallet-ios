@@ -265,12 +265,14 @@ struct WalletLinkOffer: Identifiable {
     /// the site asks this wallet to approve the browser's own key, once. The key can save what an @name profile shows, make
     /// share pictures and send offer messages. It can't move money or change where payments go: those still need a payment
     /// from the wallet. Only Parano1d World may ask, only for the wallet on screen, and it always takes Face ID or the code.
-    struct DeviceAsk: Identifiable { let id = UUID(); let origin: String; let address: String; let key: String; let reply: ([String: Any]?) -> Void }
+    struct DeviceAsk: Identifiable { let id = UUID(); let origin: String; let address: String; let key: String; let reply: (Bool) -> Void }
     @Published var deviceAsk: DeviceAsk?
-    func answerDeviceAsk(_ proof: [String: Any]?) {
+    func answerDeviceAsk(_ approved: Bool) {
         guard let ask = deviceAsk else { return }
-        deviceAsk = nil; ask.reply(proof)
+        deviceAsk = nil; ask.reply(approved)
     }
+    /// What the site hears once the names service has the approval. The proof itself never goes through the relay.
+    nonisolated static var deviceLinked: [String: Any] { ["result": ["linked": true]] }
     nonisolated static func deviceKey(_ params: Any?, origin: String, wallet: String) -> String? {
         guard ["https://parano1dworld.com", "https://www.parano1dworld.com"].contains(origin),
               let list = params as? [Any], list.count == 1, let q = list[0] as? [String: Any], Set(q.keys) == ["address", "key"],
@@ -342,7 +344,17 @@ struct WalletLinkOffer: Identifiable {
         guard !wallet.offlineMode else { notice = "Turn off Offline mode to link a website."; return }
         // A link this phone already answered (the site's "Open the app" on an approval reuses it): just make sure the link
         // is listening, so the waiting request shows. No new Link screen and no error.
-        guard sessions.first(where: { $0.id == link.sid }) == nil else { wake(); return }
+        guard sessions.first(where: { $0.id == link.sid }) == nil else {
+            wake()
+            // Build 156: nothing waiting means the link is fine and the site just hasn't noticed. Say so and show the way
+            // back, instead of an app that seems to do nothing.
+            Task {
+                try? await Task.sleep(nanoseconds: 2_500_000_000)
+                guard let back = WalletLinkCenter.wayBack(opened: link.sid, sessions: sessions, showing: panelKind), !wallet.locked else { return }
+                backTo = back
+            }
+            return
+        }
         // The same link can arrive twice (the system's link handoff and the URL handler, or a second tap): one check at a
         // time, and a review already showing for it stays as it is.
         guard checking != link.sid, offer?.link.sid != link.sid else { return }
@@ -352,6 +364,9 @@ struct WalletLinkOffer: Identifiable {
         switch step { case .sending, .connecting: break; default: offer = nil }
         checking = link.sid; checkingText = text
         checkTask = Task { await check(link, text: text) }
+    }
+    nonisolated static func wayBack(opened sid: String, sessions: [Session], showing: PanelKind?) -> URL? {
+        showing == nil ? sessions.first { $0.id == sid }?.returnURL : nil
     }
     private func check(_ link: WalletLinkProtocol.Link, text: String) async {
         do {
@@ -392,7 +407,8 @@ struct WalletLinkOffer: Identifiable {
     private func finishInBackground() {
         guard finishing == .invalid, !consents.isEmpty else { return }
         finishing = UIApplication.shared.beginBackgroundTask(withName: "wallet-link-finish") { [weak self] in self?.endFinishing() }
-        Task { try? await Task.sleep(nanoseconds: 25_000_000_000); endFinishing() }
+        let mine = finishing
+        Task { try? await Task.sleep(nanoseconds: 25_000_000_000); if finishing == mine { endFinishing() } }
     }
     private func endFinishing() {
         guard finishing != .invalid else { return }
@@ -487,8 +503,13 @@ struct WalletLinkOffer: Identifiable {
             }
         }
     }
+    /// Build 156: a request the site itself took back. It is answered 4001 like a rejection, but the person rejected nothing,
+    /// so it must not count toward ending the link (three quick taps on the site could disconnect it).
+    private var takenBack: Set<String> = []
+    nonisolated static func countsAsRejection(code: Int?, takenBack: Bool) -> Bool { code == 4001 && !takenBack }
     private func cancelPending(origin: String) {
-        if deviceAsk?.origin == origin, !WalletLinkCenter.authorizing { answerDeviceAsk(nil); notice = L10n.f("%@ cancelled the request on the site. Nothing was signed.", WalletLinkProtocol.displayName(origin)); return }
+        takenBack.insert(origin)
+        if deviceAsk?.origin == origin, !WalletLinkCenter.authorizing { answerDeviceAsk(false); notice = L10n.f("%@ cancelled the request on the site. Nothing was signed.", WalletLinkProtocol.displayName(origin)); return }
         if paymentAsk?.origin == origin { answerPaymentAsk(false); notice = L10n.f("%@ cancelled the request on the site. Nothing was signed.", WalletLinkProtocol.displayName(origin)); return }
         guard let waiting = pending, waiting.origin == origin, !WalletLinkCenter.authorizing else { return }
         waiting.finish(nil); pending = nil
@@ -540,7 +561,7 @@ struct WalletLinkOffer: Identifiable {
         switch kind {
         case .request: if let pending { pending.finish(nil); self.pending = nil }
         case .payAsk: answerPaymentAsk(false)
-        case .device: answerDeviceAsk(nil)
+        case .device: answerDeviceAsk(false)
         case .link: offer = nil
         case .address: if let asking { wallet?.answerSitePrompt(asking, false) }
         case .checking: cancelCheck()
@@ -560,7 +581,7 @@ struct WalletLinkOffer: Identifiable {
         if !sessions.contains(where: { $0.origin == session.origin }) { SiteTrades.set(false, for: session.origin); SitePayments.set(false, for: session.origin); wallet?.disconnect(session.origin) }
         if pending?.origin == session.origin { pending?.finish(nil); pending = nil }
         if paymentAsk?.origin == session.origin { answerPaymentAsk(false) }
-        if deviceAsk?.origin == session.origin { answerDeviceAsk(nil) }
+        if deviceAsk?.origin == session.origin { answerDeviceAsk(false) }
         if offer?.link.sid == sid { offer = nil }
         persist()
     }
@@ -595,7 +616,7 @@ struct WalletLinkOffer: Identifiable {
         persist()
         for (sid, task) in tasks { task.cancel(); tasks[sid] = nil }
         if let pending { pending.finish(nil); self.pending = nil }
-        answerDeviceAsk(nil)
+        answerDeviceAsk(false)
         backTo = nil
         // Build 153: a link not answered yet comes back after the unlock, instead of asking for a new one on the site.
         if let text = checkingText { waiting = text }
@@ -678,10 +699,11 @@ struct WalletLinkOffer: Identifiable {
                 // Build 92/290 (website kit 0094): while a trade or stake waits on this phone, the site's Cancel
                 // ({type:"cancel", id}) closes the review if nothing has been authorized yet; the answer is then 4001.
                 let watcher = method == "p1w_nativeRequest" || method == "p1w_approveDevice" ? watchForCancel(sid: sid, origin: origin, id: id, after: cursors[sid] ?? 0) : nil
+                takenBack.remove(origin)
                 var reply = await answer(sid: sid, origin: origin, method: method, params: object["params"])
                 watcher?.cancel()
                 reply["id"] = id
-                if ((reply["error"] as? [String: Any])?["code"] as? Int) == 4001 {
+                if WalletLinkCenter.countsAsRejection(code: (reply["error"] as? [String: Any])?["code"] as? Int, takenBack: takenBack.remove(origin) != nil) {
                     let now = Date()
                     rejections[sid] = (rejections[sid] ?? []).filter { now.timeIntervalSince($0) < 120 } + [now]
                 }
@@ -762,14 +784,14 @@ struct WalletLinkOffer: Identifiable {
             guard let key = WalletLinkCenter.deviceKey(params, origin: origin, wallet: wallet.address) else { return error(-32602, "This request is not one the wallet can check, so it cannot be approved.") }
             guard wallet.localWallet?.recoveryVerified == true else { return error(4100, "This wallet can't sign. Import a signing wallet and verify its backup first.") }
             // The browser asking again (a second tap) replaces its own question; anything else waiting stays first.
-            if deviceAsk?.origin == origin, !WalletLinkCenter.authorizing { answerDeviceAsk(nil) }
+            if deviceAsk?.origin == origin, !WalletLinkCenter.authorizing { answerDeviceAsk(false) }
             guard deviceAsk == nil, pending == nil, paymentAsk == nil else { return error(-32002, "A request from this site is already waiting in the wallet.") }
-            let proof = await withCheckedContinuation { (done: CheckedContinuation<[String: Any]?, Never>) in
+            let approved = await withCheckedContinuation { (done: CheckedContinuation<Bool, Never>) in
                 WalletLinkCenter.authorizing = false
                 deviceAsk = DeviceAsk(origin: origin, address: wallet.address, key: key) { WalletLinkCenter.authorizing = false; done.resume(returning: $0) }
             }
             if let back = sessions.first(where: { $0.id == sid })?.returnURL { backTo = back }
-            return proof.map { ["result": $0] } ?? error(4001, "You rejected the request.")
+            return approved ? WalletLinkCenter.deviceLinked : error(4001, "You rejected the request.")
         case "p1w_nativeRequest":
             guard wallet.connected(origin) else { return error(4100, "Connect this site to the wallet first (p1w_requestAccounts).") }
             // Build 89/287 (ONE staking): a lock is not a trade, so the trade switch doesn't decide it. It is planned on this
