@@ -231,6 +231,22 @@ pub fn follow(opening_hex: &str, page_hex: &str, height: u64) -> Res<Option<Stri
     o.successor(c.next).to_bytes().map(|b| Some(hex::encode(b))).map_err(|e| e.to_string())
 }
 
+/// "Play the thief": builds what someone holding the vault's key could try and asks the vault's own rules, the same
+/// `check_call` the network runs. It skips the app's friendlier checks on purpose. Nothing is signed and no
+/// transaction is given back, so this can't move anything.
+pub fn attempt(opening_hex: &str, chain: &Chain, kind: &str, to: &str, amount: u64) -> Res<Value> {
+    let o = opening(opening_hex)?; let (to, h) = (address(to)?, chain.tip + 1);
+    let input = TxInput { slot_index: chain.slot, amount: chain.amount, creation_id: chain.creation_id }; let anchor = [3u8; 32];
+    let tried = match kind {
+        // A payment out of the vault, exactly as large as the thief likes.
+        "pay" => o.build_payment(input, chain.free_slots[0], chain.fee, anchor, h, TxOutput { slot_index: chain.free_slots[1], amount, owner: to }),
+        // A real claw back with the destination swapped for the thief's.
+        "redirect" => { let mut page = o.build_call(input, chain.free_slots[0], chain.fee, anchor, h, true).map_err(|e| e.to_string())?; page.body.outputs[0].owner = to; TxPage::new(page.body).map_err(|e| e.to_string()).map(Ok)? }
+        _ => return Err("Unsupported vault operation".into()),
+    };
+    Ok(match tried.and_then(|page| o.check_call(&page, h)) { Ok(_) => json!({"allowed": true}), Err(e) => json!({"allowed": false, "rule": e.to_string()}) })
+}
+
 /// Vault keys live far above every ordinary account number, so one can never be an everyday address.
 pub const KEY_BASE: u32 = 0x4700_0000;
 pub const KEYS: u64 = 1000;
@@ -269,6 +285,7 @@ pub fn run(v: &Value, master: Option<&[u8]>) -> Res<Value> {
             let m = zeroize::Zeroizing::new(<[u8; 32]>::try_from(master.ok_or("Missing key")?).map_err(|_| "Key length")?);
             let index = n("account_index")?; if index > 100_000 { return Err("Invalid account index".into()); }
             Ok(json!({"intent_hex": sign(&p, crate::derive_secret(&m, index as u32))?, "txid": txid(&p)?})) }
+        "guardian_try" => attempt(&s("opening")?, &part(v, "chain")?, &s("kind")?, &s("to")?, s("amount")?.parse().map_err(|_| "Invalid amount")?),
         "guardian_follow" => { let next = follow(&s("opening")?, &s("page")?, n("height")?)?; let p = seen(&s("opening")?, &s("page")?, n("height")?)?; Ok(json!({"opening": next, "call": p})) }
         _ => Err("Unsupported vault operation".into()),
     }
@@ -344,6 +361,20 @@ mod tests {
         ask(json!({"op":"guardian_sign","plan":p["plan"],"vault_index":0,"approved_txid":p["review"]["txid"]}), 7).unwrap();
         let f = ask(json!({"op":"guardian_follow","opening":o,"page":p["plan"]["page"],"height":450_101}), 7).unwrap(); assert_eq!(f["call"]["action"], "claw_back");
         let r = ask(json!({"op":"guardian_plan","opening":o,"chain":chain(1_501_200),"do":{"action":"recover"}}), 8).unwrap(); assert_eq!(r["review"]["to"], own(8, 0));
+    }
+    /// Every button in "Play the thief", judged by the network's own rules.
+    #[test] fn a_thief_with_the_key_is_refused_by_the_rules_themselves() {
+        let (o, _) = vault(); let (thief, second) = (own(9, 0), own(9, 1));
+        let go = |o: &str, tip: u64, kind: &str, to: &str, amount: u64| ask(json!({"op":"guardian_try","opening":o,"chain":chain(tip),"kind":kind,"to":to,"amount":amount.to_string()}), 7).unwrap();
+        for amount in [98 * NOID, 50 * NOID, 10 * NOID] { let r = go(&o, 450_100, "pay", &thief, amount); assert_eq!(r["allowed"], false, "{amount}"); }
+        assert_eq!(go(&o, 450_100, "redirect", &thief, 0)["allowed"], false); assert_eq!(go(&o, 450_100, "redirect", &own(8, 0), 0)["allowed"], true, "the safe itself");
+        let p = ask(json!({"op":"guardian_plan","opening":o,"chain":chain(450_100),"do":{"action":"announce","to":thief}}), 7).unwrap();
+        let (run, unlock) = (p["review"]["next_opening"].as_str().unwrap(), p["review"]["unlock"].as_u64().unwrap());
+        assert_eq!(go(run, unlock - 2, "pay", &thief, 50 * NOID)["allowed"], false, "one block early"); assert_eq!(go(run, unlock - 1, "pay", &thief, 50 * NOID)["allowed"], true, "the countdown is over");
+        assert_eq!(go(run, unlock - 1, "pay", &second, 50 * NOID)["allowed"], false, "another address"); assert_eq!(go(run, unlock - 1, "pay", &thief, 50 * NOID + 1)["allowed"], false, "above the limit");
+        assert_eq!(go(run, 450_130, "redirect", &thief, 0)["allowed"], false);
+        let r = go(&o, 450_100, "pay", &thief, 50 * NOID); assert_eq!(r.as_object().unwrap().len(), 2, "only the verdict comes back, never a transaction");
+        assert!(ask(json!({"op":"guardian_try","opening":o,"chain":chain(1),"kind":"sign","to":thief,"amount":"1"}), 7).is_err());
     }
     #[test] fn a_claw_back_is_signed_only_as_reviewed_and_is_recognised_on_the_chain() {
         let (o, _) = vault(); let p = ask(json!({"op":"guardian_plan","opening":o,"chain":chain(450_100),"do":{"action":"claw_back"}}), 7).unwrap();

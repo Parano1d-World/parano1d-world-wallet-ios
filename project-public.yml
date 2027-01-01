@@ -29,6 +29,8 @@ targets:
           - CyberSans-Regular.ttf
         # Build 127 (App Review 2.1, owner 22 Dec): background Bluetooth removed for now; add bluetooth-central and
         # bluetooth-peripheral back here to restore it (NearbyTransport follows this list).
+        # Lock Screen countdown of a Guardian vault (build 163).
+        NSSupportsLiveActivities: true
         UIBackgroundModes:
           - processing
           - fetch
@@ -100,7 +102,7 @@ targets:
         HEADER_SEARCH_PATHS: ["$(inherited)", "$(BUILT_PRODUCTS_DIR)/include/ParanoidCore", "$(BUILT_PRODUCTS_DIR)/include/ParanoidNode"]
         OTHER_LDFLAGS: ["$(inherited)", "-liconv"]
         MARKETING_VERSION: 1.0.0
-        CURRENT_PROJECT_VERSION: 162
+        CURRENT_PROJECT_VERSION: 167
   Parano1dWatch:
     type: application
     platform: watchOS
@@ -127,7 +129,7 @@ targets:
         SKIP_INSTALL: YES
         TARGETED_DEVICE_FAMILY: '4'
         MARKETING_VERSION: 1.0.0
-        CURRENT_PROJECT_VERSION: 162
+        CURRENT_PROJECT_VERSION: 167
   Parano1dWatchWidgets:
     type: app-extension
     platform: watchOS
@@ -154,13 +156,14 @@ targets:
         SKIP_INSTALL: YES
         TARGETED_DEVICE_FAMILY: '4'
         MARKETING_VERSION: 1.0.0
-        CURRENT_PROJECT_VERSION: 162
+        CURRENT_PROJECT_VERSION: 167
   Parano1dPhoneWidgets:
     type: app-extension
     platform: iOS
     sources:
       - path: PhoneWidgets
       - path: App/PhoneWidgetData.swift
+      - path: App/GuardianActivity.swift
     entitlements:
       path: PhoneWidgets/PhoneWidgets.entitlements
       properties:
@@ -181,7 +184,7 @@ targets:
         SKIP_INSTALL: YES
         TARGETED_DEVICE_FAMILY: '1,2'
         MARKETING_VERSION: 1.0.0
-        CURRENT_PROJECT_VERSION: 162
+        CURRENT_PROJECT_VERSION: 167
   Parano1dPublicTests:
     type: bundle.unit-test
     platform: iOS

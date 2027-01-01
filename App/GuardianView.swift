@@ -15,6 +15,11 @@ struct GuardianView: View {
     @State private var setup = false
     @State private var adding = false
     @State private var inviting = false
+    @State private var checkingCard = false
+    @State private var practicing = false
+    @State private var robbing = false
+    @State private var bringingAll = false
+    private var canBringAll: Bool { GuardianAllView.ready(store.vaults).count > 1 }
     var body: some View {
         ScrollView {
             VStack(spacing: 18) {
@@ -22,10 +27,12 @@ struct GuardianView: View {
                     ForEach(store.vaults.filter { $0.alarm != nil }) { v in
                         NavigationLink { GuardianVaultScreen(id: v.id) } label: { GuardianAlarmRow(vault: v) }.buttonStyle(.plain)
                     }
+                    if canBringAll { Button { bringingAll = true } label: { Label("Claw back all", systemImage: "arrow.uturn.backward") }.buttonStyle(ThemedButtonStyle()) }
                     if store.vaults.isEmpty { empty }
                     ForEach(store.vaults.filter { $0.alarm == nil }) { v in
                         NavigationLink { GuardianVaultScreen(id: v.id) } label: { GuardianRow(vault: v) }.buttonStyle(.plain)
                     }
+                    if !store.vaults.allSatisfy(\.closed) { GuardianAlertsPanel() }
                     Button { setup = true } label: { Label("New vault", systemImage: "plus") }.buttonStyle(MintButtonStyle())
                         .disabled(wallet.localWallet?.recoveryVerified != true)
                     if wallet.localWallet?.recoveryVerified != true {
@@ -34,6 +41,10 @@ struct GuardianView: View {
                     Button { adding = true } label: { Label("Add a vault from its card", systemImage: "qrcode.viewfinder") }.buttonStyle(ThemedButtonStyle())
                     Button { inviting = true } label: { Label("Invite someone to open it if you can't", systemImage: "person.badge.plus") }.buttonStyle(ThemedButtonStyle())
                     PaySection()
+                    GuardianTripwirePanel(clawBackAll: GuardianAllView.ready(store.vaults).isEmpty ? nil : { bringingAll = true })
+                    Button { practicing = true } label: { Label("Practice a claw back", systemImage: "figure.run") }.buttonStyle(ThemedButtonStyle())
+                    Button { robbing = true } label: { Label("Play the thief", systemImage: "theatermasks") }.buttonStyle(ThemedButtonStyle())
+                    Button { checkingCard = true } label: { Label("Check a vault", systemImage: "checkmark.shield") }.buttonStyle(ThemedButtonStyle())
                 }
             }.padding(20).frame(maxWidth: 620).frame(maxWidth: .infinity)
         }
@@ -42,6 +53,10 @@ struct GuardianView: View {
         .sheet(isPresented: $setup) { NavigationStack { GuardianSetupView() } }
         .sheet(isPresented: $adding) { NavigationStack { GuardianAddView() } }
         .sheet(isPresented: $inviting) { NavigationStack { GuardianInviteView().sheetDone() } }
+        .sheet(isPresented: $checkingCard) { NavigationStack { GuardianCheckView().sheetDone() } }
+        .sheet(isPresented: $practicing) { NavigationStack { GuardianDrillView().sheetDone() } }
+        .sheet(isPresented: $robbing) { NavigationStack { GuardianThiefView().sheetDone() } }
+        .sheet(isPresented: $bringingAll) { NavigationStack { GuardianAllView().sheetDone() } }
         .task(id: enabled) { if enabled { store.reload(); _ = await WalletActivityNotifications.authorize(); await store.refreshAll(node: node); PayStore.shared.reload(); await PayStore.shared.refreshAll(node: node) } }
     }
     private var intro: some View {
@@ -178,6 +193,9 @@ struct GuardianVaultScreen: View {
     @State private var funding = false
     @State private var removing = false
     @State private var alertsOn = true
+    @State private var another = false
+    @State private var after = false
+    @State private var report: URL?
     enum PayKind: String, Identifiable { case withdraw, instant; var id: String { rawValue } }
     var body: some View {
         ScrollView {
@@ -198,6 +216,8 @@ struct GuardianVaultScreen: View {
         .sheet(item: $paying) { kind in NavigationStack { GuardianPayView(id: id, kind: kind) } }
         .sheet(isPresented: $card) { NavigationStack { GuardianCardView(id: id).sheetDone() } }
         .sheet(isPresented: $funding) { NavigationStack { GuardianFundView(id: id) } }
+        .sheet(isPresented: $another) { NavigationStack { GuardianSetupView(like: store.vault(id)) } }
+        .sheet(isPresented: $after) { NavigationStack { GuardianAfterView().sheetDone() } }
         .confirmationDialog("Take this empty vault off the list?", isPresented: $removing, titleVisibility: .visible) {
             Button("Remove", role: .destructive) { do { try store.remove(id); dismiss() } catch { self.error = L10n.t(error.localizedDescription) } }
             Button("Cancel", role: .cancel) {}
@@ -240,6 +260,7 @@ struct GuardianVaultScreen: View {
             if v.events.last?.action == "claw_back", v.events.contains(where: { $0.action == "announce" && !$0.mine && !v.confirmed.contains($0.txid) }) {
                 Image("GuardianSaved").resizable().scaledToFit().clipShape(RoundedRectangle(cornerRadius: 14)).frame(maxWidth: 320).accessibilityLabel("Saved by Guardian. One tap brought everything home")
                 ShareLink(item: Image("GuardianSaved"), preview: SharePreview(L10n.t("Saved by Guardian"), image: Image("GuardianSaved"))) { Label("Share that it worked", systemImage: "square.and.arrow.up") }.buttonStyle(ThemedButtonStyle())
+                Button { after = true } label: { Label("What to do now", systemImage: "list.number") }.buttonStyle(MintButtonStyle())
             }
             Button("Take off the list") { removing = true }.buttonStyle(ThemedButtonStyle())
         } else if !v.funded {
@@ -307,7 +328,9 @@ struct GuardianVaultScreen: View {
                         Spacer(); Text(hidden ? "•••" : GuardianWords.noid(e.amount)).font(Theme.subheadline)
                     }.accessibilityElement(children: .combine)
                 }
-            }
+                // For the police or an exchange. Only there when somebody else really started a withdrawal.
+                if let report { ShareLink(item: report) { Label("Theft report", systemImage: "doc.richtext") }.buttonStyle(ThemedButtonStyle()) }
+            }.task(id: v.events.count + v.confirmed.count) { report = GuardianReport.facts(v) == nil ? nil : try? GuardianReport.pdf(v) }
         }
     }
     @ViewBuilder private func details(_ v: GuardianRecord) -> some View {
@@ -331,6 +354,10 @@ struct GuardianVaultScreen: View {
             Text("The network enforces these. To change them, claw back and make a new vault.").font(Theme.footnote).foregroundStyle(Theme.secondary)
         }
         Button { card = true } label: { Label("Vault card", systemImage: "doc.text") }.buttonStyle(ThemedButtonStyle())
+        if v.heir != nil, v.madeHere == true, v.root != nil, !v.closed {
+            Button { another = true } label: { Label("Make one for another person", systemImage: "person.2") }.buttonStyle(ThemedButtonStyle())
+            Text("Each vault opens for one person. Another vault with the same rules and safe can be for someone else.").font(Theme.footnote).foregroundStyle(Theme.secondary)
+        }
     }
     private func fact(_ name: String, _ value: String) -> some View {
         HStack(alignment: .firstTextBaseline) { Text(L10n.t(name)).foregroundStyle(Theme.secondary); Spacer(); Text(value).multilineTextAlignment(.trailing) }.font(Theme.subheadline).accessibilityElement(children: .combine)

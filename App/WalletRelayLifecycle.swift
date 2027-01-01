@@ -49,6 +49,7 @@ import UserNotifications
             if info["route"] as? String == "mining" {
                 NotificationCenter.default.post(name:MiningAlerts.opened,object:nil)
             }
+            if info["route"] as? String == "vault" {GuardianOpener.ask()}
             if info["route"] as? String == "watch_pay" {
                 NotificationCenter.default.post(name:WatchBridge.handoffOpened,object:nil)
             }

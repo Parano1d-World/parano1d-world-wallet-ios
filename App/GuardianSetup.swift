@@ -37,6 +37,27 @@ struct GuardianSetupView: View {
     @State private var written = false
     @State private var scan: Scan?
     @State private var invite = false
+    /// Build 165: the key was typed back correctly; the owner may now print a copy locked with a password.
+    @State private var paperProven = false
+    @State private var password = ""
+    @State private var again = ""
+    @State private var printed = false
+    /// Build 165: another vault with the same rules and safe, for another person ("several heirs", one vault each).
+    private let like: GuardianRecord?
+    init(like: GuardianRecord? = nil) {
+        self.like = like
+        guard let like else { return }
+        _path = State(initialValue: [.preset, .amount]); _preset = State(initialValue: GuardianRules.presets.first { $0.id == "custom" })
+        _hours = State(initialValue: max(1, like.delay * GuardianRules.blockSeconds / 3600)); _cap = State(initialValue: Self.percent(like))
+        _days = State(initialValue: Self.daysLeft(like)); _wantsNoWait = State(initialValue: false); _wantsHeir = State(initialValue: true)
+        _safe = State(initialValue: like.safe); _safeProven = State(initialValue: true)
+    }
+    /// The cap as a whole percentage of what was planned, never more generous than the vault it copies.
+    static func percent(_ v: GuardianRecord) -> UInt64 {
+        guard !v.sealed, let cap = UInt64(v.cap), let of = UInt64(v.planned ?? ""), of > 0 else { return 0 }
+        return min(100, UInt64((Double(cap) / Double(of) * 100 + 0.001).rounded(.down)))
+    }
+    static func daysLeft(_ v: GuardianRecord) -> Int { min(1825, max(30, Int((v.deadline > v.tip ? v.deadline - v.tip : 0) * GuardianRules.blockSeconds / 86_400))) }
     enum Custom: String, Identifiable { case hours, cap, days; var id: String { rawValue } }
     enum Scan: String, Identifiable { case safe, heir, approved; var id: String { rawValue } }
     private var step: Step { path.last ?? .preset }
@@ -75,12 +96,12 @@ struct GuardianSetupView: View {
             Button("OK") { useCustom() }; Button("Cancel", role: .cancel) {}
         }
     }
-    private func forgetPaper() { groups = []; typed = ""; written = false }
+    private func forgetPaper() { groups = []; typed = ""; written = false; paperProven = false; password = ""; again = ""; printed = false }
     private func forgetCode() { code = nil; codeProven = false; typed = ""; written = false }
     private func go(_ next: Step) { error = nil; path.append(next) }
     private func back() { error = nil; if step == .paper { forgetPaper() }; if step == .code { forgetCode() }; if path.count > 1 { path.removeLast() }; if step == .limits { editing = false } }
     /// The next page of the chosen path. When one line of "Your limits" is being changed, straight back to it.
-    private func advance(_ next: Step) { if editing { error = nil; editing = false; while let last = path.last, last != .limits { path.removeLast() }; if path.isEmpty { path = [.preset, .limits] } } else { go(next) } }
+    private func advance(_ next: Step) { if next == .safe, like != nil, safeProven, !editing { afterSafe(); return }; if editing { error = nil; editing = false; while let last = path.last, last != .limits { path.removeLast() }; if path.isEmpty { path = [.preset, .limits] } } else { go(next) } }
     private func edit(_ at: Step) { editing = true; go(at) }
 
     @ViewBuilder private var page: some View {
@@ -203,8 +224,33 @@ struct GuardianSetupView: View {
         working = true; error = nil; defer { working = false }
         do { let paper = try await PaperSafe.make(); groups = paper.groups; safe = paper.address; safeProven = false; typed = ""; written = false; go(.paper) } catch { self.error = L10n.t(error.localizedDescription) }
     }
+    @ViewBuilder private var lockedCopy: some View {
+        heading("Print a locked copy too?", "Your handwritten page is right. You can also print the key as a code that only opens with a password.")
+        Panel {
+            SecureField("Password, at least 10 characters", text: $password).textContentType(.newPassword)
+            SecureField("Type it again", text: $again).textContentType(.newPassword)
+            Text("Keep the password away from the print. Anyone with both can take what's in your safe. Without the password the print is useless, also to you.").font(Theme.footnote).foregroundStyle(Theme.caution)
+        }
+        Button { Task { await printLocked() } } label: { Label(L10n.t(working ? "Getting it ready…" : printed ? "Print it again" : "Print the locked copy"), systemImage: "printer") }.buttonStyle(MintButtonStyle()).disabled(working || captured || password.count < 10 || password != again)
+        Button(L10n.t(printed ? "Continue" : "Skip, my page is enough")) { forgetPaper(); safeProven = true; path.removeLast(); afterSafe() }.buttonStyle(ThemedButtonStyle())
+    }
+    /// The print opens with Claim in this app. It is opened once here with the same password before any paper comes out.
+    private func printLocked() async {
+        guard var key = Data(hex: groups.joined()), key.count == 32 else { return }
+        working = true; error = nil; defer { working = false; key.resetBytes(in: 0..<key.count) }
+        let secret = key, pass = password, address = safe
+        do {
+            let text = try await Task.detached(priority: .userInitiated) { () throws -> String in
+                let t = try PaperWalletCodec.encrypt(key: secret, password: pass)
+                guard try PaperWalletCodec.decrypt(t, password: pass) == secret else { throw AppFailure("The locked copy didn't open again. Nothing was printed.") }
+                return t
+            }.value
+            guard let picture = GuardianCardFile.qr(text) else { throw AppFailure("The locked copy couldn't be drawn.") }
+            GiftCardPrinting.print(GuardianLockedPage(picture: picture, text: text, address: address), name: "Guardian safe, locked copy"); printed = true
+        } catch { self.error = L10n.t(error.localizedDescription) }
+    }
     @ViewBuilder private var paperPage: some View {
-        if !written {
+        if paperProven { lockedCopy } else if !written {
             heading("Write this down", "On paper, by hand, in a private place. No photos. It is shown once and never saved on this phone.")
             LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
                 ForEach(Array(groups.enumerated()), id: \.offset) { at, group in
@@ -221,7 +267,7 @@ struct GuardianSetupView: View {
             Button("Show the key again") { written = false }.buttonStyle(ThemedButtonStyle())
             next(typed.filter { !$0.isWhitespace && $0 != "-" }.count == 64) {
                 Task { do { guard try await PaperSafe.address(typed: typed) == safe else { throw AppFailure("That doesn't match. Compare each group with your paper.") }
-                    safeProven = true; forgetPaper(); path.removeLast(); afterSafe() } catch { self.error = L10n.t(error.localizedDescription) } }
+                    typed = ""; paperProven = true } catch { self.error = L10n.t(error.localizedDescription) } }
             }
         }
     }
@@ -343,6 +389,20 @@ struct GuardianSetupView: View {
     }
 }
 
+/// The printed locked copy of a paper safe. It carries the safe's public address, and the key only in encrypted form.
+struct GuardianLockedPage: View {
+    let picture: UIImage, text: String, address: String
+    var body: some View {
+        VStack(spacing: 16) {
+            Text("Guardian safe, locked copy").font(.system(size: 24, weight: .heavy)).multilineTextAlignment(.center)
+            Image(uiImage: picture).interpolation(.none).resizable().frame(width: 260, height: 260)
+            Text(text).font(.system(size: 10, design: .monospaced)).frame(maxWidth: 440)
+            Text("This opens only with your password. To use it: open Parano1d World Wallet, choose Gift cards, then Claim, scan this code and type the password.").font(.system(size: 12)).multilineTextAlignment(.center).frame(maxWidth: 440)
+            Text("Your safe").font(.system(size: 10, weight: .semibold)); Text(address).font(.system(size: 9, design: .monospaced)).frame(maxWidth: 440)
+            Text("Don't write the password on this page.").font(.system(size: 12, weight: .bold))
+        }.foregroundStyle(.black).padding(40)
+    }
+}
 /// Adds a vault from its card: on the owner's second phone, or on the phone of the person who may open it later.
 struct GuardianAddView: View {
     @EnvironmentObject private var wallet: WalletState

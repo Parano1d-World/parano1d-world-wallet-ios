@@ -58,6 +58,8 @@ import UserNotifications
         // Remove this phone's push address and wallet addresses from the alert service while the chat key still exists.
         UserDefaults.standard.set(false, forKey: InstantAlerts.walletEnabledKey)
         await InstantAlerts.syncWallets(addresses: [], context: context)
+        UserDefaults.standard.set(false, forKey: InstantAlerts.vaultEnabledKey)
+        await InstantAlerts.syncVaults({ [] }, context: context)
         UserDefaults.standard.set(false, forKey: InstantAlerts.enabledKey)
         InstantAlerts.turnOff()
         LockoutErase.clearCompanions()

@@ -50,6 +50,7 @@ struct GuardianInviteView: View {
 struct GuardianInvitedView: View {
     @EnvironmentObject private var wallet: WalletState
     @State private var adding = false
+    @State private var practicing = false
     private var ready: Bool { wallet.localWallet?.recoveryVerified == true && !wallet.locked }
     var body: some View {
         ScrollView {
@@ -73,8 +74,10 @@ struct GuardianInvitedView: View {
                     Text("What happens later").font(Theme.headline)
                     Text("Until the check-in date you can't open the vault. After it, open the vault here and tap Open this vault. The NOID goes to your wallet.").font(Theme.subheadline)
                 }
+                Button { practicing = true } label: { Label("Practice opening a vault", systemImage: "figure.run") }.buttonStyle(ThemedButtonStyle())
             }.padding(20).frame(maxWidth: 620).frame(maxWidth: .infinity)
         }.background(AmbientBackground()).navigationTitle("You're invited").navigationBarTitleDisplayMode(.inline)
+        .sheet(isPresented: $practicing) { NavigationStack { GuardianHeirPractice().sheetDone() } }
         .sheet(isPresented: $adding, onDismiss: { if !GuardianStore.shared.vaults.isEmpty { UserDefaults.standard.set(true, forKey: GuardianStore.switchKey) } }) { NavigationStack { GuardianAddView() } }
     }
     private func step(_ n: Int, _ title: String, _ text: String, done: Bool) -> some View {

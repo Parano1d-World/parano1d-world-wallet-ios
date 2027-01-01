@@ -1,4 +1,5 @@
 import XCTest
+import PDFKit
 @testable import Paranoid
 
 @MainActor final class GuardianTests: XCTestCase {
@@ -163,5 +164,123 @@ import XCTest
         XCTAssertFalse(GuardianStore.recent(now.addingTimeInterval(-16), now: now))
         XCTAssertFalse(GuardianStore.recent(now.addingTimeInterval(60), now: now), "a clock set back is never trusted")
         XCTAssertLessThan(GuardianStore.pause(waiting: true), GuardianStore.pause(waiting: false))
+    }
+
+    // MARK: build 163
+    func testTheTripwireWarnsOnlyWhenItsNoidLeaves() throws {
+        let store = try XCTUnwrap(UserDefaults(suiteName: "guardian-tripwire-test")); store.removePersistentDomain(forName: "guardian-tripwire-test")
+        let wire = GuardianTripwire(address: "o1x", name: "Spare", amount: 5 * noid, set: Date(), height: 100)
+        XCTAssertNil(wire.seeing(5 * noid, at: 101).tripped, "untouched"); XCTAssertNil(wire.seeing(9 * noid, at: 101).tripped, "more arrived")
+        XCTAssertNil(wire.seeing(0, at: 100).tripped, "not a newer block"); XCTAssertNil(wire.seeing(0, at: 99).tripped, "an older block")
+        let hit = wire.seeing(5 * noid - 1, at: 101); XCTAssertNotNil(hit.tripped); XCTAssertEqual(hit.seeing(9 * noid, at: 200), hit, "stays raised until the owner answers")
+        GuardianTripwire.save(hit, store); XCTAssertEqual(GuardianTripwire.load(store)?.address, "o1x"); XCTAssertNotNil(GuardianTripwire.load(store)?.tripped)
+        GuardianTripwire.save(nil, store); XCTAssertNil(GuardianTripwire.load(store))
+    }
+    func testClawBackAllTakesOnlyVaultsThisPhoneCanBringHome() async throws {
+        var v = try await vault(); v.coin = GuardianCoin(slot: 1, amount: "5000000", creation_id: "1"); v.tip = 450_100
+        XCTAssertEqual(GuardianAllView.ready([v]).count, 1)
+        let edits: [(inout GuardianRecord) -> Void] = [{ $0.root = nil }, { $0.coin = nil }, { $0.closed = true }, { $0.tip = $0.deadline }, { $0.pending = GuardianPending(action: "claw_back", to: "", amount: "1", txid: "t", intent: "", height: 1, next: nil) }, { $0.lockKind = .typed }]
+        for edit in edits { var x = v; edit(&x); XCTAssertEqual(GuardianAllView.ready([x]).count, 0) }
+        var typed = v; typed.lockKind = .code; XCTAssertEqual(GuardianAllView.ready([typed], code: { _ in true }).count, 1)
+    }
+    func testTheLockScreenCountdownSaysWhatIsHappeningAndNothingMore() async throws {
+        var v = try await vault(); v.coin = GuardianCoin(slot: 1, amount: "5000000", creation_id: "1"); v.tip = 450_200; v.checked = Date()
+        XCTAssertNil(GuardianCountdown.plan(v)); v.state = "countdown"; v.unlock = 453_000
+        v.events = [GuardianEvent(action: "announce", to: v.safe, amount: "453000", fee: "20000", txid: "aa", height: 450_100, mine: false)]
+        let p = try XCTUnwrap(GuardianCountdown.plan(v)); XCTAssertTrue(p.theft); XCTAssertEqual(p.end.timeIntervalSinceNow, 2800 * 30, accuracy: 60)
+        XCTAssertFalse((p.title + p.detail).contains(v.name)); XCTAssertFalse((p.title + p.detail).contains("o1"))
+        v.events[0].mine = true; XCTAssertEqual(GuardianCountdown.plan(v)?.theft, false)
+        v.pending = GuardianPending(action: "claw_back", to: "", amount: "1", txid: "t", intent: "", height: 1, next: nil); XCTAssertNil(GuardianCountdown.plan(v)); v.pending = nil
+        v.tip = 453_001; XCTAssertNil(GuardianCountdown.plan(v))
+    }
+    func testCheckingAVaultCardShowsTheRulesTheNetworkEnforces() async throws {
+        let v = try await vault(), card = try XCTUnwrap(GuardianRules.read(card: GuardianRules.card(v)))
+        let f = try await GuardianCheckView.rules(card, tip: 450_100, coins: [])
+        XCTAssertEqual(f.address, v.address); XCTAssertEqual(f.safe, v.safe); XCTAssertEqual(f.cap, v.cap); XCTAssertEqual(f.delay, v.delay); XCTAssertEqual(f.deadline, v.deadline); XCTAssertNil(f.heir)
+    }
+
+    // MARK: build 164
+    func testAGiftCardCanOnlyGoIntoAnEmptyVaultOfYourOwn() async throws {
+        var v = try await vault(); v.madeHere = true; v.cardSaved = true; v.tip = 450_100
+        XCTAssertTrue(GiftCardClaimView.takesGifts(v))
+        let edits: [(inout GuardianRecord) -> Void] = [{ $0.madeHere = nil }, { $0.root = nil }, { $0.cardSaved = false }, { $0.closed = true }, { $0.coin = GuardianCoin(slot: 1, amount: "1", creation_id: "1") }, { $0.opening = "00" }, { $0.tip = $0.deadline }]
+        for edit in edits { var x = v; edit(&x); XCTAssertFalse(GiftCardClaimView.takesGifts(x)) }
+        let least = 2 * ((UInt64(v.maxFee) ?? 0) + (UInt64(v.smallest) ?? 0))
+        XCTAssertTrue(GiftCardClaimView.enough(least, for: v)); XCTAssertFalse(GiftCardClaimView.enough(least - 2, for: v)); XCTAssertFalse(GiftCardClaimView.enough(0, for: v))
+    }
+    func testTheWatchGetsNoAmountOrAddressAndOnlyRunningCountdowns() async throws {
+        let on = UserDefaults.standard.bool(forKey: GuardianStore.switchKey); UserDefaults.standard.set(true, forKey: GuardianStore.switchKey); defer { UserDefaults.standard.set(on, forKey: GuardianStore.switchKey) }
+        var v = try await vault(); v.coin = GuardianCoin(slot: 1, amount: "987654321", creation_id: "1"); v.tip = 450_200; v.checked = Date()
+        XCTAssertTrue(WatchBridge.vaultRows([v]).isEmpty); v.state = "countdown"; v.unlock = 453_000
+        v.events = [GuardianEvent(action: "announce", to: v.safe, amount: "453000", fee: "20000", txid: "aa", height: 450_100, mine: false)]
+        let row = try XCTUnwrap(WatchBridge.vaultRows([v]).first); XCTAssertEqual(row["theft"] as? Bool, true); XCTAssertEqual(Set(row.keys), ["id", "name", "theft", "end"])
+        XCTAssertFalse("\(row)".contains("987654321")); XCTAssertFalse("\(row)".contains(v.safe)); v.root = nil; XCTAssertTrue(WatchBridge.vaultRows([v]).isEmpty)
+    }
+    func testATokenOrNFTIsNeverSentToAVault() {
+        let vaults: Set<String> = ["o1vault"]
+        for request in [["action": "transfer_nft", "recipient": "o1vault", "serial": "1"], ["action": "transfer_token", "recipient": "o1vault", "units": "5"]] { XCTAssertTrue(GuardianStore.wouldStrand(request, vaults: vaults)) }
+        XCTAssertFalse(GuardianStore.wouldStrand(["action": "transfer_nft", "recipient": "o1friend"], vaults: vaults))
+    }
+
+    // MARK: build 165
+    func testAVaultsOlderAddressesStayBlockedAndOldSavedVaultsStillOpen() async throws {
+        var v = try await vault(); let first = v.id; v.formerAddresses = ["o1second"]; v.address = "o1third"
+        XCTAssertEqual(Set(v.everyAddress), [first, "o1second", "o1third"])
+        for to in v.everyAddress { XCTAssertTrue(GuardianStore.wouldStrand(["action": "transfer_nft", "recipient": to], vaults: Set(v.everyAddress))) }
+        // A vault saved before this build has no such list and must still open.
+        v.formerAddresses = nil; let saved = try JSONEncoder().encode(v); XCTAssertFalse(String(decoding: saved, as: UTF8.self).contains("\"formerAddresses\""))
+        XCTAssertEqual(try JSONDecoder().decode(GuardianRecord.self, from: saved), v)
+    }
+    func testAnotherVaultLikeThisOneIsNeverMoreGenerous() async throws {
+        var v = try await vault(); v.tip = 450_000; v.planned = String(1000 * noid)
+        XCTAssertEqual(GuardianSetupView.percent(v), 10); XCTAssertEqual(GuardianSetupView.daysLeft(v), 365)
+        v.planned = String(1001 * noid); XCTAssertEqual(GuardianSetupView.percent(v), 9, "rounded down"); v.planned = nil; XCTAssertEqual(GuardianSetupView.percent(v), 0)
+        v.tip = v.deadline; XCTAssertEqual(GuardianSetupView.daysLeft(v), 30)
+    }
+    func testTheLockedCopyOfASafeOpensOnlyWithItsPassword() throws {
+        let text = try PaperWalletCodec.encrypt(key: key(8), password: "correct horse 9"), hex = key(8).map { String(format: "%02x", $0) }.joined()
+        XCTAssertEqual(try PaperWalletCodec.decrypt(text, password: "correct horse 9"), key(8)); XCTAssertThrowsError(try PaperWalletCodec.decrypt(text, password: "correct horse 8"))
+        XCTAssertFalse(text.contains(hex)); XCTAssertNotNil(GuardianCardFile.qr(text)); XCTAssertThrowsError(try PaperWalletCodec.encrypt(key: key(8), password: "short"))
+    }
+
+    // MARK: build 166
+    /// Every try in "Play the thief" is judged by the real rules, in both stages, and the sums add up.
+    func testTheThiefGetsOnlyTheSmallStartingPayment() async throws {
+        let h = GuardianHeist(); await h.begin(); XCTAssertEqual(h.stage, .idle)
+        for m in [GuardianHeist.Move.all, .piece, .redirect] { await h.run(m) }; XCTAssertEqual(h.refused, [.all, .piece, .redirect]); XCTAssertEqual(h.stage, .idle)
+        await h.run(.early); XCTAssertEqual(h.refused.count, 3, "not on offer yet")
+        await h.run(.start); XCTAssertEqual(h.stage, .counting); XCTAssertLessThan(h.taken, 2 * noid); XCTAssertEqual(h.limit, 100 * noid)
+        for m in [GuardianHeist.Move.early, .another] { await h.run(m) }; XCTAssertEqual(h.refused, [.early, .another])
+        await h.run(.wait); XCTAssertEqual(h.stage, .caught); XCTAssertEqual(h.taken + h.kept + 2 * GuardianHeist.fee, GuardianHeist.amount)
+    }
+    func testATheftReportNamesOnlyTheThiefsCalls() async throws {
+        var v = try await vault(); v.tip = 453_000; v.checked = Date(); let thief = try await address(9), friend = try await address(10)
+        func e(_ a: String, _ to: String, _ n: String, _ id: String, mine: Bool) -> GuardianEvent { GuardianEvent(action: a, to: to, amount: n, fee: "20000", txid: id, height: 450_100, mine: mine) }
+        v.events = [e("announce", friend, "1500000", "a1", mine: true), e("withdraw", friend, "9000000", "a2", mine: true)]; XCTAssertNil(GuardianReport.facts(v)); XCTAssertThrowsError(try GuardianReport.pdf(v))
+        v.events += [e("announce", thief, "1504081", "b1", mine: false)]; XCTAssertEqual(GuardianReport.facts(v)?.lost, 1_504_081)
+        v.confirmed = ["b1"]; XCTAssertNil(GuardianReport.facts(v), "the owner said it was them"); v.confirmed = []
+        v.events += [e("withdraw", thief, "3000000", "b2", mine: false), e("claw_back", v.safe, "900000000", "c1", mine: true)]
+        let f = try XCTUnwrap(GuardianReport.facts(v)); XCTAssertEqual(f.thief, [thief]); XCTAssertEqual(f.lost, 4_504_081); XCTAssertEqual(f.calls.map(\.txid), ["b1", "b2"]); XCTAssertEqual(f.saved?.txid, "c1")
+        let text = try XCTUnwrap(PDFDocument(url: GuardianReport.pdf(v))?.string).filter { !$0.isWhitespace }
+        XCTAssertTrue(text.contains(thief)); XCTAssertTrue(text.contains("b2")); XCTAssertFalse(text.contains(v.safe), "the safe stays out"); XCTAssertFalse(text.contains(friend)); XCTAssertFalse(text.contains(v.name.filter { !$0.isWhitespace }))
+    }
+
+    // MARK: build 167
+    /// The same lines the alert service signs for, and nothing in them but addresses, blocks and a public transaction ID.
+    func testVaultAlertsSignTheExactList() {
+        let token = String(repeating: "ab", count: 32), a = InstantAlerts.VaultWatch(address: "o1a", since: 100, mine: String(repeating: "a", count: 64)), b = InstantAlerts.VaultWatch(address: "o1b", since: 100, mine: nil)
+        XCTAssertEqual(InstantAlerts.vaultTarget(token: token, vaults: []), "89ea882995504b558d04814d426da6a4b3bcbb3fff0f86313de502f2a64e9e1d"); XCTAssertEqual(InstantAlerts.vaultTarget(token: token, vaults: [b, a]), "0e535d31a66b58b89d6b92727d414226694ee752245016b249165e2ad0b450af")
+        XCTAssertFalse(UserDefaults.standard.bool(forKey: InstantAlerts.vaultEnabledKey), "off until the owner turns it on")
+    }
+    /// While the owner's own withdrawal is on its way, the vault's next address is watched too, so there is no gap.
+    func testTheWatchListCoversTheNextAddressAndNamesTheOwnersCall() async throws {
+        var v = try await vault(); v.coin = GuardianCoin(slot: 5, amount: String(1000 * noid), creation_id: "9"); v.tip = 450_100
+        let store = GuardianStore(file: GuardianFile(url: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)))
+        try store.add(v); var list = await store.watchList(); XCTAssertEqual(list, [.init(address: v.address, since: 450_100, mine: nil)])
+        let made = try await NativeCore.shared.call(["op": "guardian_plan", "opening": v.opening, "chain": ["tip": 450_100, "epoch_anchor": String(repeating: "03", count: 32), "slot": 5, "amount": String(1000 * noid), "creation_id": "9", "free_slots": [6, 7], "fee": "20000"], "do": ["action": "announce", "to": try await address(9)]])
+        let r = try XCTUnwrap(made["review"] as? [String: Any]), txid = try XCTUnwrap(r["txid"] as? String)
+        try store.change(v.id) { $0.pending = GuardianPending(action: "announce", to: "o1x", amount: "1", txid: txid, intent: "00", height: 450_101, next: r["next_opening"] as? String) }
+        list = await store.watchList(); XCTAssertEqual(list, [.init(address: v.address, since: 450_100, mine: txid), .init(address: try XCTUnwrap(r["next_vault"] as? String), since: 450_100, mine: nil)])
+        try store.change(v.id) { $0.closed = true }; list = await store.watchList(); XCTAssertTrue(list.isEmpty)
     }
 }

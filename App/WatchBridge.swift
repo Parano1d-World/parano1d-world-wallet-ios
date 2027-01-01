@@ -93,6 +93,9 @@ import WatchConnectivity
         NotificationCenter.default.addObserver(forName: LocalPaymentHistory.changed, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in await self?.publishReceipts() }
         }
+        NotificationCenter.default.addObserver(forName: GuardianStore.moved, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in self?.republish() }
+        }
         NotificationCenter.default.addObserver(forName: ContactBook.changed, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in self?.republish() }
         }
@@ -130,6 +133,7 @@ import WatchConnectivity
         let signature = ["address": address, "name": walletName, "status": status, "hidden": String(hidden),
                          "balance": hidden ? "" : (balance ?? ""), "sends": String(sendsEnabled), "price": price ?? "",
                          "confirm": String(UserDefaults.standard.bool(forKey: Self.confirmPhoneSendsKey)),
+                         "vaults": Self.vaultRows(GuardianStore.shared.vaults).map { "\($0["id"] ?? "")\($0["theft"] ?? "")\($0["end"] ?? "")" }.joined(separator: ","),
                          "accounts": (identity?.accounts.map { "\($0.index):\($0.name)" } ?? []).joined(separator: ","),
                          "selected": String(identity?.selected ?? 0),
                          "style": (UserDefaults.standard.string(forKey: DisplayStyle.storageKey) ?? "system") + (ParanoidLook.enabled ? "+orange" : "")]
@@ -147,6 +151,7 @@ import WatchConnectivity
             if AddressValidator.valid(address), let png = ReceiveView.qr(address)?.pngData(), png.count <= 48 * 1024 { context["qr"] = png }
             if let rows = await contactRows() { context["contacts"] = rows }
             context["receipts"] = await receiptRows(hidden: hidden)
+            let vaults = Self.vaultRows(GuardianStore.shared.vaults); if !vaults.isEmpty { context["vaults"] = vaults }
             if let saved = identity {
                 context["accounts"] = saved.accounts.prefix(20).map { account -> [String: Any] in
                     ["index": Int(account.index), "name": String(account.name.prefix(32)), "address": account.address]
@@ -291,6 +296,8 @@ import WatchConnectivity
         case "request_decline":
             try await declineRequest(contactID: request["id"] as? String ?? "", invoice: request["invoice"] as? String ?? "", amount: request["amount"] as? String ?? "")
             return ["ok": true]
+        case "vault_claw_back":
+            return try await clawBack(request)
         case "pay_review":
             return try await payReview(request)
         case "pay_approve":
@@ -324,6 +331,29 @@ import WatchConnectivity
             if let reply = try await WatchBridgeEdition.handle(type, request, bridge: self) { return reply }
             throw AppFailure("This watch request is not supported by the iPhone app.")
         }
+    }
+
+    // MARK: Guardian vaults (build 164)
+
+    /// Vaults with a countdown running that this phone could bring home. No amount, address or key is sent to the watch.
+    static func vaultRows(_ vaults: [GuardianRecord]) -> [[String: Any]] {
+        guard UserDefaults.standard.bool(forKey: GuardianStore.switchKey) else { return [] }
+        return GuardianAllView.ready(vaults).filter { $0.state != "idle" }.sorted { ($0.alarm != nil ? 0 : 1, $0.name) < ($1.alarm != nil ? 0 : 1, $1.name) }.prefix(8).map { v in
+            ["id": v.id, "name": String(v.name.prefix(32)), "theft": v.alarm != nil,
+             "end": GuardianRules.date(block: v.unlock ?? v.tip, tip: v.tip, now: v.checked ?? Date()).timeIntervalSince1970.rounded()]
+        }
+    }
+    /// Closes one vault to the safe its owner fixed when it was made. The PIN is checked by the phone first, with its own
+    /// attempt limits. The watch can't name a destination or an amount, and no other vault call is possible from it.
+    private func clawBack(_ request: [String: Any]) async throws -> [String: Any] {
+        guard let node, let wallet else { throw AppFailure("Open Parano1d Wallet on your iPhone.") }
+        let store = GuardianStore.shared
+        guard let id = request["id"] as? String, let v = GuardianAllView.ready(store.vaults).first(where: { $0.id == id }) else { throw AppFailure("This vault can't be clawed back from here. Open it on your iPhone.") }
+        let context = try await authenticate(pin: request["pin"] as? String ?? "")
+        let r = try await store.review(id, action: ["action": "claw_back"], node: node)
+        guard r.action == "claw_back", r.to == v.safe else { throw AppFailure("The vault call couldn't be prepared.") }
+        try await store.approve(r, wallet: wallet, node: node, approved: context)
+        republish(); return ["ok": true]
     }
 
     // MARK: PIN session

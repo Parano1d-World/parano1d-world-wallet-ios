@@ -87,5 +87,11 @@ struct Parano1dShortcuts: AppShortcutsProvider {
                               "Start \(.applicationName) mining"],
                     shortTitle: "Start mining",
                     systemImageName: "play.circle")
+        AppShortcut(intent: OpenVaultsIntent(),
+                    phrases: ["Claw back my \(.applicationName) vault",
+                              "Open my \(.applicationName) vaults",
+                              "\(.applicationName) claw back"],
+                    shortTitle: "Claw back",
+                    systemImageName: "arrow.uturn.backward")
     }
 }

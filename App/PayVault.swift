@@ -35,6 +35,9 @@ struct PayRecord: Codable, Identifiable, Equatable {
     var paid: UInt64 = 0, due: UInt64 = 0, may = "wait", who = "", lastPiece = "0"
     var pending: GuardianPending?
     var events: [GuardianEvent] = []
+    /// Addresses this vault had before its last moves. Nothing should be sent there any more.
+    var formerAddresses: [String]?
+    var everyAddress: [String] { [id, address] + (formerAddresses ?? []) }
     var signed: [String] = []
     var closed = false
     /// The person has the card. Without it they can't find or open the vault, so funding waits for it.
@@ -220,6 +223,7 @@ final class PayFile: @unchecked Sendable {
                 let look = try await NativeCore.shared.call(["op": "guardian_pay_inspect", "opening": next, "tip": tip])
                 guard let address = look["vault"] as? String, let left = call["left"] as? String, let slot = (call["next_slot"] as? NSNumber)?.uint64Value else { throw AppFailure("The vault's history couldn't be read.") }
                 facts = try await chain(address, node: node)
+                if !v.everyAddress.contains(address) { v.formerAddresses = (v.formerAddresses ?? []) + [v.address] }
                 v.opening = next; v.address = address; v.coin = GuardianCoin(slot: slot, amount: left, creation_id: "")
             } else {
                 guard let settled = try? await node.fetchSettlement(transactionID: txid), settled.1 != nil else { throw AppFailure("The NOID in this vault moved, and this phone is still confirming where. Open it again in a moment.") }
@@ -238,7 +242,7 @@ final class PayFile: @unchecked Sendable {
         v.checked = Date(); let done = v
         try change(id) { now in
             let sentMeanwhile = now.pending != nil && now.pending != done.pending && !done.events.contains { $0.txid == now.pending?.txid } && done.opening == now.opening && now.signed != done.signed
-            now.opening = done.opening; now.address = done.address; now.coin = done.coin; now.tip = done.tip; now.checked = done.checked; now.paid = done.paid; now.due = done.due; now.may = done.may; now.who = done.who
+            now.opening = done.opening; now.address = done.address; now.formerAddresses = done.formerAddresses; now.coin = done.coin; now.tip = done.tip; now.checked = done.checked; now.paid = done.paid; now.due = done.due; now.may = done.may; now.who = done.who
             now.lastPiece = done.lastPiece; now.events = done.events; now.closed = done.closed; if !sentMeanwhile { now.pending = done.pending }
         }
         proven[id] = done.closed ? nil : (done.address, facts, Date())

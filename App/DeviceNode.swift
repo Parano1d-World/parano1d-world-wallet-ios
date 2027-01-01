@@ -493,6 +493,17 @@ enum NodeWork {
                 return x == y ? a.offset<b.offset : x<y
             }.map(\.element)
     }
+    /// One address's balance, proved on this phone, with its block (Guardian's tripwire, build 163). nil: couldn't look now.
+    func provenBalance(of address:String) async -> (UInt64,UInt64)? {
+        guard enabled,DeviceNodeBridge.available,!PrivacyLevel.peerWallet,!UserDefaults.standard.bool(forKey:"offlineMode"),AddressValidator.valid(address),
+              let artifacts=Bundle.main.url(forResource:"NodeParameters",withExtension:nil),
+              let base=try? FileManager.default.url(for:.applicationSupportDirectory,in:.userDomainMask,appropriateFor:nil,create:false).appendingPathComponent("VerifiedNode",isDirectory:true) else{return nil}
+        let request:[String:Any]=["op":"wallet_balance_light","artifacts":artifacts.path,"data_dir":base.path,"owner":address],token=session
+        let result=await NodeWork.detached(priority:.utility){try? DeviceNodeBridge.call(request)}.value
+        guard token==session,let result,result["owner"] as? String==address,result["proofs_verified"] as? Bool==true,
+              let amount=(result["amount_micronoid"] as? String).flatMap({UInt64($0)}),let height=(result["balance_height"] as? NSNumber)?.uint64Value,height>0 else{return nil}
+        return (amount,height)
+    }
     private func lightCheck(_ due:[String]) async {
         guard !otherWalletsRunning,!due.isEmpty,
               let artifacts=Bundle.main.url(forResource:"NodeParameters",withExtension:nil),

@@ -317,6 +317,8 @@ struct OperationReview:View {
         guard !working else{return}
         guard wallet.localWallet?.recoveryVerified == true else{error="Import a signing wallet and verify its backup before authorizing a transaction.";return}
         guard !wallet.offlineMode,!wallet.locked,!wallet.address.isEmpty else{error="Unlock and synchronize the wallet before reviewing an asset transaction.";return}
+        // Build 164 (owner, 1 Jan): a vault's rules move NOID and nothing else, so a token or NFT sent there couldn't come back.
+        if GuardianStore.wouldStrand(request) { error=L10n.t("That address is a Guardian vault. A vault can only hold NOID, and this would be stuck there. Nothing was signed.");return }
         // Remote trading switch: a trade can be off for this region. A transfer never is.
         if TradingRules.gated(request), await TradingRules.tradingOff() { error = TradingRules.message; return }
         let config=GatewayConfiguration.saved

@@ -341,6 +341,7 @@ struct RootView: View {
     }
     private func syncWalletAlerts() async {
         await InstantAlerts.syncWallets(addresses: wallet.accounts.map(\.address), context: try? wallet.messagingRefreshContext())
+        await InstantAlerts.syncVaults({ await GuardianStore.shared.watchList() }, context: try? wallet.messagingRefreshContext())
     }
     private var rootLifecycle: some View {
         monitoredRoot
@@ -479,6 +480,7 @@ struct RootView: View {
             WorldGame.shared.close()
             // Guardian: the "Open in the app" button on the invitation page. It carries nothing and only opens a screen.
             if url.scheme?.lowercased()=="paramo1d",url.host?.lowercased()=="heir" { showHeirInvite=true; return }
+            if url.scheme?.lowercased()=="paramo1d",url.host?.lowercased()=="vault" { GuardianOpener.ask(); return }
             // Gift card: paramo1d://claim?v=2&c=… (the website's "Open in the app" button), same fields as the web link.
             if url.scheme?.lowercased()=="paramo1d",url.host?.lowercased()=="claim",let query=url.query,!query.isEmpty {
                 let web="https://parano1dworld.com/#Claim?"+query
@@ -530,6 +532,10 @@ struct RootView: View {
         .fullScreenCover(item: $setupMode) { mode in NavigationStack { WalletSetupView(mode: mode) }.interactiveDismissDisabled(wallet.localWallet?.recoveryVerified == false) }
         .background(WindowActivityObserver { wallet.touch() }.frame(width: 0, height: 0))
         .sheet(isPresented: $settings) { SettingsView() }
+        .modifier(GuardianOpener {
+            guard let slot=TabLayout.all(rawTabs,rawExtra).firstIndex(of:.vault) else { return false }
+            selectedTab=slot+1; visitedTabs.insert(slot+1); return true
+        })
         .sheet(isPresented: $showHeirInvite) { NavigationStack { GuardianInvitedView().sheetDone() } }
         .sheet(isPresented: $watchEntry) { NavigationStack { WatchAddressEntryView() } }
         .alert("Unable to open wallet", isPresented: $showOnboardingError) {

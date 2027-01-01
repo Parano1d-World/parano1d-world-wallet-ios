@@ -74,6 +74,8 @@ struct WatchAccount: Identifiable, Hashable {
     let address: String
     var id: Int { index }
 }
+/// A Guardian vault whose countdown is running (build 164).
+struct WatchVault: Identifiable, Hashable { let id: String, name: String; let theft: Bool; let end: Date }
 struct WatchConfirmation: Identifiable {
     let id: String
     let title: String
@@ -110,6 +112,7 @@ struct WatchFailure: LocalizedError {
     @Published private(set) var avatars: [String: Data] = [:]
     @Published private(set) var reachable = false
     @Published private(set) var accounts: [WatchAccount] = []
+    @Published private(set) var vaults: [WatchVault] = []
     @Published private(set) var selectedAccount = 0
     @Published var confirmation: WatchConfirmation?
     /// Mirrors the iPhone appearance so views redraw when it changes.
@@ -162,6 +165,10 @@ struct WatchFailure: LocalizedError {
             return WatchAccount(index: index, name: String((row["name"] as? String ?? "Account").prefix(32)), address: String(address.prefix(128)))
         }
         selectedAccount = context["selected"] as? Int ?? 0
+        vaults = (context["vaults"] as? [[String: Any]] ?? []).prefix(8).compactMap { row in
+            guard let id = row["id"] as? String, id.count <= 128, let end = row["end"] as? Double else { return nil }
+            return WatchVault(id: id, name: String((row["name"] as? String ?? "Vault").prefix(32)), theft: row["theft"] as? Bool ?? false, end: Date(timeIntervalSince1970: end))
+        }
         let style = (context["style"] as? String).map { String($0.prefix(16)) } ?? "system"
         if UserDefaults.standard.string(forKey: "watch.style") != style { UserDefaults.standard.set(style, forKey: "watch.style"); self.style = style }
         receipts = (context["receipts"] as? [[String: Any]] ?? []).prefix(20).compactMap(Self.receipt)
@@ -331,6 +338,25 @@ struct WatchRootView: View {
     }
 }
 
+/// A running countdown with its way back. The iPhone checks the PIN, signs, and can only send to the vault's own safe.
+struct WatchVaultCard: View {
+    let vault: WatchVault
+    @EnvironmentObject private var model: WatchWalletModel
+    @State private var asking = false
+    @State private var sent = false
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Label(vault.theft ? "Withdrawal started" : "Vault countdown", systemImage: vault.theft ? "exclamationmark.triangle.fill" : "lock.shield").font(.caption.weight(.semibold)).foregroundStyle(vault.theft ? .orange : WatchTheme.mint)
+            Text(vault.name).font(.headline).lineLimit(1)
+            if vault.end > Date() { Text(vault.end, style: .timer).font(.system(.title3, design: .rounded).weight(.bold)).monospacedDigit() } else { Text("The countdown has ended").font(.caption) }
+            if sent { Text("Claw back sent. Your iPhone shows when it lands.").font(.caption2).foregroundStyle(WatchTheme.mint) }
+            else { Button { asking = true } label: { Label("Claw back", systemImage: "arrow.uturn.backward") }.tint(vault.theft ? .orange : WatchTheme.mint) }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading).padding(10).background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(WatchTheme.panel))
+        .sheet(isPresented: $asking) { WatchPINSheet(title: "Send everything to your safe") { pin in _ = try await model.call(["type": "vault_claw_back", "id": vault.id, "pin": pin]); sent = true } }
+    }
+}
+
 struct WatchBalanceView: View {
     @EnvironmentObject private var model: WatchWalletModel
     private var label: Font { WatchTheme.cyber ? .caption2.monospaced().weight(.semibold) : .caption2.weight(WatchTheme.world ? .heavy : .semibold) }
@@ -348,6 +374,7 @@ struct WatchBalanceView: View {
                     Image("Brand").resizable().scaledToFit().frame(width: 18, height: 18)
                     Text(model.name.isEmpty ? "Wallet" : model.name).font(.footnote).foregroundStyle(WatchTheme.secondary).lineLimit(1)
                 }
+                ForEach(model.vaults) { v in WatchVaultCard(vault: v) }
                 if let price = model.priceUSD {
                     Text(caps("NOID " + price)).font(label).foregroundStyle(WatchTheme.mint).monospacedDigit()
                         .padding(.horizontal, 10).padding(.vertical, 4)

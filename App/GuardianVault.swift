@@ -1,6 +1,7 @@
 import Foundation
 import SwiftUI
 import UserNotifications
+import LocalAuthentication
 
 /// Guardian Vault (1 Jan 2027): a NOID vault whose rules the network enforces. Every withdrawal waits out a countdown,
 /// and until it ends one tap sends everything to the owner's safe. This file holds the vault records and follows each
@@ -57,6 +58,9 @@ struct GuardianRecord: Codable, Identifiable, Equatable {
     var signed: [String] = []
     /// The amount chosen in set-up (micro-NOID). The limits were worked out from it, so funding sends exactly this.
     var planned: String?
+    /// Addresses this vault had before its last moves. Nothing should be sent there any more.
+    var formerAddresses: [String]?
+    var everyAddress: [String] { [id, address] + (formerAddresses ?? []) }
     /// What it takes to move NOID before the check-in date. nil: this wallet's key alone (vaults made before the vault code).
     var lockKind: GuardianLock?
     /// Made on this phone. A vault that came from a card can be followed and clawed back, never funded from here: a
@@ -226,6 +230,8 @@ final class GuardianFile: @unchecked Sendable {
 
 @MainActor final class GuardianStore: ObservableObject {
     static let shared = GuardianStore()
+    /// A vault changed in a way a paired watch should show.
+    static let moved = Notification.Name("guardian.moved")
     /// The owner's own switch. Off until they turn it on.
     static let switchKey = "guardian.enabled.v1"
     @Published private(set) var vaults: [GuardianRecord] = []
@@ -240,20 +246,41 @@ final class GuardianFile: @unchecked Sendable {
     func change(_ id: String, _ edit: (inout GuardianRecord) -> Void) throws {
         guard loaded, let at = vaults.firstIndex(where: { $0.id == id }) else { throw AppFailure("This vault isn't on this phone.") }
         var next = vaults; edit(&next[at]); guard next != vaults else { return }
-        try file.save(next); vaults = next
+        let seen = vaults[at], now = next[at]; try file.save(next); vaults = next
+        if seen.state != now.state || seen.closed != now.closed || seen.pending != now.pending || seen.confirmed != now.confirmed { NotificationCenter.default.post(name: Self.moved, object: nil) }
+        if seen.address != now.address || seen.closed != now.closed || seen.pending != now.pending || seen.funded != now.funded { NotificationCenter.default.post(name: InstantAlerts.walletSyncNeeded, object: nil) }
     }
     func add(_ vault: GuardianRecord) throws {
         if !loaded { reload() }
         guard loaded else { throw AppFailure("This phone couldn't read its saved vaults. Unlock it and try again.") }
         guard self.vault(vault.id) == nil else { throw AppFailure("This vault is already on this phone.") }
         try file.save(vaults + [vault]); vaults.append(vault)
+        NotificationCenter.default.post(name: InstantAlerts.walletSyncNeeded, object: nil)
     }
     /// Only a vault with no money in it can be taken off the list.
     func remove(_ id: String) throws {
         guard let v = vault(id), v.pending == nil, !v.funded, v.extras.isEmpty else { throw AppFailure("This vault still holds NOID.") }
         let next = vaults.filter { $0.id != id }; try file.save(next); vaults = next; GuardianCode.forget(id)
     }
+    /// What the alert service needs to ring for these vaults: where each one is now and, while the owner's own call is on
+    /// its way, that call's public ID and the address the vault will have next, so there is no gap after it lands.
+    func watchList() async -> [InstantAlerts.VaultWatch] {
+        if !loaded { reload() }
+        var list: [InstantAlerts.VaultWatch] = []
+        for v in vaults where !v.closed && v.tip > 0 && (v.funded || v.pending != nil) {
+            if !list.contains(where: { $0.address == v.address }) { list.append(.init(address: v.address, since: v.tip, mine: v.pending?.txid)) }
+            if let next = v.pending?.next, let look = try? await NativeCore.shared.call(["op": "guardian_inspect", "opening": next, "tip": v.tip]), let address = look["vault"] as? String,
+               !list.contains(where: { $0.address == address }) { list.append(.init(address: address, since: v.tip, mine: nil)) }
+        }
+        return list
+    }
     func nextIndex(root: String) -> UInt64 { (vaults.filter { $0.root == root }.compactMap(\.index).max().map { $0 + 1 }) ?? 0 }
+
+    /// A token, NFT or anything else that isn't NOID on its way to a vault this phone knows, by any address it has had here.
+    static func wouldStrand(_ request: [String: Any], vaults: Set<String>? = nil) -> Bool {
+        let known = vaults ?? Set(shared.vaults.flatMap(\.everyAddress) + PayStore.shared.vaults.flatMap(\.everyAddress))
+        return request.values.contains { ($0 as? String).map(known.contains) ?? false }
+    }
 
     // MARK: the chain
     private func chain(_ address: String, node: DeviceNode) async throws -> [String: Any] {
@@ -313,6 +340,7 @@ final class GuardianFile: @unchecked Sendable {
                 // The remainder is either at the next address, proven on the next pass of this loop, or was spent again
                 // already, and then that call is followed too. If neither can be shown, nothing of this is kept.
                 facts = try await chain(address, node: node)
+                if !v.everyAddress.contains(address) { v.formerAddresses = (v.formerAddresses ?? []) + [v.address] }
                 v.opening = next; v.address = address; v.coin = GuardianCoin(slot: slot, amount: left, creation_id: "")
             } else {
                 // The last step has no next coin to prove it, so its receipt is checked against this phone's own chain.
@@ -336,15 +364,15 @@ final class GuardianFile: @unchecked Sendable {
         let done = v
         try change(id) { now in
             let sentMeanwhile = now.pending != nil && now.pending != done.pending && !done.events.contains { $0.txid == now.pending?.txid } && done.opening == now.opening && now.signed != done.signed
-            now.opening = done.opening; now.address = done.address; now.coin = done.coin; now.extras = done.extras; now.tip = done.tip; now.checked = done.checked
+            now.opening = done.opening; now.address = done.address; now.formerAddresses = done.formerAddresses; now.coin = done.coin; now.extras = done.extras; now.tip = done.tip; now.checked = done.checked
             now.state = done.state; now.unlock = done.unlock; now.pocketLeft = done.pocketLeft; now.events = done.events; now.closed = done.closed
             if !sentMeanwhile { now.pending = done.pending }
         }
         if !done.closed { proven[id] = (done.address, facts, Date()) } else { proven[id] = nil }
         for event in news { Self.alert(event, vault: done) }
-        if let now = vault(id) { Self.schedule(now) }
+        if let now = vault(id) { Self.schedule(now); GuardianCountdown.show(now) }
     }
-    func refreshAll(node: DeviceNode) async { for v in vaults where !v.closed { try? await refresh(v.id, node: node) } }
+    func refreshAll(node: DeviceNode) async { await GuardianTripwire.check(node: node); for v in vaults where !v.closed { try? await refresh(v.id, node: node) } }
 
     private var proven: [String: (address: String, facts: [String: Any], at: Date)] = [:]
     /// Facts a check proved moments ago. Under one block's time, so nothing older is ever signed against.
@@ -380,7 +408,7 @@ final class GuardianFile: @unchecked Sendable {
     /// Signs exactly what was reviewed and sends it. The signed bytes are saved first, so sending can be repeated.
     /// The code isn't on this phone: chosen that way, or the vault came from its card.
     func needsCode(_ r: Review) -> Bool { guard let v = vault(r.vault) else { return false }; return r.action != "recover" && v.lock != .wallet && GuardianCode.load(v.id) == nil }
-    func approve(_ r: Review, code typed: String? = nil, wallet: WalletState, node: DeviceNode) async throws {
+    func approve(_ r: Review, code typed: String? = nil, wallet: WalletState, node: DeviceNode, approved already: LAContext? = nil) async throws {
         guard busy == nil else { throw AppFailure("A vault action is already running.") }
         guard let v = vault(r.vault) else { throw AppFailure("This vault isn't on this phone.") }
         var code: String?
@@ -389,7 +417,9 @@ final class GuardianFile: @unchecked Sendable {
             guard code != nil else { throw AppFailure("Type this vault's code from your paper.") }
         }
         let reason = r.action == "claw_back" ? "Send everything in this vault to your safe" : r.action == "recover" ? "Open this vault" : "Approve this vault payment"
-        let context = try await wallet.requireAuthentication(L10n.t(reason), fresh: true)
+        // "Claw back all" asks once for the whole list. Only closing to the safe may reuse that answer.
+        let context: LAContext
+        if let already, r.action == "claw_back" { context = already } else { context = try await wallet.requireAuthentication(L10n.t(reason), fresh: true) }
         busy = "Signing on this phone…"; defer { busy = nil }
         let signed = try await WalletVault.shared.guardianSign(plan: r.plan, txid: r.id, root: v.root, index: v.index, code: code, opener: r.action == "recover" ? [v.heir, v.safe].compactMap { $0 } : nil, context: context)
         guard let intent = signed["intent_hex"] as? String, signed["txid"] as? String == r.id else { throw AppFailure("The vault call couldn't be signed.") }
@@ -502,7 +532,7 @@ final class GuardianFile: @unchecked Sendable {
         let center = UNUserNotificationCenter.current(), all = ["12h", "1h", "ready", "date30", "date7", "date1", "open"].map { "guardian-later-\(v.id.suffix(12))-\($0)" }
         center.removePendingNotificationRequests(withIdentifiers: all)
         for r in reminders(v) {
-            let content = UNMutableNotificationContent(); content.title = r.title; content.body = r.body; content.sound = .default; content.threadIdentifier = "guardian"
+            let content = UNMutableNotificationContent(); content.title = r.title; content.body = r.body; content.sound = .default; content.threadIdentifier = "guardian"; content.userInfo = ["route": "vault"]
             if r.id.hasSuffix("h") { content.interruptionLevel = .timeSensitive }
             center.add(UNNotificationRequest(identifier: r.id, content: content, trigger: UNTimeIntervalNotificationTrigger(timeInterval: max(1, r.at.timeIntervalSinceNow), repeats: false)))
         }
@@ -511,7 +541,7 @@ final class GuardianFile: @unchecked Sendable {
         guard let text = alertText(e, vault: vault) else { return }
         let content = UNMutableNotificationContent()
         content.title = text.title; content.body = UserDefaults.standard.bool(forKey: "hideBalances") && e.action != "announce" ? L10n.t("Open the app to see what happened.") : text.body
-        content.sound = .default; content.threadIdentifier = "guardian"; content.interruptionLevel = .timeSensitive
+        content.sound = .default; content.threadIdentifier = "guardian"; content.interruptionLevel = .timeSensitive; content.userInfo = ["route": "vault"]
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "guardian-" + e.txid, content: content, trigger: nil))
     }
 }

@@ -179,7 +179,7 @@ struct GiftCardClaimView: View {
                         .font(Theme.caption2).foregroundStyle(Theme.secondary).padding(.top, 6)
                 }.padding(24).frame(maxWidth: 560).frame(maxWidth: .infinity)
             }
-            .background(AmbientBackground()).onChange(of: depositIndex) { _, _ in if plan != nil, !busy { clearReview(); Task { await check() } } }.navigationTitle(takingBack ? "Take back" : "Claim").navigationBarTitleDisplayMode(.inline)
+            .background(AmbientBackground()).onChange(of: "\(depositIndex.map(String.init) ?? "")|\(depositVault ?? "")") { _, _ in if plan != nil, !busy { clearReview(); Task { await check() } } }.navigationTitle(takingBack ? "Take back" : "Claim").navigationBarTitleDisplayMode(.inline)
             .toolbar { Button("Done") { dismiss() } }
             .sheet(isPresented: $scan) { GiftCardScanner { link = $0; clearReview() } }
         }
@@ -318,22 +318,27 @@ struct GiftCardClaimView: View {
                 Text("From the gift card").font(Theme.caption).foregroundStyle(Theme.secondary)
                 AddressEnds(address: plan["owner"] as? String ?? "")
                 Text("Into").font(Theme.caption).foregroundStyle(Theme.secondary).padding(.top, 6)
-                if wallet.accounts.count > 1 {
+                if wallet.accounts.count > 1 || !giftVaults.isEmpty {
                     // Starts at the wallet that's open; any of this phone's wallets can be picked instead.
                     Menu {
                         ForEach(wallet.accounts) { account in
-                            Button { depositIndex = account.index } label: {
+                            Button { depositVault = nil; depositIndex = account.index } label: {
                                 if account.address == depositAddress { Label(account.name, systemImage: "checkmark") } else { Text(account.name) }
                             }
                         }
+                        // Build 164 (Guardian plan, "gift into a vault"): an empty vault of the owner's own can take the card directly.
+                        ForEach(giftVaults) { v in
+                            Button { depositVault = v.id } label: { Label(L10n.f("Guardian vault: %@", v.name), systemImage: depositVault == v.id ? "checkmark" : "lock.shield") }
+                        }
                     } label: {
                         HStack {
-                            Text(wallet.accounts.first(where: { $0.address == depositAddress })?.name ?? "Wallet").font(Theme.subheadline.weight(.semibold))
+                            Text(chosenVault.map { L10n.f("Guardian vault: %@", $0.name) } ?? wallet.accounts.first(where: { $0.address == depositAddress })?.name ?? "Wallet").font(Theme.subheadline.weight(.semibold))
                             Image(systemName: "chevron.up.chevron.down").font(.caption)
                         }.foregroundStyle(Theme.mint)
                     }.disabled(busy).accessibilityIdentifier("gift.depositWallet")
                 }
                 AddressEnds(address: plan["to"] as? String ?? "")
+                if chosenVault != nil { Text("It goes straight into your vault and never sits in your everyday wallet.").font(Theme.caption).foregroundStyle(Theme.secondary) }
             }.frame(maxWidth: .infinity, alignment: .leading).padding(14).themedCard(14)
             Button { Task { await claim() } } label: {
                 if busy { ProgressView() } else { Label("Claim \(amount) NOID", systemImage: "arrow.down.to.line") }
@@ -354,7 +359,7 @@ struct GiftCardClaimView: View {
             }.frame(maxWidth: .infinity).padding(18).themedCard(18).accessibilityElement(children: .combine)
             VStack(alignment: .leading, spacing: 4) {
                 Text("Into").font(Theme.caption).foregroundStyle(Theme.secondary)
-                AddressEnds(address: depositAddress)
+                AddressEnds(address: accountAddress)
             }.frame(maxWidth: .infinity, alignment: .leading).padding(14).themedCard(14)
             Button { Task { await moveNFT(item) } } label: {
                 if busy { ProgressView() } else { Label(L10n.f("Move %@ to your wallet", title), systemImage: "arrow.down.to.line") }
@@ -377,7 +382,7 @@ struct GiftCardClaimView: View {
         VStack(spacing: 10) {
             Image(systemName: "checkmark.circle.fill").font(.system(size: 64)).foregroundStyle(Theme.mint).accessibilityHidden(true)
             Text(takingBack ? "Card taken back" : "Gift card claimed").font(Theme.editorial(28))
-            if let claimedAmount { Text("\(claimedAmount) NOID is on its way to this wallet.").font(Theme.subheadline).foregroundStyle(Theme.secondary).multilineTextAlignment(.center) }
+            if let claimedAmount { Text(claimedVault.map { L10n.f("%@ NOID is on its way to your vault, %@.", claimedAmount, $0) } ?? "\(claimedAmount) NOID is on its way to this wallet.").font(Theme.subheadline).foregroundStyle(Theme.secondary).multilineTextAlignment(.center) }
             Text("It shows in your balance once this phone verifies it in a block.").font(Theme.caption).foregroundStyle(Theme.secondary).multilineTextAlignment(.center)
             TransactionExplorerLink(transactionID: id).font(Theme.caption)
         }.frame(maxWidth: .infinity).padding(18).themedCard(18)
@@ -391,7 +396,21 @@ struct GiftCardClaimView: View {
     /// Where the NOID goes: the open wallet unless another of this phone's wallets was picked.
     @State private var depositIndex: UInt32?
     @State private var leftPieces = 0
-    private var depositAddress: String {
+    @State private var depositVault: String?
+    @State private var claimedVault: String?
+    @ObservedObject private var guardian = GuardianStore.shared
+    /// Empty vaults made on this phone whose card is saved. Anything else can't be a place for somebody's gift.
+    private var giftVaults: [GuardianRecord] { takingBack ? [] : guardian.vaults.filter(Self.takesGifts) }
+    static func takesGifts(_ v: GuardianRecord) -> Bool { v.madeHere == true && v.root != nil && v.cardSaved && !v.closed && v.coin == nil && v.pending == nil && v.opening == v.first && !v.pastDeadline }
+    /// Enough to start a withdrawal and still pay for a claw back.
+    static func enough(_ micro: UInt64, for v: GuardianRecord) -> Bool {
+        let fee = UInt64(v.maxFee) ?? .max, small = v.sealed ? 0 : UInt64(v.smallest) ?? .max
+        let (sum, over) = fee.addingReportingOverflow(small); return !over && micro / 2 >= sum && micro > 0
+    }
+    private var chosenVault: GuardianRecord? { depositVault.flatMap { id in giftVaults.first { $0.id == id } } }
+    /// An NFT never goes to a vault: the vault's rules only move NOID.
+    private var depositAddress: String { chosenVault?.address ?? accountAddress }
+    private var accountAddress: String {
         let index = depositIndex ?? wallet.selectedIndex
         return wallet.accounts.first(where: { $0.index == index })?.address ?? wallet.address
     }
@@ -452,7 +471,12 @@ struct GiftCardClaimView: View {
             let checked = try await NativeCore.shared.call(request)
             guard checked["txid"] is String else { throw AppFailure("The gift card check didn’t complete. Try again.") }
             request["valid_through_height"] = result["valid_through_height"]
-            cardKey = Data(key); plan = request; review = checked; leftPieces = (result["left_pieces"] as? NSNumber)?.intValue ?? 0
+            let pieces = (result["left_pieces"] as? NSNumber)?.intValue ?? 0
+            if let v = chosenVault {
+                guard pieces == 0 else { depositVault = nil; throw AppFailure("This card's NOID is in several pieces. Claim it into your wallet, then put it in your vault.") }
+                guard Self.enough(UInt64(raw) ?? 0, for: v) else { depositVault = nil; throw AppFailure("This card holds too little for that vault. Claim it into your wallet instead.") }
+            }
+            cardKey = Data(key); plan = request; review = checked; leftPieces = pieces
         } catch is CancellationError {
         } catch {
             let text = error.localizedDescription
@@ -468,7 +492,7 @@ struct GiftCardClaimView: View {
         busy = true; error = nil; defer { busy = false }
         do {
             _ = try await wallet.requireAuthentication(L10n.t("Move the NFT on this gift card"), fresh: true)
-            let own = depositAddress
+            let own = accountAddress
             guard !wallet.locked, AddressValidator.valid(own), own != card else { throw AppFailure("The wallet changed. Check the gift card again.") }
             let id = try await GiftCardNFTs.move(item, card: card, to: own, key: key, node: node)
             movedNFTs.insert(item.nftDisplayID); nftMoved = id; cardNFTs.removeAll { $0.nftDisplayID == item.nftDisplayID }
@@ -483,6 +507,7 @@ struct GiftCardClaimView: View {
         do {
             _ = try await wallet.requireAuthentication("Claim this gift card", fresh: true)
             guard !wallet.locked, plan["to"] as? String == depositAddress else { throw AppFailure("The wallet changed. Check the gift card again.") }
+            if let v = chosenVault { try await guardian.proveBeforeFunding(v.id) }
             let epoch = try await node.paymentOperation(["op": "payment_epoch_check", "owner": card, "unsigned_intent": plan["unsigned_intent"] ?? "", "review_id": plan["review_id"] ?? ""])
             guard epoch["review_id"] as? String == plan["review_id"] as? String else { throw AppFailure("The check expired. Check the gift card again.") }
             var input = plan
@@ -492,7 +517,7 @@ struct GiftCardClaimView: View {
             guard authorized["txid"] as? String == expected, let intent = authorized["intent_hex"] as? String else { throw AppFailure("The claim couldn’t be approved. Check the gift card again.") }
             let sent = try await node.paymentOperation(["op": "broadcast_send", "intent_hex": intent, "txid": expected])
             guard sent["txid"] as? String == expected else { throw AppFailure("The claim was approved but not sent yet. Check the gift card again to finish it.") }
-            claimedAmount = Amounts.format(plan["amount_micronoid"] as? String ?? ""); claimed = expected; wipe()
+            claimedVault = chosenVault?.name; claimedAmount = Amounts.format(plan["amount_micronoid"] as? String ?? ""); claimed = expected; wipe()
         } catch is CancellationError {
         } catch { self.error = error.localizedDescription }
     }

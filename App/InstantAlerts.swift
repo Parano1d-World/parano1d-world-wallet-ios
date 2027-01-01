@@ -33,14 +33,15 @@ import CryptoKit
     }
     /// Asks iOS for this device's push token when alerts are wanted.
     static func refreshToken() {
-        if enabled || walletWanted { UIApplication.shared.registerForRemoteNotifications() }
+        if enabled || walletWanted || vaultWanted { UIApplication.shared.registerForRemoteNotifications() }
     }
     /// Turning alerts off: iOS invalidates the token, so the service drops it on the next alert.
     static func turnOff() {
         UserDefaults.standard.removeObject(forKey: registeredKey)
         // Build 40/239: instant wallet alerts use the same push token, so it is kept while that setting is on
         // or while this phone's addresses still have to be removed from the service.
-        guard !UserDefaults.standard.bool(forKey: walletEnabledKey), UserDefaults.standard.dictionary(forKey: walletRegisteredKey) == nil else { return }
+        guard !UserDefaults.standard.bool(forKey: walletEnabledKey), UserDefaults.standard.dictionary(forKey: walletRegisteredKey) == nil,
+              !UserDefaults.standard.bool(forKey: vaultEnabledKey), UserDefaults.standard.dictionary(forKey: vaultRegisteredKey) == nil else { return }
         UIApplication.shared.unregisterForRemoteNotifications()
         UserDefaults.standard.removeObject(forKey: tokenKey)
     }
@@ -101,7 +102,7 @@ import CryptoKit
                   let id = auth["id"] as? String, let time = auth["time_ms"] as? String, let signature = auth["signature"] as? String,
                   await post("/push/v1/wallet/unwatch", ["id": id, "token": token, "time_ms": time, "signature": signature]) else { return }
             defaults.removeObject(forKey: walletRegisteredKey)
-            if !defaults.bool(forKey: enabledKey), !defaults.bool(forKey: walletEnabledKey) {
+            if !defaults.bool(forKey: enabledKey), !defaults.bool(forKey: walletEnabledKey), !defaults.bool(forKey: vaultEnabledKey) {
                 UIApplication.shared.unregisterForRemoteNotifications()
                 defaults.removeObject(forKey: tokenKey)
             }
@@ -109,6 +110,67 @@ import CryptoKit
     }
     /// True while the service still holds this phone's wallet addresses (shown in Settings).
     static var walletRegistered: Bool { UserDefaults.standard.dictionary(forKey: walletRegisteredKey) != nil }
+
+    // MARK: Vault alerts (build 167; owner, 1 Jan)
+    //
+    // Off by default, and separate from the wallet alerts above. With it on, the same service also watches this phone's
+    // vaults: each vault's current public address, the last block this phone checked and, while the owner's own call is
+    // on its way, that call's public ID, so it rings nobody. A vault's address changes whenever NOID leaves it, so any
+    // other spend at a watched address means the vault moved. The alert names no vault, amount or address, and repeats
+    // until the app is opened and has checked the chain itself. No key, code, name or safe address is ever sent.
+    static let vaultEnabledKey = "notifyInstantVault"
+    static let vaultChanged = Notification.Name("InstantAlertsVaultChanged")
+    private static let vaultRegisteredKey = "push.vaultWatch.v1"
+    struct VaultWatch: Equatable { let address: String, since: UInt64; var mine: String? }
+    static var vaultWanted: Bool { UserDefaults.standard.bool(forKey: vaultEnabledKey) && !blockedByConnection && !NodeEndpoints.paranoid }
+    static var vaultRegistered: Bool { UserDefaults.standard.dictionary(forKey: vaultRegisteredKey) != nil }
+    /// The exact value both sides sign: SHA-256 of "vault-watch", the token and one sorted line for each address.
+    nonisolated static func vaultTarget(token: String, vaults: [VaultWatch]) -> String {
+        digest((["vault-watch", token] + vaults.map { "\($0.address) \($0.since) \($0.mine ?? "-")" }.sorted()).joined(separator: "\n"))
+    }
+    private nonisolated static func digest(_ text: String) -> String { SHA256.hash(data: Data(text.utf8)).map { String(format: "%02x", $0) }.joined() }
+    private static var vaultSyncRunning = false, vaultSyncAgain = false
+    /// Brings the service in line with the setting and the vaults. Does nothing when nothing changed.
+    static func syncVaults(_ list: () async -> [VaultWatch], context: LAContext?) async {
+        // A call that arrives while one is running is not lost: a new address must never stay unwatched.
+        guard !vaultSyncRunning else { vaultSyncAgain = true; return }
+        vaultSyncRunning = true; defer { vaultSyncRunning = false }
+        repeat { vaultSyncAgain = false; await syncVaultsOnce(await vaultWanted ? list() : [], context: context) } while vaultSyncAgain
+    }
+    private static func syncVaultsOnce(_ found: [VaultWatch], context: LAContext?) async {
+        let defaults = UserDefaults.standard, now = Date().timeIntervalSince1970, saved = defaults.dictionary(forKey: vaultRegisteredKey)
+        let vaults = Array(found.filter { AddressValidator.valid($0.address) && $0.since > 0 }.prefix(walletLimit))
+        if vaultWanted, !vaults.isEmpty {
+            guard let context else { return }
+            guard let token = defaults.string(forKey: tokenKey), (64...200).contains(token.count) else { refreshToken(); return }
+            // The checked block moves all the time; only a new address, a call of the owner's or a new token matters.
+            let key = digest(([token, app] + vaults.map { $0.address + " " + ($0.mine ?? "-") }.sorted()).joined(separator: "\n"))
+            if saved?["key"] as? String == key, let at = saved?["at"] as? Double, now - at < 7 * 86400 { return }
+            guard let signed = await sign("register", vaultTarget(token: token, vaults: vaults), context: context) else { return }
+            let rows = vaults.map { v -> [String: Any] in v.mine.map { ["address": v.address, "since": v.since, "mine": $0] } ?? ["address": v.address, "since": v.since] }
+            guard await post("/push/v1/vault/watch", signed.merging(["token": token, "app": app, "env": apnsEnvironment, "vaults": rows]) { a, _ in a }) else { return }
+            defaults.set(["key": key, "at": now, "token": token], forKey: vaultRegisteredKey)
+            NotificationCenter.default.post(name: vaultChanged, object: nil)
+        } else if let token = saved?["token"] as? String {
+            guard !blockedByConnection, let context, let signed = await sign("unregister", vaultTarget(token: token, vaults: []), context: context),
+                  await post("/push/v1/vault/unwatch", signed.merging(["token": token]) { a, _ in a }) else { return }
+            defaults.removeObject(forKey: vaultRegisteredKey)
+            if !defaults.bool(forKey: enabledKey), !defaults.bool(forKey: walletEnabledKey), !defaults.bool(forKey: vaultEnabledKey), defaults.dictionary(forKey: walletRegisteredKey) == nil {
+                UIApplication.shared.unregisterForRemoteNotifications(); defaults.removeObject(forKey: tokenKey)
+            }
+            NotificationCenter.default.post(name: vaultChanged, object: nil)
+        }
+    }
+    /// A real alert over the real road, so the owner knows it works before it matters.
+    static func testVaultAlert(context: LAContext) async -> Bool {
+        guard vaultWanted, let token = UserDefaults.standard.string(forKey: tokenKey), let signed = await sign("register", digest("vault-test\n" + token), context: context) else { return false }
+        return await post("/push/v1/vault/test", signed.merging(["token": token, "app": app, "env": apnsEnvironment]) { a, _ in a })
+    }
+    private static func sign(_ purpose: String, _ target: String, context: LAContext) async -> [String: Any]? {
+        guard let auth = try? await WalletVault.shared.message(["op": "chat_push_auth", "purpose": purpose, "target": target, "now_ms": UInt64(Date().timeIntervalSince1970 * 1000)], context: context),
+              let id = auth["id"] as? String, let time = auth["time_ms"] as? String, let signature = auth["signature"] as? String else { return nil }
+        return ["id": id, "time_ms": time, "signature": signature]
+    }
 
     /// Registers (or re-registers weekly) using a context the wallet already unlocked for chat.
     static func registerIfNeeded(context: LAContext) async {

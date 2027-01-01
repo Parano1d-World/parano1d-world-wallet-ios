@@ -1,4 +1,4 @@
-# Security review: Parano1d World Wallet 1.0.0 (build 162)
+# Security review: Parano1d World Wallet 1.0.0 (build 167)
 
 **Date:** 31 December 2026 · **Scope:** the source in this repository (App Store edition) and the Parano1d World alert service it can optionally use.
 
@@ -8,7 +8,7 @@
 
 | Area | How it was checked | Result |
 | --- | --- | --- |
-| App behaviour | The full XCTest suite (`Scripts/test-public.sh`) | 401 tests, 0 failures |
+| App behaviour | The full XCTest suite (`Scripts/test-public.sh`) | 415 tests, 0 failures |
 | Wallet core and on-device node | `cargo test --locked` for `Node/` and `Native/` | Node: 62 tests, 0 failures, run on the same planner files in the publisher's test edition for this build (the stake planning change below). Wallet core: 69 tests, 0 failures, including the stake lock checks and the trade receipt checks (shared test vectors). A dependency advisory gate (`Scripts/audit-deps.sh`) runs first and passed. The wallet core's tests run as part of every build |
 | Verifier additions | Verifier tests for the sealed verification record and the asset State guard | passed |
 | Live chain | A fresh sync from an empty folder, a second sync on saved data, and a peer-only balance check, all against mainnet | passed (see "What went wrong during this review") |
@@ -48,7 +48,7 @@ Without instant wallet alerts, nothing about your wallets is sent to the alert s
 
 ## What went wrong during this review, and what was done
 
-Problems found while preparing builds 36 to 162. Each was fixed before the build that carries it was released.
+Problems found while preparing builds 36 to 167. Each was fixed before the build that carries it was released.
 
 | Finding | Fix |
 | --- | --- |
@@ -60,6 +60,7 @@ Problems found while preparing builds 36 to 162. Each was fixed before the build
 | Guardian Vault: a forged vault card could name someone else's safe | Vaults added from a card can never be funded from the app, and a vault's record is proved again right before funding |
 | Guardian Vault, Deep lock: someone with the vault's keys could still take small amounts over time | A limit of 0 now makes a sealed vault. The network refuses every call of the vault key except closing to the owner's safe |
 | (Feature) Payment vaults: allowance, payroll, family trust, time capsule, a test version | Each can pay one person on its schedule and return the rest to one address. 20,000 simulated attacks with every key: no payment to anyone else. Not reviewed by an outside expert yet |
+| (Feature) Claw back from Apple Watch and "Claw back all" | The iPhone checks the PIN or Face ID, signs, and can only send to the safe each vault was made with. No amount or address is sent to the watch. Not reviewed by an outside expert yet |
 | (Feature) Guardian Vault, a test version behind its own switch, off by default | A vault key is derived from the wallet key at a number ordinary accounts cannot use; only the exact reviewed vault call can be signed; each vault coin is read with a proof the phone checks; a vault is followed only through transactions its own rules accept. A new paper safe key is shown once and never stored. The vault card and the invitation hold no key |
 | (Feature) A browser linked to this app had to pay a proof for every profile change and couldn't make share pictures | The app can approve that browser's own key once, with Face ID or the app code. Only parano1dworld.com may ask, only for the wallet on screen, and only with one well-formed key. The key can save what a profile shows, make share pictures and send offer messages. It can't move money or change payment details; those still need a payment from the wallet. Nothing is sent to the chain |
 | Linking a website took two screens, the way back opened a second browser tab on the wrong page, and a linked site asked for the same address again after 15 minutes or a lock | The Link screen shows the exact address and Link shares it, once, for that link and that account only (5 minutes). While the link lives the same account stays answered; another account is always asked about. The phone's own ◀ is the way back. Payments, trades and locks still open their own review with Face ID or the app code every time, and their switches still start off |

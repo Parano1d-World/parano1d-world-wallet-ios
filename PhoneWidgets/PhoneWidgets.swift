@@ -152,5 +152,5 @@ private func short(_ value: String?) -> String {
 
 @main
 struct Parano1dPhoneWidgets: WidgetBundle {
-    var body: some Widget { BalanceWidget(); MiningWidget() }
+    var body: some Widget { BalanceWidget(); MiningWidget(); GuardianCountdownWidget() }
 }
