@@ -33,15 +33,16 @@ struct GuardianView: View {
                     }
                     Button { adding = true } label: { Label("Add a vault from its card", systemImage: "qrcode.viewfinder") }.buttonStyle(ThemedButtonStyle())
                     Button { inviting = true } label: { Label("Invite someone to open it if you can't", systemImage: "person.badge.plus") }.buttonStyle(ThemedButtonStyle())
+                    PaySection()
                 }
             }.padding(20).frame(maxWidth: 620).frame(maxWidth: .infinity)
         }
         .background(AmbientBackground()).navigationTitle("Guardian Vault").navigationBarTitleDisplayMode(.inline)
-        .refreshable { if enabled { await store.refreshAll(node: node) } }
+        .refreshable { if enabled { await store.refreshAll(node: node); await PayStore.shared.refreshAll(node: node) } }
         .sheet(isPresented: $setup) { NavigationStack { GuardianSetupView() } }
         .sheet(isPresented: $adding) { NavigationStack { GuardianAddView() } }
         .sheet(isPresented: $inviting) { NavigationStack { GuardianInviteView().sheetDone() } }
-        .task(id: enabled) { if enabled { store.reload(); _ = await WalletActivityNotifications.authorize(); await store.refreshAll(node: node) } }
+        .task(id: enabled) { if enabled { store.reload(); _ = await WalletActivityNotifications.authorize(); await store.refreshAll(node: node); PayStore.shared.reload(); await PayStore.shared.refreshAll(node: node) } }
     }
     private var intro: some View {
         VStack(spacing: 18) {

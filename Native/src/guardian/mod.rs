@@ -26,6 +26,7 @@ use noid_tx::experimental_object::{
     ObjectOpening, ObjectRules, PROGRAM_STEPS,
 };
 
+pub mod pay;
 pub mod sdk;
 
 /// Unlock value meaning "no withdrawal announced".
@@ -89,7 +90,7 @@ impl Terms {
         if self.vault_key == approved {
             return Err(TermsError::KeyIsApproved);
         }
-        if self.delay_blocks == 0 || self.delay_blocks > 1_000_000 {
+        if self.delay_blocks == 0 || self.delay_blocks > 1_100_000 {
             return Err(TermsError::Delay);
         }
         if self.pocket > i64::MAX as u64 {

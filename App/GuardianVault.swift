@@ -64,7 +64,7 @@ struct GuardianRecord: Codable, Identifiable, Equatable {
     var madeHere: Bool?
     var lock: GuardianLock { lockKind ?? .wallet }
     /// Nothing but the smallest possible payment can leave, so the way out is a claw back.
-    /// The limit is 0: the network refuses every call of this vault's key except closing to the safe (from build 161).
+    /// The limit is 0: the network refuses every call of this vault's key except closing to the safe (from build 160).
     var sealed: Bool { cap == "0" }
     var clawBackOnly: Bool { (UInt64(cap) ?? 0) <= (UInt64(smallest) ?? 0) && pocket == "0" }
 
@@ -137,7 +137,7 @@ enum GuardianRules {
     /// Turns what the owner picked into the vault's exact numbers, or says what to change.
     static func limits(amount: UInt64, tip: UInt64, hours: UInt64, capPercent: UInt64, pocket: UInt64, checkInDays: Int) -> Result<Limits, AppFailure> {
         guard tip > 0 else { return .failure(AppFailure("Your phone hasn't checked the chain yet. Try again in a moment.")) }
-        guard (1...4320).contains(hours) else { return .failure(AppFailure("Choose a countdown between 1 hour and 180 days.")) }
+        guard (1...8760).contains(hours) else { return .failure(AppFailure("Choose a countdown between 1 hour and 1 year.")) }
         guard (0...100).contains(capPercent) else { return .failure(AppFailure("Choose a withdrawal limit between 0% and 100%.")) }
         guard (30...1825).contains(checkInDays) else { return .failure(AppFailure("Choose a check-in between 30 days and 5 years.")) }
         let delay = blocks(hours: hours), deadline = tip + blocks(hours: UInt64(checkInDays) * 24)
@@ -259,13 +259,13 @@ final class GuardianFile: @unchecked Sendable {
     private func chain(_ address: String, node: DeviceNode) async throws -> [String: Any] {
         try await node.paymentOperation(["op": "guardian_chain", "owner": address])
     }
-    private static func coins(_ chain: [String: Any]) -> [GuardianCoin] {
+    static func coins(_ chain: [String: Any]) -> [GuardianCoin] {
         (chain["coins"] as? [[String: Any]] ?? []).compactMap {
             guard let slot = ($0["slot"] as? NSNumber)?.uint64Value, let amount = $0["amount"] as? String, let id = $0["creation_id"] as? String else { return nil }
             return GuardianCoin(slot: slot, amount: amount, creation_id: id)
         }.sorted { (UInt64($0.amount) ?? 0, $1.slot) > (UInt64($1.amount) ?? 0, $0.slot) }
     }
-    private static func history(_ address: String) async -> [(txid: String, spent: String)] {
+    static func history(_ address: String) async -> [(txid: String, spent: String)] {
         guard let found = try? await ExplorerClient.shared.address(address, maxAge: 0), let activity = found["activity"] as? [String: Any] else { return [] }
         return (activity["transactions"] as? [[String: Any]] ?? []).compactMap { row in (row["txid"] as? String).map { ($0, row["address_spent_micronoid"] as? String ?? "0") } }
     }

@@ -87,6 +87,10 @@ struct AppLockView:View {
                 if let site = linkCenter.waitingUnlock {
                     Label(L10n.f("%@ is waiting for your approval. Unlock to see the request.", WalletLinkProtocol.displayName(site)), systemImage: "link")
                         .font(Theme.subheadline).foregroundStyle(Theme.mint).multilineTextAlignment(.center).frame(maxWidth: 360)
+                } else if linkCenter.waiting != nil {
+                    // Build 162: Connect was tapped on a website; its name and code show right after unlocking.
+                    Label("A website wants to connect. Unlock to check it.", systemImage: "link")
+                        .font(Theme.subheadline).foregroundStyle(Theme.mint).multilineTextAlignment(.center).frame(maxWidth: 360)
                 }
                 Text(wallet.appCodeKind.map{"Enter your \($0.label.lowercased())."} ?? "Unlock with your device authentication.").font(Theme.subheadline).foregroundStyle(Theme.secondary)
                 // Build 68: the key passphrase, a second seal on the stored wallet (asked every unlock when it is on).

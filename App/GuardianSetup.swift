@@ -94,7 +94,7 @@ struct GuardianSetupView: View {
             }
         case .wait:
             heading("How long should withdrawals wait?", "This is how long you have to notice a thief and claw back.")
-            choices([12, 24, 72, 168, 720, 1440], selected: hours, label: { $0 < 48 ? L10n.f("%@ hours", String($0)) : L10n.f("%@ days", String($0 / 24)) }, pick: { hours = $0 }, custom: .hours, customLabel: hours.map { L10n.f("%@ hours", String($0)) })
+            choices([1, 12, 24, 72, 168, 720, 1440, 4320, 8760], selected: hours, label: { $0 == 8760 ? L10n.t("1 year") : $0 == 1 ? L10n.t("1 hour") : $0 < 48 ? L10n.f("%@ hours", String($0)) : L10n.f("%@ days", String($0 / 24)) }, pick: { hours = $0 }, custom: .hours, customLabel: hours.map { L10n.f("%@ hours", String($0)) })
             if let hours, hours < 24 { warn(L10n.f("You'd need to answer an alert within %@ hours, even asleep or travelling.", String(hours))) }
             next(hours != nil) { advance(.cap) }
         case .cap:
@@ -332,11 +332,11 @@ struct GuardianSetupView: View {
     private func checkInName(_ n: UInt64) -> String {
         switch n { case 30: return L10n.t("1 month"); case 90: return L10n.t("3 months"); case 180: return L10n.t("6 months"); case 365: return L10n.t("1 year"); case 730: return L10n.t("2 years"); default: return L10n.f("%@ days", String(n)) }
     }
-    private var customTitle: String { custom == .hours ? L10n.t("Hours (1 to 4320)") : custom == .cap ? L10n.t("Percent (0 to 100)") : L10n.t("Days (30 to 1825)") }
+    private var customTitle: String { custom == .hours ? L10n.t("Hours (1 to 8760)") : custom == .cap ? L10n.t("Percent (0 to 100)") : L10n.t("Days (30 to 1825)") }
     private func useCustom() {
         guard let n = UInt64(customText), let which = custom else { return }
         switch which {
-        case .hours: if (1...4320).contains(n) { hours = n } else { error = customTitle }
+        case .hours: if (1...8760).contains(n) { hours = n } else { error = customTitle }
         case .cap: if (0...100).contains(n) { cap = n } else { error = customTitle }
         case .days: if (30...1825).contains(n) { days = Int(n) } else { error = customTitle }
         }
@@ -384,6 +384,14 @@ struct GuardianAddView: View {
     }
     private func add(_ text: String, code typed: String? = nil) {
         error = nil
+        if let card = PayRules.read(card: text) {
+            working = true
+            Task { defer { working = false }
+                do { guard let tip = node.verifiedHeight else { throw AppFailure("Your phone hasn't checked the chain yet. Try again in a moment.") }
+                    let id = try await PayStore.shared.importCard(card, wallet: wallet, tip: tip); dismiss(); try? await PayStore.shared.refresh(id, node: node)
+                } catch { self.error = L10n.t(error.localizedDescription) } }
+            return
+        }
         if typed == nil, let card = GuardianRules.read(card: text), card.lock != .wallet, card.index != nil { waiting = text; code = ""; return }
         working = true
         Task { defer { working = false }

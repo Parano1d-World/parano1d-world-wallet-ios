@@ -68,7 +68,7 @@ import BackgroundTasks
                 await PaymentReconciliation.refreshPending(root: root, node: node)
             }
             // Guardian Vault: look at each vault too, and alert if money moved (public addresses only; no keys).
-            if !Task.isCancelled, UserDefaults.standard.bool(forKey: GuardianStore.switchKey) { GuardianStore.shared.reload(); await GuardianStore.shared.refreshAll(node: node) }
+            if !Task.isCancelled, UserDefaults.standard.bool(forKey: GuardianStore.switchKey) { GuardianStore.shared.reload(); await GuardianStore.shared.refreshAll(node: node); PayStore.shared.reload(); await PayStore.shared.refreshAll(node: node) }
             completion.finish(node.error == nil)
         }
         task.expirationHandler = {

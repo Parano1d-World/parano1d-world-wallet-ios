@@ -26,7 +26,7 @@ import XCTest
         XCTAssertEqual(l.smallest, l.deadline + l.delay + 1)
     }
     func testBadSettingsAreRefused() {
-        for bad in [limits(hours: 0), limits(hours: 4321), limits(cap: 101), limits(days: 29), limits(days: 1826), limits(1), limits(pocket: 200), limits(cap: 0, pocket: 5), limits(hours: 720, days: 30)] {
+        for bad in [limits(hours: 0), limits(hours: 8761), limits(cap: 101), limits(days: 29), limits(days: 1826), limits(1), limits(pocket: 200), limits(cap: 0, pocket: 5), limits(hours: 720, days: 30)] {
             if case .success = bad { XCTFail("accepted") }
         }
         if case .success = GuardianRules.limits(amount: 1000 * noid, tip: 0, hours: 24, capPercent: 10, pocket: 0, checkInDays: 365) { XCTFail("no chain yet") }

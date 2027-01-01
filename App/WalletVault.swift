@@ -385,14 +385,14 @@ actor WalletVault {
     }
     /// Signs exactly the reviewed vault call. `opener`: the heir's or safe's address, when an ordinary wallet account
     /// opens a vault after its check-in date; any account saved on this phone may be the one.
-    func guardianSign(plan:[String:Any],txid:String,root:String?,index:UInt64?,code:String?=nil,opener:[String]?,context:LAContext) async throws -> [String:Any] {
+    func guardianSign(plan:[String:Any],txid:String,root:String?,index:UInt64?,code:String?=nil,opener:[String]?,pay:Bool=false,context:LAContext) async throws -> [String:Any] {
         try enter();defer{busy=false}
         guard let portfolio=try readPortfolio(context) else{throw AppFailure("Complete recovery verification first.")}
         if let opener {
             for record in portfolio.wallets where record.recoveryVerified {
                 let accounts=record.accounts ?? [.init(index:0,address:record.address,name:"Wallet 1",knownUsed:false)]
                 for account in accounts where account.index<=100_000 && opener.first==account.address {
-                    return try await core.call(["op":"guardian_recover_sign","plan":plan,"approved_txid":txid,"account_index":account.index],master:record.master)
+                    return try await core.call(["op":pay ? "guardian_pay_sign" : "guardian_recover_sign","plan":plan,"approved_txid":txid,"account_index":account.index],master:record.master)
                 }
             }
             throw AppFailure("The wallet that can open this vault isn't on this phone.")

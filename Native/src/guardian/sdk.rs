@@ -255,6 +255,7 @@ pub fn run(v: &Value, master: Option<&[u8]>) -> Res<Value> {
         }
         Ok(crate::derive_secret(&m, KEY_BASE + index as u32))
     };
+    if v["op"].as_str().is_some_and(|op| op.starts_with("guardian_pay_")) { return super::pay::run(v, master); }
     match v["op"].as_str().unwrap_or("") {
         "guardian_key" => Ok(json!({"address": derive_address(&key()?).to_bech32()})),
         "guardian_create" => create(&part(v, "terms")?),

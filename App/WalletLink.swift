@@ -16,6 +16,9 @@ enum WalletLinkProtocol {
     /// The one-tap link a website opens on the same phone. It is on its own host because iOS keeps a link to the
     /// page's own domain in the browser; a different host opens this app directly (like other wallets' link hosts).
     static let directLinkBase = "https://go.parano1dworld.com/walletlink#"
+    /// Build 162 (owner, 1 Jan: "it should open the external app and connect with prompt"): the "Open the app" button on the
+    /// link page, for browsers that keep web links to themselves. Same contents, same review, same code to compare.
+    static let appLinkBase = "paramo1d://walletlink/"
     static let relay = "https://parano1dworld.com/api/wallet-link/"
     static let maxPlain = 32 * 1024, maxBox = 48 * 1024
 
@@ -39,7 +42,8 @@ enum WalletLinkProtocol {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard t.count <= 300 else { return nil }
         let payload = t.hasPrefix(linkBase) ? String(t.dropFirst(linkBase.count))
-            : t.hasPrefix(directLinkBase) ? String(t.dropFirst(directLinkBase.count)) : t
+            : t.hasPrefix(directLinkBase) ? String(t.dropFirst(directLinkBase.count))
+            : t.hasPrefix(appLinkBase) ? String(t.dropFirst(appLinkBase.count)) : t
         let parts = payload.split(separator: ".", omittingEmptySubsequences: false)
         guard parts.count == 3, parts[0] == version, token(parts[1], count: 22), token(parts[2], count: 87),
               let pub = unb64u(String(parts[2])), pub.count == 65, pub.first == 4,
@@ -316,7 +320,7 @@ struct WalletLinkOffer: Identifiable {
     private var cursors: [String: Int] = [:]
     private var lastActivity: [String: Date] = [:]
     /// A link opened while the wallet was locked; it opens after unlock.
-    private(set) var waiting: String? { didSet { waitingSince = waiting == nil ? nil : Date() } }
+    @Published private(set) var waiting: String? { didSet { waitingSince = waiting == nil ? nil : Date() } }
     private var waitingSince: Date?
     /// A site's code lives 10 minutes; an older one is not opened after an unlock.
     nonisolated static func stillFresh(since: Date?, now: Date) -> Bool {
