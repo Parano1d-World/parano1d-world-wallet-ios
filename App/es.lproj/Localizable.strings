@@ -4431,3 +4431,8 @@
 "Block hash" = "Hash del bloque";
 "This block wasn't found." = "No se encontró este bloque.";
 "Reading the site's code. If the site is slow, this app keeps trying for you." = "Leyendo el código del sitio. Si el sitio va lento, esta app sigue intentándolo por ti.";
+"See this wallet's public address" = "Ver la dirección pública de esta billetera";
+"Link and share address" = "Enlazar y compartir dirección";
+"Go back to the site and it finishes by itself." = "Vuelve al sitio y se completa solo.";
+"Tap ◀ at the top left of the screen to go back to your page." = "Toca ◀ arriba a la izquierda de la pantalla para volver a tu página.";
+"No ◀ there? Open the site in a new tab" = "¿No ves ◀? Abre el sitio en una pestaña nueva";

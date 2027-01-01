@@ -42,6 +42,14 @@ extension WalletState {
         if let pending = center.prompt, pending.origin == origin { center.prompt = nil; pending.finish(false) }
         center.sessions.removeAll { $0.origin == origin }
     }
+    /// Build 154: the person already saw this exact address on the Link screen and pressed Link, so the site's first
+    /// question is not asked a second time. Same conditions and same 15 minutes as answering it by hand.
+    func allowConnection(_ origin: String) -> Bool {
+        guard !locked, !offlineMode, AddressValidator.valid(address), WalletLinkProtocol.originOK(origin),
+              localWallet == nil || localWallet?.recoveryVerified == true else { return false }
+        if !connected(origin) { SiteConnections.shared.sessions.append(.init(origin: origin, address: address, expires: ContinuousClock().now.advanced(by: .seconds(900)))) }
+        return true
+    }
     func requestConnection(_ origin: String, finish: @escaping (Bool) -> Void) {
         let center = SiteConnections.shared
         guard !locked, !offlineMode, AddressValidator.valid(address), WalletLinkProtocol.originOK(origin),

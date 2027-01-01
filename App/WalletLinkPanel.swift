@@ -189,19 +189,35 @@ struct WalletLinkMessageView: View {
     }
 }
 
-/// After a request: back to the site. The ◀ in the corner returns to the same browser tab; "Open the site" can only
-/// open a new tab, so it is the second choice.
+/// Build 154: the way back. Only the phone's own ◀ returns to the page the person came from; an app can't do it, and
+/// opening the site's address makes a second tab (the owner landed on the site's home page that way). So ◀ is the
+/// instruction, and a new tab is the small second choice.
+struct BackToBrowserView: View {
+    let url: URL
+    let close: () -> Void
+    var body: some View {
+        VStack(spacing: 14) {
+            HStack(spacing: 12) {
+                Image(systemName: "arrow.up.left").font(.system(size: 26, weight: .bold)).foregroundStyle(Theme.mint)
+                Text("Tap ◀ at the top left of the screen to go back to your page.").font(Theme.headline)
+            }
+            .padding(16).frame(maxWidth: .infinity, alignment: .leading)
+            .background(Theme.mint.opacity(0.10), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            Button(action: close) { Text("Done").frame(maxWidth: .infinity) }.buttonStyle(MintButtonStyle())
+            Button { close(); UIApplication.shared.open(url) } label: { Text("No ◀ there? Open the site in a new tab").font(Theme.footnote) }
+                .foregroundStyle(Theme.secondary)
+        }
+    }
+}
+
+/// After a request: back to the site.
 struct WalletLinkBackView: View {
     let url: URL
     var body: some View {
         VStack(spacing: 16) {
-            Image(systemName: "arrow.uturn.backward.circle.fill").font(.system(size: 40)).foregroundStyle(Theme.mint)
+            Image(systemName: "checkmark.circle.fill").font(.system(size: 40)).foregroundStyle(Theme.mint)
             Text(L10n.f("Back to %@", url.host ?? "")).font(.title3.bold())
-            Text("To go back to the same browser tab, tap ◀ in the top-left corner of the screen.")
-                .font(Theme.subheadline).foregroundStyle(Theme.secondary).multilineTextAlignment(.center)
-            Button { WalletLinkCenter.shared.backTo = nil; UIApplication.shared.open(url) } label: { Text("Open the site").frame(maxWidth: .infinity) }
-                .buttonStyle(MintButtonStyle())
-            Button("Stay here") { WalletLinkCenter.shared.backTo = nil }.frame(maxWidth: .infinity)
+            BackToBrowserView(url: url) { WalletLinkCenter.shared.backTo = nil }
         }
         .padding(28).frame(maxHeight: .infinity, alignment: .top)
     }

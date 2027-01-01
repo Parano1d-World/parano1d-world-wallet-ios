@@ -554,6 +554,18 @@ final class WalletLinkConvenienceTests: XCTestCase {
         XCTAssertFalse(WalletLinkCenter.stillFresh(since: now.addingTimeInterval(-601), now: now)); XCTAssertFalse(WalletLinkCenter.stillFresh(since: nil, now: now))
     }
 
+    /// Build 154: Link shares the address shown on that screen once; anything else is asked as before.
+    @MainActor func testTheLinkScreenAnswersTheFirstAddressQuestionOnly() {
+        let now = Date()
+        let consent = WalletLinkCenter.AddressConsent(address: "o1aaa", until: now.addingTimeInterval(300))
+        XCTAssertTrue(WalletLinkCenter.consentCovers(consent, address: "o1aaa", now: now))
+        XCTAssertFalse(WalletLinkCenter.consentCovers(consent, address: "o1bbb", now: now), "another account is asked about")
+        XCTAssertFalse(WalletLinkCenter.consentCovers(consent, address: "o1aaa", now: now.addingTimeInterval(301)))
+        XCTAssertFalse(WalletLinkCenter.consentCovers(nil, address: "o1aaa", now: now)); XCTAssertFalse(WalletLinkCenter.consentCovers(consent, address: "", now: now))
+        XCTAssertTrue(WalletLinkCenter.stillAnswered("o1aaa", current: "o1aaa")); XCTAssertFalse(WalletLinkCenter.stillAnswered("o1aaa", current: "o1bbb"))
+        XCTAssertFalse(WalletLinkCenter.stillAnswered(nil, current: "o1aaa")); XCTAssertFalse(WalletLinkCenter.stillAnswered("", current: ""))
+    }
+
     /// Build 153: the developer's row and link use the right handle, with nothing from the other account.
     @MainActor func testSocialProjectAccountUsesTheRightHandle() {
         let old: [String: Any] = ["handle": "Ignotus", "name": "Ignotus", "avatar": true, "posts": [["id": "5", "handle": "Ignotus", "text": "hi"]]]

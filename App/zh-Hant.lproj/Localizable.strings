@@ -4431,3 +4431,8 @@
 "Block hash" = "區塊雜湊";
 "This block wasn't found." = "未找到該區塊。";
 "Reading the site's code. If the site is slow, this app keeps trying for you." = "正在讀取網站的代碼。如果網站較慢，本 App 會繼續為你重試。";
+"See this wallet's public address" = "查看此錢包的公開地址";
+"Link and share address" = "連結並分享地址";
+"Go back to the site and it finishes by itself." = "返回網站後會自動完成。";
+"Tap ◀ at the top left of the screen to go back to your page." = "點一下螢幕左上角的 ◀ 返回你的網頁。";
+"No ◀ there? Open the site in a new tab" = "沒有 ◀？在新分頁中開啟網站";

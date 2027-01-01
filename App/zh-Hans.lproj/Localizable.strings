@@ -4431,3 +4431,8 @@
 "Block hash" = "区块哈希";
 "This block wasn't found." = "未找到该区块。";
 "Reading the site's code. If the site is slow, this app keeps trying for you." = "正在读取网站的代码。如果网站较慢，本应用会继续为你重试。";
+"See this wallet's public address" = "查看此钱包的公开地址";
+"Link and share address" = "关联并共享地址";
+"Go back to the site and it finishes by itself." = "返回网站后会自动完成。";
+"Tap ◀ at the top left of the screen to go back to your page." = "轻点屏幕左上角的 ◀ 返回你的网页。";
+"No ◀ there? Open the site in a new tab" = "没有 ◀？在新标签页中打开网站";
