@@ -96,7 +96,9 @@ struct WalletLinkPanel: View {
         case .payAsk:
             if let ask = center.paymentAsk { PaymentAskView(ask: ask).padding(28).id(ask.id) }
         case .device:
-            if let ask = center.deviceAsk { DeviceAskView(ask: ask).padding(28).id(ask.id) }
+            if let ask = center.deviceAsk {
+                if let details = ask.details { NameDetailsAskView(ask: ask, details: details).padding(28).id(ask.id) } else { DeviceAskView(ask: ask).padding(28).id(ask.id) }
+            }
         case .link:
             if let offer = center.offer { NavigationStack { WalletLinkOfferView(offer: offer) }.id(offer.id) }
         case .address:
@@ -209,6 +211,44 @@ struct DeviceAskView: View {
             try await NameDisplay.register(address: ask.address, device: ask.key, proof: proof)
             guard WalletLinkCenter.shared.deviceAsk?.id == ask.id else { return }
             WalletLinkCenter.shared.answerDeviceAsk(true)
+        } catch is CancellationError { return }
+        catch { problem = error.localizedDescription }
+    }
+}
+
+/// Build 169: our site asks this wallet to sign an @name's payment details, free.
+struct NameDetailsAskView: View {
+    let ask: WalletLinkCenter.DeviceAsk
+    let details: NameDetailsProof.Ask
+    @EnvironmentObject private var wallet: WalletState
+    @State private var working = false
+    @State private var problem: String?
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                Text(L10n.f("Sign the payment details of @%@?", details.name)).font(.title2.bold())
+                Text(ask.origin).font(Theme.headline).textSelection(.enabled)
+                NameDetailsRows(rows: details.rows)
+                Text("Check every address: this is where payments to this name go. Only sign if you asked for this yourself, just now. Nothing is sent to the chain.").font(Theme.caption).foregroundStyle(Theme.secondary)
+                if let problem { Text(L10n.t(problem)).font(Theme.caption).foregroundStyle(.orange) }
+                Button { Task { await sign() } } label: {
+                    if working { ProgressView().frame(maxWidth: .infinity) } else { Text("Sign · free").frame(maxWidth: .infinity) }
+                }.buttonStyle(MintButtonStyle()).disabled(working)
+                Button("Not now", role: .cancel) { WalletLinkCenter.shared.answerDeviceAsk(false) }.frame(maxWidth: .infinity).disabled(working)
+            }
+        }
+    }
+    private func sign() async {
+        guard !working else { return }
+        working = true; problem = nil
+        WalletLinkCenter.authorizing = true
+        defer { working = false; WalletLinkCenter.authorizing = false }
+        do {
+            switch try await NameDetailsProof.sign(details, wallet: wallet) {
+            case .saved: if WalletLinkCenter.shared.deviceAsk?.id == ask.id { WalletLinkCenter.shared.answerDeviceAsk(true) }
+            case .payInstead: problem = "The names service can't take a signature right now. Nothing was saved."
+            case .failed(let text): problem = text
+            }
         } catch is CancellationError { return }
         catch { problem = error.localizedDescription }
     }

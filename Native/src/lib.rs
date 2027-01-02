@@ -43,6 +43,7 @@ fn run(input: &[u8], secret: Option<&[u8]>) -> Result<Value,String> {
     if let Some(result)=trade_received::run(&request) { return result; }
     match request["op"].as_str() {
         Some("wallet_proof")=>wallet_proof::run(&request,secret),
+        Some("wallet_proof_check")=>wallet_proof::verify(&request),
         // Guardian Vault (1 Jan 2027).
         Some(op) if op.starts_with("guardian_")=>guardian::sdk::run(&request,secret),
         Some("payment_inspect")=>payment::inspect_signed(request["intent_hex"].as_str().ok_or("Missing payment intent")?),

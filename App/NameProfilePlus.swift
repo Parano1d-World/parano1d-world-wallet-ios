@@ -14,7 +14,7 @@ enum BadgeCopy {
         switch b.id {
         case "legendary": return L10n.t("3-letter name")
         case "epic": return L10n.t("4-letter name")
-        case "proved": return L10n.t("Payment details proved on chain")
+        case "proved": return L10n.t(b.category == "signed" ? "Payment details signed by the holder's wallet" : "Payment details proved on chain")
         case "first-1": return L10n.t("The first @name ever")
         case "first-10", "first-100", "first-500", "first-1000": return L10n.t("Holds one of the first @names")
         case "flight-deck", "first-crew", "noone": return L10n.t("Holds a No One NFT")
@@ -35,6 +35,7 @@ enum BadgeCopy {
     static func rule(_ b: NameBadge) -> String {
         switch b.id {
         case "legendary", "epic": return L10n.t("Set by the length of the name. Shorter names are rarer.")
+        case "proved" where b.category == "signed": return L10n.t("The wallet that holds the name signed its payment details. This phone checks that signature itself. What the profile shows can be changed without one.")
         case "proved": return L10n.t("The holder set this name's payment details with a payment from the wallet that holds the name. This phone checks that payment on the chain. What the profile shows can be changed without a payment.")
         case "first-1", "first-10", "first-100", "first-500", "first-1000": return L10n.t("The wallet holds a Parano1d Names NFT with a low serial number. This phone checks it in its own verified copy of the chain.")
         case "flight-deck": return L10n.t("Holds No One #1 or #2. Checked on this phone's own node.")
@@ -246,6 +247,7 @@ struct VerifyProfileSheet: View {
     let serial: String
     let proofTx: String?
     let proved: Bool
+    var signed = false
     let avatar: (collection: String, serial: String)?
     @EnvironmentObject private var live: LiveData
     @State private var checks: [ProfileCheck] = []
@@ -283,7 +285,7 @@ struct VerifyProfileSheet: View {
             out.append(ProfileCheck(ok: false, text: L10n.t("This phone's node isn't ready yet. Try again once it has verified the chain.")))
         }
         if proofTx != nil || proved {
-            out.append(ProfileCheck(ok: proved, text: proved ? L10n.t("Records were set by a payment from the holder's wallet") : L10n.t("Records couldn't be tied to the holder, so they're hidden")))
+            out.append(ProfileCheck(ok: proved, text: proved ? L10n.t(signed ? "Payment details signed by the holder's wallet" : "Records were set by a payment from the holder's wallet") : L10n.t("Records couldn't be tied to the holder, so they're hidden")))
         }
         checks = out
     }

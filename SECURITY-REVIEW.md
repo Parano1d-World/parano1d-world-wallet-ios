@@ -1,4 +1,4 @@
-# Security review: Parano1d World Wallet 1.0.0 (build 168)
+# Security review: Parano1d World Wallet 1.0.0 (build 169)
 
 **Date:** 31 December 2026 · **Scope:** the source in this repository (App Store edition) and the Parano1d World alert service it can optionally use.
 
@@ -8,7 +8,7 @@
 
 | Area | How it was checked | Result |
 | --- | --- | --- |
-| App behaviour | The full XCTest suite (`Scripts/test-public.sh`) | 417 tests, 0 failures |
+| App behaviour | The full XCTest suite (`Scripts/test-public.sh`) | 420 tests, 0 failures |
 | Wallet core and on-device node | `cargo test --locked` for `Node/` and `Native/` | Node: 62 tests, 0 failures, run on the same planner files in the publisher's test edition for this build (the stake planning change below). Wallet core: 69 tests, 0 failures, including the stake lock checks and the trade receipt checks (shared test vectors). A dependency advisory gate (`Scripts/audit-deps.sh`) runs first and passed. The wallet core's tests run as part of every build |
 | Verifier additions | Verifier tests for the sealed verification record and the asset State guard | passed |
 | Live chain | A fresh sync from an empty folder, a second sync on saved data, and a peer-only balance check, all against mainnet | passed (see "What went wrong during this review") |
@@ -48,7 +48,7 @@ Without instant wallet alerts, nothing about your wallets is sent to the alert s
 
 ## What went wrong during this review, and what was done
 
-Problems found while preparing builds 36 to 168. Each was fixed before the build that carries it was released.
+Problems found while preparing builds 36 to 169. Each was fixed before the build that carries it was released.
 
 | Finding | Fix |
 | --- | --- |

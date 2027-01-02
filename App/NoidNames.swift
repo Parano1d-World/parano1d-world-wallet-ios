@@ -323,8 +323,8 @@ struct NameLookupCard: View {
             else { v = try await NameCheck.verify(name, live: live) }
             guard NameRules.typedName(typed) == name else { return }
             if parent == nil, let body = try? await NameResolver.shared.body(name), body["holder"] as? String == v.address {
-                let records = NameRecordSet(body["records"] as? [String: Any] ?? [:])
-                if !records.splits.isEmpty, await NameRecordsCheck.proofOK(NameRecordsProof(body["records_proof"]), holder: v.address, verifiedHeight: v.height) {
+                let raw = body["records"] as? [String: Any] ?? [:], records = NameRecordSet(raw)
+                if !records.splits.isEmpty, await NameRecordsCheck.proved(NameRecordsProof(body["records_proof"]), name: name, records: raw, holder: v.address, verifiedHeight: v.height) {
                     splitRecords = records
                 }
             }

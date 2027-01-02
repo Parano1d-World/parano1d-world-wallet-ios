@@ -269,7 +269,7 @@ struct WalletLinkOffer: Identifiable {
     /// the site asks this wallet to approve the browser's own key, once. The key can save what an @name profile shows, make
     /// share pictures and send offer messages. It can't move money or change where payments go: those still need a payment
     /// from the wallet. Only Parano1d World may ask, only for the wallet on screen, and it always takes Face ID or the code.
-    struct DeviceAsk: Identifiable { let id = UUID(); let origin: String; let address: String; let key: String; let reply: (Bool) -> Void }
+    struct DeviceAsk: Identifiable { let id = UUID(); let origin: String; let address: String; let key: String; var details: NameDetailsProof.Ask? = nil; let reply: (Bool) -> Void }
     @Published var deviceAsk: DeviceAsk?
     func answerDeviceAsk(_ approved: Bool) {
         guard let ask = deviceAsk else { return }
@@ -702,7 +702,7 @@ struct WalletLinkOffer: Identifiable {
                 guard let id = object["id"] as? String, (1...40).contains(id.count), let method = object["method"] as? String else { continue }
                 // Build 92/290 (website kit 0094): while a trade or stake waits on this phone, the site's Cancel
                 // ({type:"cancel", id}) closes the review if nothing has been authorized yet; the answer is then 4001.
-                let watcher = method == "p1w_nativeRequest" || method == "p1w_approveDevice" ? watchForCancel(sid: sid, origin: origin, id: id, after: cursors[sid] ?? 0) : nil
+                let watcher = ["p1w_nativeRequest", "p1w_approveDevice", "p1w_signNameDetails"].contains(method) ? watchForCancel(sid: sid, origin: origin, id: id, after: cursors[sid] ?? 0) : nil
                 takenBack.remove(origin)
                 var reply = await answer(sid: sid, origin: origin, method: method, params: object["params"])
                 watcher?.cancel()
@@ -725,7 +725,7 @@ struct WalletLinkOffer: Identifiable {
 
     private func error(_ code: Int, _ message: String) -> [String: Any] { ["error": ["code": code, "message": message]] }
     /// Requests the person answers themselves wait for an unlock; quiet reads answer at once.
-    nonisolated static func waitsForUnlock(_ method: String) -> Bool { ["p1w_nativeRequest", "p1w_requestAccounts", "p1w_approveDevice"].contains(method) }
+    nonisolated static func waitsForUnlock(_ method: String) -> Bool { ["p1w_nativeRequest", "p1w_requestAccounts", "p1w_approveDevice", "p1w_signNameDetails"].contains(method) }
 
     /// Same answers as the in-app browser: the address only after approval, trades only through the app's own review.
     private func answer(sid: String, origin: String, method: String, params: Any?) async -> [String: Any] {
@@ -783,18 +783,20 @@ struct WalletLinkOffer: Identifiable {
         case "p1w_disconnect":
             wallet.disconnect(origin); SiteTrades.set(false, for: origin); SitePayments.set(false, for: origin)
             return ["result": true]
-        case "p1w_approveDevice":
+        case "p1w_approveDevice", "p1w_signNameDetails":
             guard wallet.connected(origin) else { return error(4100, "Connect this site to the wallet first (p1w_requestAccounts).") }
-            guard let key = WalletLinkCenter.deviceKey(params, origin: origin, wallet: wallet.address) else { return error(-32602, "This request is not one the wallet can check, so it cannot be approved.") }
+            let details = method == "p1w_signNameDetails" ? NameDetailsProof.request(params, origin: origin, wallet: wallet.address) : nil
+            guard let key = details != nil ? "" : method == "p1w_approveDevice" ? WalletLinkCenter.deviceKey(params, origin: origin, wallet: wallet.address) : nil else { return error(-32602, "This request is not one the wallet can check, so it cannot be approved.") }
             guard wallet.localWallet?.recoveryVerified == true else { return error(4100, "This wallet can't sign. Import a signing wallet and verify its backup first.") }
             // The browser asking again (a second tap) replaces its own question; anything else waiting stays first.
             if deviceAsk?.origin == origin, !WalletLinkCenter.authorizing { answerDeviceAsk(false) }
             guard deviceAsk == nil, pending == nil, paymentAsk == nil else { return error(-32002, "A request from this site is already waiting in the wallet.") }
             let approved = await withCheckedContinuation { (done: CheckedContinuation<Bool, Never>) in
                 WalletLinkCenter.authorizing = false
-                deviceAsk = DeviceAsk(origin: origin, address: wallet.address, key: key) { WalletLinkCenter.authorizing = false; done.resume(returning: $0) }
+                deviceAsk = DeviceAsk(origin: origin, address: wallet.address, key: key, details: details) { WalletLinkCenter.authorizing = false; done.resume(returning: $0) }
             }
             if let back = sessions.first(where: { $0.id == sid })?.returnURL { backTo = back }
+            if approved, details != nil { return ["result": ["saved": true]] }
             return approved ? WalletLinkCenter.deviceLinked : error(4001, "You rejected the request.")
         case "p1w_nativeRequest":
             guard wallet.connected(origin) else { return error(4100, "Connect this site to the wallet first (p1w_requestAccounts).") }
@@ -1067,6 +1069,10 @@ struct WalletLinkRootModifier: ViewModifier {
                 WalletLinkCenter.shared.wallet = wallet
                 if SiteRequestCenter.shared.node == nil { SiteRequestCenter.shared.node = node }
                 // Build 89/287 (A1): the panel gets the same shared objects as every other screen.
+                WorldGame.shared.dress = { [wallet, node, live, quotes, nearby, websiteDisplay] view in
+                    AnyView(view.environmentObject(wallet).environmentObject(node).environmentObject(live).environmentObject(quotes)
+                        .environmentObject(nearby).environmentObject(websiteDisplay).tint(Theme.mint).font(Theme.body))
+                }
                 WalletLinkPresenter.shared.content = { [wallet, node, live, quotes, nearby, websiteDisplay] in
                     AnyView(WalletLinkPanel().environmentObject(wallet).environmentObject(node).environmentObject(live)
                         .environmentObject(quotes).environmentObject(nearby).environmentObject(websiteDisplay)

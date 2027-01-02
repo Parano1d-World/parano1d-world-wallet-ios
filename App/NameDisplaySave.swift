@@ -81,7 +81,7 @@ enum NameDisplay {
         default: return .failed((body["error"] as? String).flatMap { NameRecordRules.plainText($0, max: 200) } ?? L10n.t("The names service refused these records."))
         }
     }
-    private static func post(_ path: String, _ object: [String: Any]) async -> (Int, [String: Any])? {
+    static func post(_ path: String, _ object: [String: Any]) async -> (Int, [String: Any])? {
         guard !NodeEndpoints.paranoid, let url = URL(string: "https://parano1dworld.com/api/names/" + path), !ParanoidNetwork.blocked(url),
               let data = try? JSONSerialization.data(withJSONObject: object) else { return nil }
         var request = URLRequest(url: url); request.httpMethod = "POST"; request.timeoutInterval = 20; request.httpShouldHandleCookies = false

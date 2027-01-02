@@ -373,6 +373,14 @@ actor WalletVault {
         let selected=try await accountSummary(record)
         return try await core.call(["op":"wallet_proof","device_key":deviceKey,"account_index":selected.selectedIndex,"expected_address":selected.address],master:record.master)
     }
+    /// Build 169: the same free proof over an @name's payment details. The core builds the message itself.
+    func detailsProof(name:String,request:String,hash:String,holder:String,context:LAContext) async throws -> [String:Any] {
+        try enter();defer{busy=false}
+        guard let record=try read(context),record.recoveryVerified else{throw AppFailure("Complete recovery verification first.")}
+        let selected=try await accountSummary(record)
+        guard selected.address==holder else{throw AppFailure("Selected wallet changed; review again.")}
+        return try await core.call(["op":"wallet_proof","details":["name":name,"request":request,"hash":hash],"account_index":selected.selectedIndex,"expected_address":selected.address],master:record.master)
+    }
     /// Guardian Vault (1 Jan 2027): a vault's own address key, from this wallet's recovery key at a number no ordinary
     /// account can have. Restoring the wallet restores it.
     func guardianKey(index:UInt64,root:String,code:String?=nil,context:LAContext) async throws -> String {

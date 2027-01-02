@@ -297,7 +297,11 @@ import PDFKit
         XCTAssertEqual(go("https://world.parano1dworld.com/?app=ios"), .allow); XCTAssertEqual(go("https://world.parano1dworld.com/?app=ios#home"), .allow)
         for s in ["https://world.parano1dworld.com/", "https://world.parano1dworld.com/?app=web", "https://world.parano1dworld.com/?app=ios&app=web"] { XCTAssertEqual(go(s), .restart, s) }
         for s in ["http://world.parano1dworld.com/?app=ios", "https://world.parano1dworld.com.evil.com/?app=ios", "https://a@world.parano1dworld.com/?app=ios", "https://world.parano1dworld.com:8443/?app=ios", "https://parano1dworld.com/", "file:///etc/passwd", "javascript:alert(1)", "paramo1d://pay?to=o1x&amount=5", "data:text/html,x"] { XCTAssertEqual(go(s), .refuse, s) }
-        XCTAssertEqual(go("https://x.com/a", tapped: true), .outside(URL(string: "https://x.com/a")!)); XCTAssertEqual(go("itms-apps://x", tapped: true), .refuse)
+        for s in ["https://x.com/a", "https://parano1dworld.com/#Swap", "https://parano1dworld.com/#Staking", "https://parano1dworld.com/#Film", "https://parano1dworld.com/", "https://parano1dworld.com/?x=1#Send", "https://evil.com/#Send", "http://parano1dworld.com/#Send"] { XCTAssertEqual(go(s, tapped: true), .outside, s); XCTAssertEqual(go(s), .refuse, s) }
+        for p in WorldPlace.allCases { XCTAssertEqual(go("https://parano1dworld.com/#" + p.rawValue, tapped: true), .app(p)); XCTAssertEqual(go("https://parano1dworld.com/#" + p.rawValue), .refuse, "only a tap opens it") }
+        XCTAssertEqual(go("https://x.com/intent/post?text=A%20night%20out", tapped: true), .share("A night out")); XCTAssertEqual(go("https://x.com/intent/post?text=A"), .refuse); XCTAssertEqual(go("https://x.com/intent/post", tapped: true), .outside)
+        for s in ["itms-apps://x", "tel:123", "sms:1", "mailto:a@b.c"] { XCTAssertEqual(go(s, tapped: true), .refuse, s) }
+        XCTAssertFalse(WorldPlace.allCases.contains { ["Staking", "Swap", "Market", "Names", "Gift"].contains($0.rawValue) })
         XCTAssertEqual(go("https://parano1dworld.com/connect.html", main: false), .allow); XCTAssertEqual(go("https://evil.com/", main: false), .refuse); XCTAssertEqual(go("http://parano1dworld.com/", main: false), .refuse)
         let link = "paramo1d://walletlink/p1wc1." + String(repeating: "A", count: 22) + "." + String(repeating: "B", count: 87)
         if WalletLinkProtocol.parse(link) != nil { XCTAssertEqual(go(link), .link(link)) }
@@ -310,5 +314,51 @@ import PDFKit
         XCTAssertEqual(groups.last?.choices.first { $0.value == .world }?.title, "Parano1d World"); XCTAssertEqual(WorldIcon.match(WalletTab.world.icon), "games")
         XCTAssertEqual(TabLayout.all(TabLayout.encoded(TabLayout.defaults), WalletTab.world.rawValue).last, .world); XCTAssertEqual(TabLayout.defaults, [.nfts, .giftCards, .chat], "nobody's tabs change by themselves")
         XCTAssertFalse(TabLayout.groups(without: [.nfts]) { $0 }.flatMap(\.choices).contains { $0.value == .nfts })
+    }
+
+    // MARK: build 169
+    private let salt = "0123456789abcdef0123456789abcdef"
+    /// The same bytes as the website's own file (kit 0149), worked out there on 1 Jan 2027.
+    func testPaymentDetailsHashMatchesTheWebsite() {
+        let pay = "o1" + String(repeating: "q", count: 56), z = "o1" + String(repeating: "p", count: 56)
+        let docs: [([String: Any], String)] = [
+            (["subnames": ["pay": pay, "Zed": z, "a10": "x", "a2": "y"], "email": "a@b.co", "description": "gm"], "4e8acc0a3c07786d389a650833ab6fe869fa65b8e877abd8e0ebd327f3dac4f8"),
+            (["primary": true, "splits": ["b": 40, "a": 60], "profile": ["private": false, "payPaused": true, "show": ["nfts"]] as [String: Any], "addresses": ["eth": "0xAbC"]], "46de9b93507f08ddccf130db260c5d88766f5d18aa2d60996d87e8dd67d9fc5d"),
+            ([:], "f7f17b1fb512750754fad8c7716e346c2b781bd45be646e1a71c51bdbd561ab2"),
+            (["chat": "paramo1d://contact/\u{e9}\"\\/\u{2028}\n\u{1}\u{7f}\u{1F600}", "email": NSNull()], "8c5118fd4e78d2b4f8267407281d1fd966711379abc9175ea04c5f6d1eeda251")]
+        for (doc, want) in docs { XCTAssertEqual(NameDetailsProof.hash(salt: salt, records: doc), want) }
+        XCTAssertNil(NameDetailsProof.hash(salt: "short", records: [:])); XCTAssertNil(NameDetailsProof.canonical(1.5))
+    }
+    /// A signature counts only for this name, this holder and exactly these details, and only when it is real.
+    func testASignedNameIsCheckedOnThisPhone() async throws {
+        let master = Data(repeating: 7, count: 32), holder = try await NativeCore.shared.address(master: master), other = try await NativeCore.shared.address(master: Data(repeating: 9, count: 32))
+        let doc: [String: Any] = ["subnames": ["pay": other], "email": "a@b.co", "description": "gm"], id = "abcdefghij12"
+        let hash = try XCTUnwrap(NameDetailsProof.hash(salt: salt, records: doc)), text = NameDetailsProof.message(name: "bcb", holder: holder, request: id, hash: hash)
+        let ask = try XCTUnwrap(NameDetailsProof.Ask(answer: ["id": id, "signMessage": text, "salt": salt], name: "bcb", holder: holder, records: doc))
+        XCTAssertTrue(ask.rows.contains { $0.value == other }, "where the money goes is shown whole")
+        XCTAssertNil(NameDetailsProof.Ask(answer: ["id": id, "signMessage": text, "salt": salt], name: "bcb", holder: holder, records: ["subnames": ["pay": holder]]), "other details than the ones asked for")
+        XCTAssertNil(NameDetailsProof.Ask(answer: ["id": id, "signMessage": text], name: "bcb", holder: holder, records: doc)); XCTAssertNil(NameDetailsProof.Ask(answer: ["id": "abcdefghij13", "signMessage": text, "salt": salt], name: "bcb", holder: holder, records: doc))
+        let made = try await NativeCore.shared.call(["op": "wallet_proof", "details": ["name": "bcb", "request": id, "hash": hash], "account_index": 0, "expected_address": holder], master: master)
+        XCTAssertEqual(made["message"] as? String, text)
+        let answer: [String: Any] = ["name": "bcb", "from": holder, "message": text, "salt": salt, "proof": ["pages_hex": made["pages_hex"]!, "intent_hex": made["intent_hex"]!]]
+        func ok(_ a: [String: Any], _ name: String = "bcb", _ h: String? = nil, _ r: [String: Any]? = nil) async -> Bool { await NameDetailsProof.holds(answer: a, name: name, holder: h ?? holder, records: r ?? doc) }
+        var good = await ok(answer); XCTAssertTrue(good)
+        good = await ok(answer, "bcb", nil, ["subnames": ["pay": holder], "email": "a@b.co"]); XCTAssertFalse(good, "the service shows another address than the one signed")
+        good = await ok(answer, "abc"); XCTAssertFalse(good); good = await ok(answer, "bcb", other); XCTAssertFalse(good)
+        var fake = answer; fake["proof"] = ["intent_hex": "00"]; good = await ok(fake); XCTAssertFalse(good, "said to be signed, but it isn't")
+        var hidden = answer; hidden["private"] = true; good = await ok(hidden); XCTAssertFalse(good)
+        XCTAssertTrue(try XCTUnwrap(NameRecordsProof(["txid": "", "kind": "signed", "from": holder, "height": 1] as [String: Any])).signed)
+        XCTAssertNil(NameRecordsProof(["txid": "", "from": holder] as [String: Any]), "no payment and no signature proves nothing")
+        good = await NameRecordsCheck.proofOK(NameRecordsProof(["txid": "", "kind": "signed", "from": holder] as [String: Any]), holder: holder, verifiedHeight: 9); XCTAssertFalse(good, "the payment check never passes a signed one")
+    }
+    /// A site's request is signed only when the phone can work out the hash itself.
+    func testASiteCantHideWhatIsSigned() async throws {
+        let me = try await NativeCore.shared.address(master: Data(repeating: 7, count: 32)), site = "https://parano1dworld.com", doc: [String: Any] = ["email": "a@b.co"]
+        let q: [String: Any] = ["address": me, "name": "bcb", "request": "abcdefghij12", "hash": NameDetailsProof.hash(salt: salt, records: doc)!, "records": doc, "salt": salt]
+        XCTAssertNotNil(NameDetailsProof.request([q], origin: site, wallet: me)); XCTAssertNil(NameDetailsProof.request([q], origin: "https://evil.com", wallet: me)); XCTAssertNil(NameDetailsProof.request([q], origin: site, wallet: "o1other"))
+        for (k, v) in [("hash", String(repeating: "a", count: 64)), ("records", ["email": "c@d.co"]), ("extra", 1), ("request", "abc")] as [(String, Any)] { var bad = q; bad[k] = v; XCTAssertNil(NameDetailsProof.request([bad], origin: site, wallet: me), k) }
+        var partial = q; partial["salt"] = nil; partial["partial"] = true; XCTAssertNil(NameDetailsProof.request([partial], origin: site, wallet: me), "its hash can't be checked here")
+        XCTAssertTrue(WalletLinkCenter.waitsForUnlock("p1w_signNameDetails"))
+        XCTAssertEqual(NameDetailsProof.outcome(status: 503, body: [:]), .payInstead); XCTAssertEqual(NameDetailsProof.outcome(status: 200, body: ["saved": true]), .saved); XCTAssertNotEqual(NameDetailsProof.outcome(status: 200, body: [:]), .saved)
     }
 }

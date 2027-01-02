@@ -11,7 +11,7 @@ import WebKit
     /// `app=ios` switches on the World's in-app rules (no staking, swapping or market). It must never be dropped.
     static let address = URL(string: "https://world.parano1dworld.com/?app=ios")!
     nonisolated static let host = "world.parano1dworld.com", site = "parano1dworld.com"
-    enum Step: Equatable { case allow, refuse, restart, link(String), outside(URL) }
+    enum Step: Equatable { case allow, refuse, restart, link(String), app(WorldPlace), share(String), outside }
     /// What a page load may do. Tested: every line here is a door.
     nonisolated static func step(_ url: URL?, mainFrame: Bool, tapped: Bool) -> Step {
         guard let url else { return .refuse }
@@ -22,7 +22,14 @@ import WebKit
             let app = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.filter { $0.name == "app" }.map { $0.value ?? "" } ?? []
             return app == ["ios"] ? .allow : .restart
         }
-        return secure && tapped ? .outside(url) : .refuse
+        // Owner, 1 Jan 19:38: "Make sure no external links thru out game". Nothing here opens a browser: our own site's
+        // pages that this app has too open as the app's screen, over the game, and everything else stays shut.
+        guard tapped, url.scheme == "https" || url.scheme == "http" else { return .refuse }
+        if secure, host == Self.site, url.path.isEmpty || url.path == "/", url.query == nil, let place = WorldPlace(rawValue: url.fragment ?? "") { return .app(place) }
+        // "Share on X" becomes the phone's own share menu, so the player picks where it goes and stays in the game.
+        if secure, host == "x.com" || host == "twitter.com", url.path == "/intent/post" || url.path == "/intent/tweet",
+           let text = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "text" })?.value, !text.isEmpty { return .share(String(text.prefix(280))) }
+        return .outside
     }
 
     @Published private(set) var loading = false
@@ -31,6 +38,29 @@ import WebKit
     /// The game's tab is the one on screen.
     @Published fileprivate(set) var inTab = false
     var isOpen: Bool { fullScreen || inTab }
+    /// One of the app's own screens, asked for by a tap in the game. It opens empty: nothing from the page is filled in.
+    @Published var place: WorldPlace?
+    /// A short line in the bar when something in the game points outside it.
+    @Published private(set) var note: String?
+    /// Gives a screen the app's shared objects. Set by the app's root.
+    var dress: ((AnyView) -> AnyView)?
+    private func visit(_ place: WorldPlace) {
+        guard web.window != nil, isOpen else { return }
+        guard WalletLinkCenter.shared.wallet?.locked == false, dress != nil else { say("Unlock your wallet to open this"); return }
+        self.place = place
+    }
+    private func share(_ text: String) {
+        guard isOpen, web.window != nil, let top = WalletLinkPresenter.top() else { return }
+        let sheet = UIActivityViewController(activityItems: [text, URL(string: "https://" + Self.host)!], applicationActivities: nil)
+        sheet.popoverPresentationController?.sourceView = web
+        sheet.popoverPresentationController?.sourceRect = CGRect(x: web.bounds.midX, y: web.bounds.midY, width: 1, height: 1)
+        top.present(sheet, animated: true)
+    }
+    private func say(_ text: String) {
+        guard web.window != nil else { return }
+        note = text
+        Task { try? await Task.sleep(for: .seconds(4)); if note == text { note = nil } }
+    }
     private var window: UIWindow?
     private weak var before: UIWindow?
     private var aside = false
@@ -72,7 +102,7 @@ import WebKit
     /// Something in the app needs the screen for good: a payment link, a gift card, a tapped notification, or Close.
     func close() {
         guard let window else { return }
-        self.window = nil; fullScreen = false; aside = false
+        self.window = nil; fullScreen = false; aside = false; place = nil
         web.removeFromSuperview()
         window.isHidden = true; window.rootViewController = nil
         (before ?? window.windowScene?.windows.first)?.makeKeyAndVisible(); before = nil
@@ -97,16 +127,21 @@ extension WorldGame: WKNavigationDelegate, WKUIDelegate {
         case .refuse: decisionHandler(.cancel)
         case .restart: decisionHandler(.cancel); reload()
         case .link(let text): decisionHandler(.cancel); ask(link: text)
-        case .outside(let url): decisionHandler(.cancel); UIApplication.shared.open(url)
+        case .app(let place): decisionHandler(.cancel); visit(place)
+        case .share(let text): decisionHandler(.cancel); share(text)
+        case .outside: decisionHandler(.cancel); say("That isn't in the game yet")
         }
     }
     /// Only the game the player is looking at may ask the wallet for something.
     private func ask(link: String) { if web.window != nil, isOpen { WalletLinkCenter.shared.open(link) } }
-    /// No second window ever opens inside the app. A Wallet Link is taken, a tapped web page opens in the browser.
+    /// No second window ever opens, in the app or in the browser.
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
-        switch Self.step(action.request.url, mainFrame: true, tapped: action.navigationType == .linkActivated) {
+        // Pages can't open a window by themselves here (see the settings above), so this always follows a touch.
+        switch Self.step(action.request.url, mainFrame: true, tapped: true) {
         case .link(let text): ask(link: text)
-        case .outside(let url): UIApplication.shared.open(url)
+        case .app(let place): visit(place)
+        case .share(let text): share(text)
+        case .outside: say("That isn't in the game yet")
         case .allow, .refuse, .restart: break
         }
         return nil
@@ -166,7 +201,7 @@ struct WorldScreen: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 18) {
-                Text("Parano1d World").font(Theme.subheadline.weight(.semibold)).foregroundStyle(.white)
+                Text(L10n.t(game.note ?? "Parano1d World")).font(Theme.subheadline.weight(.semibold)).foregroundStyle(game.note == nil ? Color.white : Theme.mint).lineLimit(1).minimumScaleFactor(0.8)
                 Spacer()
                 Button { game.reload() } label: { Image(systemName: "arrow.clockwise").frame(width: 44, height: 40) }.accessibilityLabel("Reload the game").disabled(offline)
                 if fullScreen { Button { game.close() } label: { Text("Close").fontWeight(.semibold).frame(minWidth: 44, minHeight: 40) } }
@@ -191,9 +226,49 @@ struct WorldScreen: View {
         .onChange(of: active) { _, on in if on { game.start() } }
         .onChange(of: tabActive) { _, on in if !fullScreen { game.inTab = on } }
         .onDisappear { if !fullScreen { game.inTab = false } }
+        .sheet(item: Binding(get: { game.fullScreen == fullScreen ? game.place : nil }, set: { if $0 == nil { game.place = nil } })) { place in
+            if let dress = game.dress { dress(AnyView(WorldPlaceScreen(place: place))) }
+        }
     }
     private func message(_ text: String, button: String?) -> some View {
         VStack(spacing: 16) { Text(L10n.t(text)).font(Theme.headline).foregroundStyle(.white).multilineTextAlignment(.center); if let button { Button(L10n.t(button)) { game.reload() }.buttonStyle(MintButtonStyle()).frame(maxWidth: 260) } }.padding(30)
+    }
+}
+
+/// The app's own screens that a tap in the game can open. The raw value is the page's name on our website.
+enum WorldPlace: String, CaseIterable, Identifiable {
+    case send = "Send", activity = "Activity", nfts = "NFTs", explorer = "Explorer"
+    var id: String { rawValue }
+}
+/// One of them, over the game. It goes away when the wallet locks, and shows nothing while the app isn't in front.
+struct WorldPlaceScreen: View {
+    let place: WorldPlace
+    @EnvironmentObject private var wallet: WalletState
+    @Environment(\.dismiss) private var dismiss
+    /// Not `scenePhase`: a window of our own isn't told it, and the screen would stay covered.
+    @State private var away = UIApplication.shared.applicationState == .background
+    var body: some View {
+        Group {
+            if wallet.locked { Color.black.ignoresSafeArea() }
+            else {
+                NavigationStack {
+                    Group {
+                        switch place {
+                        case .send: SendView(returnsHome: false)
+                        case .activity: ActivityView()
+                        case .nfts: CollectionsView()
+                        case .explorer: ExplorerLookupView()
+                        }
+                    }.toolbar { ToolbarItem(placement: .cancellationAction) { Button("Back to the game") { dismiss() } } }
+                }.environment(\.scenePhase, away ? .inactive : .active)
+            }
+        }
+        .overlay { if away { Theme.background.ignoresSafeArea().overlay(Brand()) } }
+        .background { WindowActivityObserver { wallet.touch() }.frame(width: 0, height: 0) }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in away = true }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in away = false }
+        .onAppear { if wallet.locked { dismiss() } }
+        .onChange(of: wallet.locked) { _, locked in if locked { dismiss() } }
     }
 }
 

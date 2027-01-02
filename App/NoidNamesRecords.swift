@@ -276,8 +276,12 @@ struct NameRecordsProof: Equatable {
     let txid: String
     let height: UInt64
     let from: String
+    /// Build 169: proved by the holder's signature instead of a payment; there is no transaction then.
+    let signed: Bool
     init?(_ raw: Any?) {
-        guard let d = raw as? [String: Any], let txid = (d["txid"] as? String)?.lowercased(), NameRecord.hex64(txid),
+        guard let d = raw as? [String: Any], let txid = (d["txid"] as? String)?.lowercased() else { return nil }
+        signed = d["kind"] as? String == "signed" && txid.isEmpty
+        guard signed || NameRecord.hex64(txid),
               let from = d["from"] as? String, AddressValidator.valid(from) else { return nil }
         self.txid = txid; self.from = from
         height = (d["height"] as? NSNumber)?.uint64Value ?? 0
@@ -330,8 +334,15 @@ extension NameResolver {
         if proofFrom == nil, displayFrom == nil { return true }
         return proofFrom == holder || displayFrom == holder
     }
+    /// The payment details in `records` are the holder's: by the payment above, or (build 169) by a signature over exactly
+    /// these details that this phone checks.
+    static func proved(_ proof: NameRecordsProof?, name: String, records: [String: Any], holder: String, verifiedHeight: UInt64) async -> Bool {
+        guard let proof, proof.from == holder else { return false }
+        return proof.signed ? await NameDetailsProof.holds(name: name, holder: holder, records: records)
+            : await proofOK(proof, holder: holder, verifiedHeight: verifiedHeight)
+    }
     static func proofOK(_ proof: NameRecordsProof?, holder: String, verifiedHeight: UInt64) async -> Bool {
-        guard let proof, proof.from == holder,
+        guard let proof, !proof.signed, proof.from == holder,
               let body = await ExplorerClient.shared.transactionBody(proof.txid), let tx = body["tx"] as? [String: Any],
               tx["inputOwner"] as? String == holder,
               let height = (tx["height"] as? NSNumber)?.uint64Value, height > 0, height <= verifiedHeight else { return false }
@@ -368,7 +379,15 @@ extension NameCheck {
         guard body["subname"] as? Bool == true, body["parent"] as? String == parentName, body["label"] as? String == label,
               body["holder"] as? String == parent.address,
               let target = body["target"] as? String, AddressValidator.valid(target) else { throw Problem.notHeld }
-        guard await NameRecordsCheck.proofOK(NameRecordsProof(body["records_proof"]), holder: parent.address, verifiedHeight: parent.height) else { throw Problem.notHeld }
+        let proof = NameRecordsProof(body["records_proof"])
+        if proof?.signed == true {
+            // The signature covers the parent's own details, so this subname must be in them, paying this very address.
+            guard let whole = try? await NameResolver.shared.body(parentName), whole["holder"] as? String == parent.address,
+                  let records = whole["records"] as? [String: Any], (records["subnames"] as? [String: Any])?[label] as? String == target,
+                  await NameRecordsCheck.proved(NameRecordsProof(whole["records_proof"]), name: parentName, records: records, holder: parent.address, verifiedHeight: parent.height) else { throw Problem.notHeld }
+        } else {
+            guard await NameRecordsCheck.proofOK(proof, holder: parent.address, verifiedHeight: parent.height) else { throw Problem.notHeld }
+        }
         var fields: [String: Any] = ["name": label + "." + parentName, "holder": target, "metadata_hash": parent.record.metadataHash,
                                      "collection_id": parent.record.collectionID, "serial": parent.record.serial,
                                      "since_height": NSNumber(value: parent.record.sinceHeight)]
@@ -393,6 +412,8 @@ struct NameProfileView: View {
     /// holder, by a checked proof payment or by a free save their approved device signed.
     @State private var displayOK = false
     @State private var proofTx: String?
+    /// Build 169: the payment details are proved by the holder's signature.
+    @State private var signed = false
     @State private var avatarItem: NativeItem?
     /// Build 138: the Showcase NFTs the holder still holds, re-checked on this phone.
     @State private var showcase: [NativeItem] = []
@@ -541,7 +562,9 @@ struct NameProfileView: View {
                     } header: { Text("Subnames") } footer: { Text(L10n.f("Set by @%@. Each one pays the address shown.", v.record.name)) }.themedRow()
                 }
                 Section {
-                    if proved, let proofTx {
+                    if proved, signed {
+                        Label("Payment details signed by the holder's wallet", systemImage: "checkmark.shield").font(Theme.caption)
+                    } else if proved, let proofTx {
                         Label("Payment details proved by a payment from the holder's wallet", systemImage: "checkmark.shield").font(Theme.caption)
                         Text(proofTx).font(.caption2.monospaced()).foregroundStyle(Theme.secondary).textSelection(.enabled)
                     } else if !records.isEmpty {
@@ -561,7 +584,7 @@ struct NameProfileView: View {
         .onChange(of: editingPrimary) { _, on in if on { editing = true } }
         .onChange(of: editing) { _, open in if !open { editingPrimary = false; Task { await load() } } }
         .sheet(isPresented: $verifying) {
-            if let v = verified { NavigationStack { VerifyProfileSheet(name: v.record.name, holder: v.address, serial: v.record.serial, proofTx: proofTx, proved: proved, avatar: records.avatar).sheetDone() } }
+            if let v = verified { NavigationStack { VerifyProfileSheet(name: v.record.name, holder: v.address, serial: v.record.serial, proofTx: proofTx, proved: proved, signed: signed, avatar: records.avatar).sheetDone() } }
         }
         .sheet(isPresented: $messaging) {
             if let chatInvitation { NavigationStack { MessagingView(initialInvitation: chatInvitation).sheetDone() } }
@@ -604,7 +627,7 @@ struct NameProfileView: View {
     }
     /// Holding badges come from this phone's verified node; mining and staking from the explorer (display only).
     private func loadBadges(_ v: VerifiedName) async {
-        var f = NameBadges.Facts(name: v.record.name, proved: proved)
+        var f = NameBadges.Facts(name: v.record.name, proved: proved, signed: signed)
         if let held = try? await live.localHoldings(owner: v.address) {
             let mine = held.items.filter { $0.type == "nft" && $0.text("owner") == v.address }
             f.nameSerials = mine.filter { $0.collection.lowercased() == NameCheck.officialCollectionID }.compactMap { UInt64($0.text("serial")) }
@@ -652,10 +675,11 @@ struct NameProfileView: View {
             let mine = NameRecordsCheck.showsRecords(proofFrom: proof?.from, displayFrom: savedBy, holder: v.address)
             records = mine ? NameRecordSet(body["records"] as? [String: Any] ?? [:]) : NameRecordSet([:])
             var proofOK = false
-            if !records.isEmpty { proofOK = await NameRecordsCheck.proofOK(proof, holder: v.address, verifiedHeight: v.height) }
+            if !records.isEmpty { proofOK = await NameRecordsCheck.proved(proof, name: v.record.name, records: body["records"] as? [String: Any] ?? [:], holder: v.address, verifiedHeight: v.height) }
             proved = proofOK
             displayOK = proofOK || (mine && savedBy == v.address)
-            proofTx = proved ? proof?.txid : nil
+            signed = proved && proof?.signed == true
+            proofTx = proved && !signed ? proof?.txid : nil
             // "Message @name" only for a signed invitation whose address is the holder's.
             if proved, let chat = records.chat, let contact = try? await ConnectedContact.inspect(chat), contact.address == v.address { chatInvitation = chat }
             stats = wallet.offlineMode ? nil : await ProfileStats.load(v.record.name, holder: v.address)
@@ -771,6 +795,9 @@ struct NameRecordsEditor: View {
     @State private var problem: String?
     @State private var sending = false
     @State private var proof: (id: String, payTo: String, amount: String)?
+    /// Build 169: the free way. Checked on this phone and shown line by line before it is signed.
+    @State private var signing: NameDetailsProof.Ask?
+    @State private var unpaid: (id: String, payTo: String, amount: String)?
     /// Build 148: the last save needed no payment.
     @State private var savedFree = false
     @State private var status: String?
@@ -840,7 +867,18 @@ struct NameRecordsEditor: View {
                 } header: { Text("Badges") } footer: { Text("Badges you have now. Each shows on your profile while you still meet it.") }.themedRow()
             }
             if let problem { Text(problem).foregroundStyle(.orange).themedRow() }
-            if let proof {
+            if let signing {
+                Section {
+                    NameDetailsRows(rows: signing.rows)
+                    Button { Task { await signNow(signing) } } label: { Text(sending ? "Signing…" : "Sign and save · free").frame(maxWidth: .infinity) }
+                        .buttonStyle(MintButtonStyle()).disabled(sending || holder != wallet.address)
+                    if let unpaid { Button("Use the 0.01 NOID proof instead") { self.signing = nil; proof = unpaid }.disabled(sending) }
+                    Button("Change something") { self.signing = nil; self.unpaid = nil }.disabled(sending)
+                } header: { Text("You are signing") } footer: {
+                    Text(signing.rows.contains { $0.value.hasPrefix("o1") } ? "Your wallet signs these details. Nothing is sent and nothing goes on the chain. App versions before build 169 can't pay a subname saved this way until they are updated."
+                         : "Your wallet signs these details. Nothing is sent and nothing goes on the chain.")
+                }.themedRow()
+            } else if let proof {
                 Section {
                     Text(L10n.f("To save, send exactly %@ NOID from this wallet. It proves you hold @%@; the records apply once it's in a block.", proof.amount, name))
                         .font(Theme.caption)
@@ -856,7 +894,7 @@ struct NameRecordsEditor: View {
                         .buttonStyle(MintButtonStyle()).disabled(sending || holder != wallet.address)
                     if savedFree { Label("Saved. No payment was needed.", systemImage: "checkmark.circle.fill").font(Theme.caption).foregroundStyle(Theme.mint) }
                 } footer: {
-                    Text("Changes to what your profile shows save without a payment once this phone is approved for your wallet. Payment addresses, your primary name, e-mail and the chat invitation still need the 0.01 NOID proof.")
+                    Text("Changes to what your profile shows save without a payment once this phone is approved for your wallet. Payment addresses, your primary name, e-mail and the chat invitation need your wallet's signature, which is free, or the 0.01 NOID proof.")
                 }.themedRow()
             }
         }
@@ -1000,7 +1038,20 @@ struct NameRecordsEditor: View {
               let micro = UInt64(amountText), (10_000...19_999).contains(micro), let shown = Amounts.format(amountText) else {
             problem = L10n.t("The names service's answer couldn't be checked. Nothing was sent."); return
         }
-        proof = (id, payTo, shown)
+        if let ask = NameDetailsProof.Ask(answer: req, name: name, holder: holder, records: payload) { signing = ask; unpaid = (id, payTo, shown) }
+        else { proof = (id, payTo, shown) }
+    }
+    private func signNow(_ ask: NameDetailsProof.Ask) async {
+        guard !sending else { return }
+        sending = true; problem = nil; defer { sending = false }
+        do {
+            switch try await NameDetailsProof.sign(ask, wallet: wallet) {
+            case .saved: signing = nil; unpaid = nil; savedFree = true
+            case .payInstead: signing = nil; proof = unpaid
+            case .failed(let text): signing = nil; unpaid = nil; problem = L10n.t(text)
+            }
+        } catch is CancellationError { return }
+        catch { problem = error.localizedDescription }
     }
     private func checkStatus(_ id: String) async {
         guard let encoded = id.addingPercentEncoding(withAllowedCharacters: .alphanumerics.union(CharacterSet(charactersIn: "-_"))),
@@ -1024,12 +1075,12 @@ enum NameRecordsAnswer {
 }
 
 extension NameResolver {
-    func json(_ url: URL) async throws -> [String: Any] {
+    func json(_ url: URL, limit: Int = 128 * 1024) async throws -> [String: Any] {
         guard !NodeEndpoints.paranoid, !ParanoidNetwork.blocked(url) else { throw Failure.blocked }
         var request = URLRequest(url: url); request.timeoutInterval = 10; request.cachePolicy = .reloadIgnoringLocalCacheData
         let session = URLSession(configuration: .ephemeral, delegate: RejectRedirects(), delegateQueue: nil)
         guard let (data, response) = try? await session.data(for: request), (response as? HTTPURLResponse)?.statusCode == 200,
-              data.count < 128 * 1024, let body = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw Failure.unavailable }
+              data.count < limit, let body = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw Failure.unavailable }
         return body
     }
 }

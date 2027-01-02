@@ -21,6 +21,8 @@ enum NameBadges {
     struct Facts {
         var name = ""
         var proved = false
+        /// Build 169: proved by a signature, not a payment.
+        var signed = false
         /// Parano1d Names serials this wallet holds (the profile's own name included).
         var nameSerials: [UInt64] = []
         /// No One serials this wallet holds.
@@ -46,7 +48,7 @@ enum NameBadges {
         let tier = NameRules.tier(f.name)
         if tier == "Legendary" { out.append(NameBadge(id: "legendary", category: "tier", label: "Legendary", icon: "crown.fill")) }
         else if tier == "Epic" { out.append(NameBadge(id: "epic", category: "tier", label: "Epic", icon: "crown")) }
-        if f.proved { out.append(NameBadge(id: "proved", category: "proved", label: "Verified", icon: "checkmark.shield")) }
+        if f.proved { out.append(NameBadge(id: "proved", category: f.signed ? "signed" : "proved", label: "Verified", icon: "checkmark.shield")) }
         if let low = f.nameSerials.min() {
             if low == 1 { out.append(NameBadge(id: "first-1", category: "first", label: "@name #1", icon: "1.circle.fill")) }
             else if low <= 10 { out.append(NameBadge(id: "first-10", category: "first", label: "First 10 @names", icon: "1.circle")) }
