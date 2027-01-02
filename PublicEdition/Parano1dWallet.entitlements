@@ -8,6 +8,7 @@
 	<array>
 		<string>applinks:parano1dworld.com</string>
 		<string>applinks:go.parano1dworld.com</string>
+		<string>webcredentials:world.parano1dworld.com</string>
 	</array>
 	<!-- Shared with the Home Screen and Lock Screen widgets: a small balance and mining summary only. -->
 	<key>com.apple.security.application-groups</key>

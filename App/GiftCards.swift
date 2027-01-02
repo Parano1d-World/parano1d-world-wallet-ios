@@ -394,11 +394,9 @@ struct GiftThemePicker: View {
             HStack {
                 Text("DESIGN").font(Theme.caption).tracking(1.4).foregroundStyle(Theme.secondary)
                 Spacer()
-                Picker("Card design", selection: $design) {
-                    ForEach(GiftCardDesign.Group.allCases) { g in
-                        Section(g.rawValue) { ForEach(GiftCardDesign.inGroup(g)) { Text($0.title).tag($0) } }
-                    }
-                }.pickerStyle(.menu).tint(Theme.mint).accessibilityIdentifier("giftcards.design")
+                ChoiceRow(title: "Card design", selection: $design, groups: GiftCardDesign.Group.allCases.map { g in
+                    ChoiceGroup(title: g.rawValue, choices: GiftCardDesign.inGroup(g).map { Choice(value: $0, title: $0.title) })
+                }, compact: true).accessibilityIdentifier("giftcards.design")
             }
             Text("OR TAP A SAMPLE").font(Theme.caption2).tracking(1.2).foregroundStyle(Theme.secondary)
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 96), spacing: 8)], spacing: 8) {

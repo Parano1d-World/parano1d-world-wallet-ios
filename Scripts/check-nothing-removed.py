@@ -17,6 +17,7 @@ KINDS = ["Button", "PasteButton", "ShareLink", "Menu", "Toggle", "Picker", "Navi
          "TextEditor", "Stepper", "Slider", "DisclosureGroup", "PhotosPicker", "DatePicker", "ColorPicker"]
 STRING = r'"((?:[^"\\\n]|\\.)*)"'
 RULES = [("control", re.compile(r"(?<![\w.])(" + "|".join(KINDS) + r")\s*(?:\(\s*(?:" + STRING + r")?|\{)"))]
+LISTS = re.compile(r"(?<![\w.])(?:ChoiceRow|ChoiceList)\(\s*title:\s*(?:" + STRING + r")?")
 WORDS = [("spoken label", re.compile(r"\.accessibilityLabel\(\s*" + STRING)), ("icon", re.compile(r"(?:systemImage|systemName):\s*" + STRING)),
          ("menu tag", re.compile(r"\.(swipeActions|contextMenu|refreshable|onLongPressGesture|fileImporter|searchable)\b"))]
 SETTING = re.compile(r"@(?:AppStorage|SceneStorage)\(([^)]*)\)[^=\n]*?\bvar\s+(\w+)[^=\n]*=\s*([^\n;/{]+)")
@@ -31,6 +32,8 @@ def read(root):
                 text = re.sub(r"(?m)^\s*//.*$", "", text)
                 for _, rule in RULES:
                     for m in rule.finditer(text): found[f"{m.group(1)}: {m.group(2) or '(drawn)'}"] += 1
+                # Build 168: a long list opens as ChoiceRow or ChoiceList instead of a system menu. Same control, same name.
+                for m in LISTS.finditer(text): found[f"Picker: {m.group(1) or '(drawn)'}"] += 1
                 for kind, rule in WORDS:
                     for m in rule.finditer(text): found[f"{kind}: {m.group(1)}"] += 1
                 for m in SETTING.finditer(text): found[f"setting: {name} {m.group(1).strip()} starts as {m.group(3).strip()}"] += 1

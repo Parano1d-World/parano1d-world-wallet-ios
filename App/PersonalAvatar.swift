@@ -130,6 +130,15 @@ struct AvatarSettingsView: View {
         _symbol = AppStorage(wrappedValue: "person.fill", "profile.avatar.symbol." + root)
         _color = AppStorage(wrappedValue: "Green", "profile.avatar.color." + root)
     }
+    private var nftChoices:[Choice<String>] {
+        var list=[Choice(value:"",title:"Select an NFT")],seen:Set<String>=[""]
+        for item in ownedNFTs {
+            let key=AvatarNFTInventory.key(item,owner:wallet.address)
+            guard seen.insert(key).inserted else {continue}
+            list.append(Choice(value:key,title:nftLabel(item)+(item.text("seller") == wallet.address && item.text("owner") != wallet.address ? " · Listed" : "")))
+        }
+        return list
+    }
     private func nftLabel(_ item:NativeItem)->String {
         let names=(try? JSONDecoder().decode([String:String].self,from:UserDefaults.standard.data(forKey:"nft.collectionNames.v1") ?? Data())) ?? [:]
         return CollectionPresentation.name(id:item.collection,collections:data.collections,names:names) + " · #" + item.text("serial")
@@ -158,7 +167,7 @@ struct AvatarSettingsView: View {
                         .onChange(of:monogram){_,value in let clean=String(value.filter{$0.isLetter || $0.isNumber}.uppercased().prefix(3));if clean != value {monogram=clean}}
                 }
                 if mode == "symbol" || mode == "legacy" {
-                    Picker("Symbol",selection:$symbol){ForEach(Self.symbols,id:\.self){value in Label(value,systemImage:value).tag(value)}}
+                    ChoiceRow(title:"Symbol",selection:$symbol,groups:[ChoiceGroup(title:"",choices:Self.symbols.map {Choice(value:$0,title:$0,symbol:$0)})],fallback:symbol)
                     NavigationLink("Create a character avatar"){CharacterAvatarEditor(root:root)}
                 }
                 if mode != "nft" && mode != "character" {
@@ -177,15 +186,7 @@ struct AvatarSettingsView: View {
                     data.refresh(owner:wallet.address,offline:wallet.offlineMode,force:true)
                 }.disabled(data.refreshing || wallet.offlineMode)
                 if let issue=data.error {Text(L10n.t(issue)).font(Theme.footnote).foregroundStyle(.orange)}
-                Picker("Owned NFT", selection:$nft) {
-                    Text("Select an NFT").tag("")
-                    if !nft.isEmpty && !ownedNFTs.contains(where:{AvatarNFTInventory.key($0,owner:wallet.address)==nft}) {
-                        Text("Previous selection · ownership unavailable").tag(nft)
-                    }
-                    ForEach(ownedNFTs,id:\.nftDisplayID) {item in
-                        Text(nftLabel(item) + (item.text("seller") == wallet.address && item.text("owner") != wallet.address ? " · Listed" : "")).tag(AvatarNFTInventory.key(item,owner:wallet.address))
-                    }
-                }.pickerStyle(.menu)
+                ChoiceRow(title:"Owned NFT",selection:$nft,groups:[ChoiceGroup(title:"",choices:nftChoices)],fallback:"Previous selection · ownership unavailable")
             }.themedRow()
             }
             Section {

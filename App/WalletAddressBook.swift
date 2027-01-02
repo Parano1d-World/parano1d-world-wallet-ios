@@ -25,6 +25,7 @@ struct SavedWalletAddress: Codable, Identifiable {
 }
 enum ContactIcon {
     static let choices:[(String,String)]=[("initials","Name initials"),("person.fill","Person"),("man","Man"),("woman","Woman"),("cpu.fill","GPU / miner"),("laptopcomputer","Laptop"),("desktopcomputer","Desktop"),("iphone","Phone"),("globe","Website"),("gamecontroller.fill","Controller"),("building.2.fill","Business"),("house.fill","Home")]
+    static var groups:[ChoiceGroup<String>] {[ChoiceGroup(title:"",choices:choices.map {Choice(value:$0.0,title:$0.1)})]}
     static func valid(_ value:String)->Bool {choices.contains{$0.0==value}}
 }
 struct SavedContactCategory:Codable,Identifiable {
@@ -130,16 +131,8 @@ struct SaveWalletAddressView: View {
                 Section("Full receiving address") { Text(address).font(Theme.footnote).textSelection(.enabled) }.themedRow()
                 TextField("Name",text:$name)
                 Toggle("Favorite",isOn:$favorite)
-                Picker("Contact icon",selection:$icon) {
-                    ForEach(ContactIcon.choices.indices,id:\.self) {index in
-                        let value=ContactIcon.choices[index]
-                        Text(value.1).tag(value.0)
-                    }
-                }
-                Picker("Category",selection:$category) {
-                    Text("None").tag("")
-                    ForEach(categories) {value in Text(value.name).tag(value.name)}
-                }
+                ChoiceRow(title:"Contact icon",selection:$icon,groups:ContactIcon.groups)
+                ChoiceRow(title:"Category",selection:$category,groups:[ChoiceGroup(title:"",choices:[Choice(value:"",title:"None")]+categories.map {Choice(value:$0.name,title:$0.name)})],fallback:category)
                 NavigationLink("Manage categories") {ContactCategoryEditor()}
                 Text("Saved on this phone. A name doesn't prove who owns the address.").font(Theme.footnote)
                 if let error {Text(L10n.t(error)).foregroundStyle(.orange)}
@@ -287,6 +280,7 @@ struct ContactCategoryEditor:View {
     @State private var renaming:SavedContactCategory?
     @State private var renameDraft=""
     @State private var deleting:SavedContactCategory?
+    @State private var iconFor:SavedContactCategory?
     private var root:String {wallet.accounts.first(where:{$0.index==0})?.address ?? wallet.address}
     var body:some View {
         Form {
@@ -299,12 +293,7 @@ struct ContactCategoryEditor:View {
                         Spacer()
                         // Owner, 18 Dec: "Edit icon doesn't work". It now opens the icon list and saves the choice at once.
                         Menu {
-                            Picker("Icon",selection:Binding(get:{value.icon},set:{choice in setIcon(value,choice)})) {
-                                ForEach(ContactIcon.choices.indices,id:\.self) {index in
-                                    let choice=ContactIcon.choices[index]
-                                    Text(choice.1).tag(choice.0)
-                                }
-                            }
+                            Button("Icon") {iconFor=value}
                             Button("Rename") {renameDraft=value.name;renaming=value}
                             Button("Delete",role:.destructive) {deleting=value}
                         } label: {Text("Edit").font(Theme.subheadline.weight(.semibold))}
@@ -320,18 +309,14 @@ struct ContactCategoryEditor:View {
             .themedRow()
             Section("New category") {
                 TextField("Name",text:$name)
-                Picker("Icon",selection:$icon) {
-                    ForEach(ContactIcon.choices.indices,id:\.self) {index in
-                        let choice=ContactIcon.choices[index]
-                        Text(choice.1).tag(choice.0)
-                    }
-                }
+                ChoiceRow(title:"Icon",selection:$icon,groups:ContactIcon.groups)
                 Button("Save category") {create()}
                     .disabled(name.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
             }.themedRow()
             if let error {Text(error).foregroundStyle(.orange)}
         }.navigationTitle("Contact categories").task(id:root){values=(try? await WalletAddressBook.shared.categories(root:root)) ?? []}
             .scrollContentBackground(.hidden).background(AmbientBackground())
+            .sheet(item:$iconFor) {value in ChoiceList(title:"Icon",groups:ContactIcon.groups,selected:value.icon) {setIcon(value,$0);iconFor=nil} cancel:{iconFor=nil}}
             .alert("Rename category",isPresented:Binding(get:{renaming != nil},set:{if !$0 {renaming=nil}})) {
                 TextField("Name",text:$renameDraft)
                 Button("Cancel",role:.cancel) {renaming=nil}

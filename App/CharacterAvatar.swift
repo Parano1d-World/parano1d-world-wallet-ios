@@ -671,7 +671,7 @@ struct CharacterAvatarEditor: View {
         })
     }
     private func option(_ title:String,_ key:WritableKeyPath<CharacterAvatarConfiguration,String>,_ values:[String]) -> some View {
-        Picker(L10n.t(title),selection:selection(key)) {ForEach(values,id:\.self) {Text(L10n.t($0)).tag($0)}}
+        ChoiceRow(title:title,selection:selection(key),groups:[ChoiceGroup(title:"",choices:values.map {Choice(value:$0,title:$0)})],fallback:selection(key).wrappedValue)
     }
     private var rendering:Binding<String> {
         Binding(get:{configuration.isPixel ? "Pixel" : "Vector"},set:{value in

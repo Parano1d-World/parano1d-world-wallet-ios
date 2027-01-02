@@ -5085,3 +5085,7 @@
 "Turn off vault alerts" = "關閉保險庫提醒";
 "Sent. It should arrive in a few seconds." = "已傳送，應在幾秒內收到。";
 "The test alert couldn't be sent. Try again in a minute." = "無法傳送測試提醒。請一分鐘後重試。";
+"World" = "World";
+"Reload the game" = "重新載入遊戲";
+"Full screen" = "全屏";
+"The game couldn't load. Check your connection." = "遊戲無法載入。請檢查你的網路連線。";

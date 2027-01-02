@@ -220,6 +220,7 @@ struct RootView: View {
                                 case .send: SendView()
                                 case .receive: ReceiveView()
                                 case .vault: GuardianView()
+                                case .world: WorldScreen()
                                 default: PublicEcosystemView()
                                 }
                             }

@@ -5085,3 +5085,7 @@
 "Turn off vault alerts" = "Desactivar los avisos de bóveda";
 "Sent. It should arrive in a few seconds." = "Enviado. Debería llegar en unos segundos.";
 "The test alert couldn't be sent. Try again in a minute." = "No se pudo enviar el aviso de prueba. Inténtalo de nuevo en un minuto.";
+"World" = "World";
+"Reload the game" = "Recargar el juego";
+"Full screen" = "Pantalla completa";
+"The game couldn't load. Check your connection." = "No se pudo cargar el juego. Revisa tu conexión.";

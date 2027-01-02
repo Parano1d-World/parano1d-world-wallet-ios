@@ -137,10 +137,16 @@ import PDFKit
     func testTheWorldOpensAboveTheAppAndGivesTheScreenBack() async throws {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let windows = scene.windows.count
+        // Other tests switch Offline mode on. The game opens only while it is off.
+        let d = UserDefaults.standard, was = d.object(forKey: "offlineMode"); d.set(false, forKey: "offlineMode"); defer { d.set(was, forKey: "offlineMode") }
+        func settled(_ done: () -> Bool) async throws { for _ in 0..<40 where !done() { try await Task.sleep(for: .milliseconds(250)) } }
         WorldGame.shared.open(); XCTAssertTrue(WorldGame.shared.isOpen); XCTAssertEqual(scene.windows.count, windows + 1)
         try await Task.sleep(for: .seconds(1))
         let game = try XCTUnwrap(scene.windows.max { $0.windowLevel < $1.windowLevel })
-        XCTAssertNotNil(game.rootViewController?.presentedViewController)
+        try await settled { WorldGame.shared.web.window === game }
+        XCTAssertTrue(WorldGame.shared.web.window === game, "the game itself is on screen, in the app; offline: \(d.bool(forKey: "offlineMode"))")
+        d.set(true, forKey: "offlineMode"); try await settled { WorldGame.shared.web.window == nil }
+        XCTAssertNil(WorldGame.shared.web.window, "Offline mode takes the game off the screen"); d.set(false, forKey: "offlineMode")
         WorldGame.shared.makeRoom(locked: true, waiting: false); XCTAssertFalse(game.isHidden, "locking alone never closes the game")
         WorldGame.shared.makeRoom(locked: true, waiting: true); XCTAssertTrue(game.isHidden, "a waiting question shows the lock screen")
         WorldGame.shared.makeRoom(locked: false, waiting: true); XCTAssertTrue(game.isHidden)
@@ -282,5 +288,27 @@ import PDFKit
         try store.change(v.id) { $0.pending = GuardianPending(action: "announce", to: "o1x", amount: "1", txid: txid, intent: "00", height: 450_101, next: r["next_opening"] as? String) }
         list = await store.watchList(); XCTAssertEqual(list, [.init(address: v.address, since: 450_100, mine: txid), .init(address: try XCTUnwrap(r["next_vault"] as? String), since: 450_100, mine: nil)])
         try store.change(v.id) { $0.closed = true }; list = await store.watchList(); XCTAssertTrue(list.isEmpty)
+    }
+
+    // MARK: build 168
+    /// The game stays on its own site, keeps its in-app rules and gets no second window.
+    func testTheGameCantLeaveItsSiteOrDropItsRules() {
+        func go(_ s: String, main: Bool = true, tapped: Bool = false) -> WorldGame.Step { WorldGame.step(URL(string: s), mainFrame: main, tapped: tapped) }
+        XCTAssertEqual(go("https://world.parano1dworld.com/?app=ios"), .allow); XCTAssertEqual(go("https://world.parano1dworld.com/?app=ios#home"), .allow)
+        for s in ["https://world.parano1dworld.com/", "https://world.parano1dworld.com/?app=web", "https://world.parano1dworld.com/?app=ios&app=web"] { XCTAssertEqual(go(s), .restart, s) }
+        for s in ["http://world.parano1dworld.com/?app=ios", "https://world.parano1dworld.com.evil.com/?app=ios", "https://a@world.parano1dworld.com/?app=ios", "https://world.parano1dworld.com:8443/?app=ios", "https://parano1dworld.com/", "file:///etc/passwd", "javascript:alert(1)", "paramo1d://pay?to=o1x&amount=5", "data:text/html,x"] { XCTAssertEqual(go(s), .refuse, s) }
+        XCTAssertEqual(go("https://x.com/a", tapped: true), .outside(URL(string: "https://x.com/a")!)); XCTAssertEqual(go("itms-apps://x", tapped: true), .refuse)
+        XCTAssertEqual(go("https://parano1dworld.com/connect.html", main: false), .allow); XCTAssertEqual(go("https://evil.com/", main: false), .refuse); XCTAssertEqual(go("http://parano1dworld.com/", main: false), .refuse)
+        let link = "paramo1d://walletlink/p1wc1." + String(repeating: "A", count: 22) + "." + String(repeating: "B", count: 87)
+        if WalletLinkProtocol.parse(link) != nil { XCTAssertEqual(go(link), .link(link)) }
+        XCTAssertTrue(WorldGame.shared.web.configuration.userContentController.userScripts.isEmpty, "no code of ours is offered to the page")
+    }
+    /// Every tab can be chosen, the World among them, and each list names a choice once.
+    func testTheWorldCanBeATabAndEveryChoiceIsListedOnce() {
+        let groups = TabLayout.groups { $0 }, all = groups.flatMap(\.choices).map(\.value)
+        XCTAssertEqual(Set(all), Set(TabLayout.offered)); XCTAssertEqual(all.count, TabLayout.offered.count)
+        XCTAssertEqual(groups.last?.choices.first { $0.value == .world }?.title, "Parano1d World"); XCTAssertEqual(WorldIcon.match(WalletTab.world.icon), "games")
+        XCTAssertEqual(TabLayout.all(TabLayout.encoded(TabLayout.defaults), WalletTab.world.rawValue).last, .world); XCTAssertEqual(TabLayout.defaults, [.nfts, .giftCards, .chat], "nobody's tabs change by themselves")
+        XCTAssertFalse(TabLayout.groups(without: [.nfts]) { $0 }.flatMap(\.choices).contains { $0.value == .nfts })
     }
 }

@@ -1,13 +1,13 @@
 import SwiftUI
 
 enum WalletTab: String, CaseIterable, Identifiable {
-    case chat, nfts, ecosystem, mining, giftCards, social, receipts, explorer, contacts, walletLink, send, receive, vault
+    case chat, nfts, ecosystem, mining, giftCards, social, receipts, explorer, contacts, walletLink, send, receive, vault, world
     var id: String { rawValue }
     var title: String {
-        switch self { case .nfts: "NFTs"; case .chat: "Chat"; case .ecosystem: "Ecosystem"; case .mining: "Mining"; case .giftCards: "Gift Cards"; case .social: "Social"; case .receipts: "Receipts"; case .explorer: "Explorer"; case .contacts: "Contacts"; case .walletLink: "Wallet Link"; case .send: "Send"; case .receive: "Receive"; case .vault: "Vault" }
+        switch self { case .nfts: "NFTs"; case .chat: "Chat"; case .ecosystem: "Ecosystem"; case .mining: "Mining"; case .giftCards: "Gift Cards"; case .social: "Social"; case .receipts: "Receipts"; case .explorer: "Explorer"; case .contacts: "Contacts"; case .walletLink: "Wallet Link"; case .send: "Send"; case .receive: "Receive"; case .vault: "Vault"; case .world: "World" }
     }
     var icon: String {
-        switch self { case .nfts: "square.3.layers.3d"; case .chat: "bubble.left"; case .ecosystem: "safari"; case .mining: "pickaxe"; case .giftCards: "gift"; case .social: "person.3"; case .receipts: "checkmark.seal"; case .explorer: "magnifyingglass"; case .contacts: "person.2"; case .walletLink: "link"; case .send: "arrow.up.right"; case .receive: "arrow.down.left"; case .vault: "lock.shield" }
+        switch self { case .nfts: "square.3.layers.3d"; case .chat: "bubble.left"; case .ecosystem: "safari"; case .mining: "pickaxe"; case .giftCards: "gift"; case .social: "person.3"; case .receipts: "checkmark.seal"; case .explorer: "magnifyingglass"; case .contacts: "person.2"; case .walletLink: "link"; case .send: "arrow.up.right"; case .receive: "arrow.down.left"; case .vault: "lock.shield"; case .world: "gamecontroller" }
     }
 }
 
@@ -16,7 +16,7 @@ struct TabLayout {
     /// Public-edition tabs: gallery, private chat and links by default; Mining or Gift Cards can replace any of them.
     /// Owner, 1 Dec: NFTs, Gift Cards, Chat by default (Gift Cards over Mining: most people won't mine).
     static let defaults: [WalletTab] = [.nfts, .giftCards, .chat]
-    static let choices: [WalletTab] = [.nfts, .chat, .ecosystem, .mining, .giftCards, .social, .receipts, .explorer, .contacts, .walletLink, .send, .receive, .vault]
+    static let choices: [WalletTab] = [.nfts, .chat, .world, .ecosystem, .mining, .giftCards, .social, .receipts, .explorer, .contacts, .walletLink, .send, .receive, .vault]
     /// A saved layout is used only when all three slots are distinct public choices; otherwise the defaults.
     static func read(_ raw: String) -> [WalletTab] {
         let saved = raw.split(separator: ",", omittingEmptySubsequences: false).compactMap { WalletTab(rawValue: String($0)) }
@@ -46,14 +46,10 @@ struct PublicTabChoice: View {
     @AppStorage(TabLayout.storageKey) private var raw = TabLayout.encoded(TabLayout.defaults)
     var body: some View {
         ForEach(0..<3, id: \.self) { slot in
-            Picker("Tab \(slot + 2)", selection: Binding(
+            ChoiceRow(title: "Tab \(slot + 2)", selection: Binding(
                 get: { TabLayout.read(raw)[slot] },
                 set: { raw = TabLayout.encoded(TabLayout.replacing(TabLayout.read(raw), at: slot, with: $0)) }
-            )) {
-                Section("Everyday") { ForEach(WalletTab.everyday) { tab in Label { Text(L10n.t(tab.title == "NFTs" ? "NFT gallery" : tab.title)) } icon: { tab.menuImage }.tag(tab) } }
-                Section("Wallet tools") { ForEach(WalletTab.walletTools) { tab in Label { Text(L10n.t(tab.title)) } icon: { tab.menuImage }.tag(tab) } }
-                Section("Community") { ForEach(WalletTab.community) { tab in Label { Text(L10n.t(tab.title)) } icon: { tab.menuImage }.tag(tab) } }
-            }
+            ), groups: TabLayout.groups { $0 })
         }.onMove { raw = TabLayout.encoded(TabLayout.moving(TabLayout.read(raw), from: $0, to: $1)) }
         ExtraTabChoice()
         Text("Home always stays first. Picking a tab already in use swaps them; hold and drag a tab to move it.")
@@ -84,10 +80,17 @@ extension WalletTab {
     static var walletTools: [WalletTab] { ([.vault, .receipts, .explorer, .contacts, .walletLink] + TabLayout.offered.filter { $0.rawValue == "trade" }).filter(TabLayout.offered.contains) }
     static var community: [WalletTab] { TabLayout.offered.filter { !everyday.contains($0) && !walletTools.contains($0) } }
 }
-/// Menu rows take a plain Image: iOS turns menu icons into system images, and a composed view (TabSymbol)
-/// made the open menu redraw items over each other and jump back to the top while scrolling.
 extension WalletTab {
-    var menuImage: Image { icon == "pickaxe" ? Image("MiningGlyph").renderingMode(.template) : Image(systemName: icon) }
+    /// The full name in the list of choices; the tab bar has room only for the short one.
+    var listTitle: String { switch self { case .nfts: "NFT gallery"; case .world: "Parano1d World"; default: title } }
+}
+extension TabLayout {
+    /// Every offered tab under its heading, for the list of choices.
+    static func groups<V: Hashable>(without taken: [WalletTab] = [], _ value: (WalletTab) -> V) -> [ChoiceGroup<V>] {
+        [("Everyday", WalletTab.everyday), ("Wallet tools", WalletTab.walletTools), ("Community", WalletTab.community)].map { name, tabs in
+            ChoiceGroup(title: name, choices: tabs.filter { !taken.contains($0) }.map { Choice(value: value($0), title: $0.listTitle, symbol: $0.icon) })
+        }
+    }
 }
 extension TabLayout {
     static let extraKey = "walletTabExtra.v1"
@@ -106,12 +109,8 @@ struct ExtraTabChoice: View {
     @AppStorage(TabLayout.storageKey) private var raw = TabLayout.encoded(TabLayout.defaults)
     @AppStorage(TabLayout.extraKey) private var extra = ""
     var body: some View {
-        Picker("Tab 5 (optional)", selection: $extra) {
-            Text("None").tag("")
-            Section("Everyday") { ForEach(WalletTab.everyday.filter { !TabLayout.read(raw).contains($0) }) { tab in Label { Text(L10n.t(tab.title)) } icon: { tab.menuImage }.tag(tab.rawValue) } }
-            Section("Wallet tools") { ForEach(WalletTab.walletTools.filter { !TabLayout.read(raw).contains($0) }) { tab in Label { Text(L10n.t(tab.title)) } icon: { tab.menuImage }.tag(tab.rawValue) } }
-            Section("Community") { ForEach(WalletTab.community.filter { !TabLayout.read(raw).contains($0) }) { tab in Label { Text(L10n.t(tab.title)) } icon: { tab.menuImage }.tag(tab.rawValue) } }
-        }
+        ChoiceRow(title: "Tab 5 (optional)", selection: $extra,
+                  groups: [ChoiceGroup(title: "", choices: [Choice(value: "", title: "None")])] + TabLayout.groups(without: TabLayout.read(raw)) { $0.rawValue }, fallback: "None")
         .onChange(of: raw) { _, new in if let fourth = WalletTab(rawValue: extra), TabLayout.read(new).contains(fourth) { extra = "" } }
     }
 }

@@ -813,13 +813,9 @@ struct NameRecordsEditor: View {
                 if linkRows.count < 10 { Button { linkRows.append(EditLink()) } label: { Label("Add link", systemImage: "plus.circle") } }
             } header: { Text("Links") } footer: { Text("Up to 10 https links. Swipe to remove one.") }.themedRow()
             Section {
-                Picker("Picture", selection: $pictureKey) {
-                    Text("The name's own picture").tag("")
-                    ForEach(heldNFTs, id: \.id) { item in
-                        Text(L10n.f("Collection %@ · #%@", String(item.collection.prefix(8)) + "…", item.text("serial")))
-                            .tag(item.collection.lowercased() + ":" + item.text("serial"))
-                    }
-                }
+                ChoiceRow(title: "Picture", selection: $pictureKey, groups: [ChoiceGroup(title: "", choices: [Choice(value: "", title: "The name's own picture")] + heldNFTs.map { item in
+                    Choice(value: item.collection.lowercased() + ":" + item.text("serial"), title: L10n.f("Collection %@ · #%@", String(item.collection.prefix(8)) + "…", item.text("serial")))
+                })], fallback: "Picture")
             } header: { Text("Profile picture") } footer: { Text("An NFT this wallet holds. It shows only while you still hold it.") }.themedRow()
             Section {
                 ShowcasePicker(held: heldNFTs, selection: $showcaseKeys)
