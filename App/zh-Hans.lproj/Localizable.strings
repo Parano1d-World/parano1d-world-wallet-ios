@@ -5114,3 +5114,9 @@
 "Check every address: this is where payments to this name go. Only sign if you asked for this yourself, just now. Nothing is sent to the chain." = "请核对每个地址：向此名称的付款将发往这里。仅在你本人刚刚提出此请求时才签名。不会向链上发送任何内容。";
 "Sign · free" = "签名 · 免费";
 "The names service can't take a signature right now. Nothing was saved." = "名称服务目前无法接收签名。未保存任何内容。";
+"This key was in a screenshot" = "此密钥出现在截图中";
+"It can't be used for your wallet. Delete the picture, and anything you wrote down or printed, then make a new key." = "它不能用于你的钱包。请删除该图片以及你抄写或打印的内容，然后创建新密钥。";
+"Make a new key" = "创建新密钥";
+"Make a new wallet key" = "创建新的钱包密钥";
+"That screenshot showed your new wallet's key, so the key was thrown away. This is a new one. Delete the picture, also from Recently Deleted." = "该截图显示了你新钱包的密钥，因此该密钥已作废。这是新的密钥。请删除该图片，并从“最近删除”中一并删除。";
+"Only a new wallet that isn't finished can get a new key." = "只有尚未完成的新钱包才能更换密钥。";

@@ -602,6 +602,22 @@ actor WalletVault {
         guard let saved = try read(context), saved.master == master, saved.address == address else { throw AppFailure("Saved wallet could not be verified. Do not deposit funds.") }
         return try await decoratedSummary(saved, context: context)
     }
+    /// Build 170: a brand-new wallet's key was in a screenshot, so that key is forgotten and another is made in its place.
+    /// Refuses anything but the selected wallet whose backup was never confirmed: a key that may guard money is never lost here.
+    func replaceNew(_ address: String, context: LAContext) async throws -> WalletSummary {
+        guard !busy, let portfolio = try readPortfolio(context), portfolio.selectedRoot == address,
+              let old = portfolio.wallets.first(where: { $0.address == address }), !old.recoveryVerified else {
+            throw AppFailure("Only a new wallet that isn't finished can get a new key.")
+        }
+        let alone = portfolio.wallets.count == 1
+        guard alone || (address != portfolio.originAddress && portfolio.wallets.first(where: { $0.address == portfolio.originAddress })?.recoveryVerified == true) else {
+            throw AppFailure("Only a new wallet that isn't finished can get a new key.")
+        }
+        _ = try await removeWallet(address, context: context)
+        let made = try await (alone ? create(context: context) : createAdditional(context: context))
+        guard made.address != address, !made.recoveryVerified else { throw AppFailure("The new wallet could not be verified in protected storage. Do not deposit funds.") }
+        return made
+    }
     func createAdditional(context: LAContext) async throws -> WalletSummary {
         try enter(); defer { busy = false }
         guard var portfolio = try readPortfolio(context),

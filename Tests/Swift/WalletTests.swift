@@ -434,4 +434,27 @@ final class WalletTests: XCTestCase {
         XCTAssertEqual(state.amount("75,000 NOID"),"••••••")
         state.hideBalances=false
     }
+
+    // MARK: build 170
+    /// A screenshot throws away only the key made on that screen moments ago, never one that may guard money.
+    func testAScreenshotReplacesOnlyABrandNewKey() async throws {
+        XCTAssertTrue(NewKeyScreenshot.replaces(madeHere: "o1a", current: "o1a", backedUp: false, inPicture: true))
+        for (made, now, done, seen) in [(nil, "o1a", false, true), ("", "", false, true), ("o1a", "o1b", false, true), ("o1a", "o1a", true, true), ("o1a", "o1a", false, false)] as [(String?, String, Bool, Bool)] {
+            XCTAssertFalse(NewKeyScreenshot.replaces(madeHere: made, current: now, backedUp: done, inPicture: seen))
+        }
+        let context = LAContext(), vault = WalletVault(storage: MemoryWalletStorage(), identity: MemoryWalletIdentity())
+        let first = try await vault.create(context: context), firstKey = try await vault.revealKey(context: context)
+        let second = try await vault.replaceNew(first.address, context: context), secondKey = try await vault.revealKey(context: context)
+        XCTAssertNotEqual(first.address, second.address); XCTAssertNotEqual(firstKey, secondKey); XCTAssertFalse(second.recoveryVerified)
+        do { _ = try await vault.verify(keyHex: firstKey, context: context); XCTFail("the photographed key must not open the wallet") } catch {}
+        do { _ = try await vault.replaceNew(first.address, context: context); XCTFail("gone already") } catch {}
+        let done = try await vault.verify(keyHex: secondKey, context: context); XCTAssertTrue(done.recoveryVerified)
+        do { _ = try await vault.replaceNew(second.address, context: context); XCTFail("a finished wallet is never thrown away") } catch {}
+        var now = try await vault.revealKey(context: context); XCTAssertEqual(now, secondKey)
+        // Another wallet beside it: the first stays, and is never the one replaced.
+        let extra = try await vault.createAdditional(context: context), swapped = try await vault.replaceNew(extra.address, context: context)
+        XCTAssertNotEqual(extra.address, swapped.address)
+        _ = try await vault.removeWallet(swapped.address, context: context)
+        now = try await vault.revealKey(context: context); XCTAssertEqual(now, secondKey, "the finished wallet is untouched")
+    }
 }

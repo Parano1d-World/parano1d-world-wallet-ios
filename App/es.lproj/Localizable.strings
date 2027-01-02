@@ -5114,3 +5114,9 @@
 "Check every address: this is where payments to this name go. Only sign if you asked for this yourself, just now. Nothing is sent to the chain." = "Revisa cada dirección: ahí van los pagos a este nombre. Firma solo si tú lo pediste ahora mismo. No se envía nada a la cadena.";
 "Sign · free" = "Firmar · gratis";
 "The names service can't take a signature right now. Nothing was saved." = "El servicio de nombres no puede recibir una firma ahora. No se guardó nada.";
+"This key was in a screenshot" = "Esta clave salió en una captura de pantalla";
+"It can't be used for your wallet. Delete the picture, and anything you wrote down or printed, then make a new key." = "No se puede usar para tu billetera. Borra la imagen y todo lo que hayas escrito o impreso, y luego crea una clave nueva.";
+"Make a new key" = "Crear una clave nueva";
+"Make a new wallet key" = "Crear una clave nueva para la billetera";
+"That screenshot showed your new wallet's key, so the key was thrown away. This is a new one. Delete the picture, also from Recently Deleted." = "Esa captura mostraba la clave de tu billetera nueva, así que se descartó. Esta es una nueva. Borra la imagen, también de Eliminado recientemente.";
+"Only a new wallet that isn't finished can get a new key." = "Solo una billetera nueva sin terminar puede recibir una clave nueva.";

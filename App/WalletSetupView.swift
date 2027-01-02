@@ -27,6 +27,12 @@ struct WalletSetupView: View {
     @State private var confirmPrint = false
     @State private var captured = UIScreen.main.isCaptured
     @State private var operationID = UUID()
+    /// Build 170 (owner, 1 Jan 23:54: the vault code's screenshot rule for "New wallet creation as well"). The address of
+    /// the wallet this very screen made. Only that one may ever be replaced here.
+    @State private var madeHere: String?
+    /// Kept until a new key replaces it, so closing the app can't turn a photographed key into a finished wallet unnoticed.
+    @AppStorage(NewKeyScreenshot.storageKey) private var exposed = ""
+    private var isExposed: Bool { !exposed.isEmpty && exposed == wallet.address && wallet.localWallet?.recoveryVerified != true }
     @FocusState private var focusedKeySection: Int?
     private let clock = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
     private var canReveal: Bool { !captured && phase == .active && !wallet.locked }
@@ -91,6 +97,11 @@ struct WalletSetupView: View {
             if captured { clearSecrets(); message = "Stop screen recording before entering or viewing your master key." }
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.userDidTakeScreenshotNotification)) { _ in
+            let inPicture = !revealedKey.isEmpty || (step == .verify && entryVisible && !keyHex.isEmpty)
+            if !working, NewKeyScreenshot.replaces(madeHere: madeHere, current: wallet.address, backedUp: wallet.localWallet?.recoveryVerified == true, inPicture: inPicture) {
+                clearSecrets(); operationID = UUID(); exposed = wallet.address; writtenDown = false; step = .writeDown
+                replaceKey(); return
+            }
             clearSecrets(); message = "A screenshot may contain your master key. Remove it from Photos and Recently Deleted. Anyone with that key can restore the wallet."
         }
         .onChange(of: phase) { _, new in if new != .active { conceal(); entryRevealUntil = nil }; if new == .background { clearSecrets(); operationID = UUID() } }
@@ -123,7 +134,13 @@ struct WalletSetupView: View {
     }
     private var writeDown: some View {
         VStack(alignment: .leading, spacing: 20) {
-            if revealedKey.count == 64 && canReveal {
+            if isExposed {
+                Panel {
+                    Label("This key was in a screenshot", systemImage: "camera.viewfinder").font(Theme.headline).foregroundStyle(.orange)
+                    Text("It can't be used for your wallet. Delete the picture, and anything you wrote down or printed, then make a new key.").font(Theme.subheadline).foregroundStyle(Theme.secondary)
+                    Button("Make a new key") { replaceKey() }.buttonStyle(MintButtonStyle()).disabled(working || !canReveal)
+                }
+            } else if revealedKey.count == 64 && canReveal {
                 let characters = Array(revealedKey)
                 let values = stride(from: 0, to: 64, by: 4).map { start in String(characters[start..<(start + 4)]) }
                 LazyVGrid(columns: keyColumns, spacing: 10) {
@@ -268,8 +285,9 @@ struct WalletSetupView: View {
         guard !working, !wallet.locked, NativeCore.available else { return false }
         switch step {
         case .introduction: return warningAccepted && !captured
-        case .writeDown: return writtenDown && !captured
+        case .writeDown: return writtenDown && !captured && !isExposed
         case .verify, .importKey:
+            if step == .verify, isExposed { return false }
             let name = walletName.trimmingCharacters(in: .whitespacesAndNewlines)
             return !captured && (name.isEmpty || StoredWallet.validName(name)) && keyHex.utf8.count == 64 && keyHex.utf8.allSatisfy { $0 >= 48 && $0 <= 57 || $0 >= 97 && $0 <= 102 }
         case .complete: return true
@@ -286,7 +304,7 @@ struct WalletSetupView: View {
                 guard valid(token) else { return }
                 let summary = try await (mode == .createAdditional ? WalletVault.shared.createAdditional(context: context) : WalletVault.shared.create(context: context))
                 guard valid(token) else { return }
-                wallet.apply(summary); step = .writeDown
+                wallet.apply(summary); madeHere = summary.recoveryVerified ? nil : summary.address; step = .writeDown
                 let result = try await WalletVault.shared.revealKey(context: context)
                 guard valid(token), canReveal else { return }
                 showRecoveryKey(result)
@@ -306,6 +324,7 @@ struct WalletSetupView: View {
                 else { summary = try await WalletVault.shared.verify(keyHex: keyHex, context: context) }
                 guard valid(token) else { return }
                 clearSecrets(); wallet.apply(summary)
+                if summary.recoveryVerified { madeHere = nil }
                 // An imported key is already your backup: go straight to the wallet. Finding
                 // previously used accounts and adding wallets stay available under Your wallets.
                 if importing && summary.recoveryVerified { dismiss(); return }
@@ -320,7 +339,33 @@ struct WalletSetupView: View {
             VStack(alignment: .leading, spacing: 6) { Text(L10n.t(title)).font(.system(size: 16, weight: .medium)); Text(Device.say(detail)).font(Theme.subheadline).foregroundStyle(Theme.secondary).fixedSize(horizontal: false, vertical: true) }
         }
     }
+    /// Throws the photographed key away and makes another. Only a wallet whose backup was never confirmed.
+    private func replaceKey() {
+        let old = exposed
+        perform { token in
+            guard !old.isEmpty, old == wallet.address, wallet.localWallet?.recoveryVerified != true else { return }
+            let context = try await wallet.requireAuthentication("Make a new wallet key")
+            guard valid(token) else { return }
+            do {
+                let summary = try await WalletVault.shared.replaceNew(old, context: context)
+                wallet.apply(summary); exposed = ""; madeHere = summary.address; writtenDown = false
+            } catch {
+                // Nothing half done is left on screen: the next step starts from what is really stored.
+                do {
+                    if let now = try await WalletVault.shared.summary(context: context) { wallet.apply(now) }
+                    else { wallet.clearLocalWallet(); exposed = ""; madeHere = nil; step = .introduction }
+                } catch {} // Couldn't read it: the screenshot warning stays and "Make a new key" can be tried again.
+                throw error
+            }
+            message = "That screenshot showed your new wallet's key, so the key was thrown away. This is a new one. Delete the picture, also from Recently Deleted."
+            guard valid(token), canReveal else { return }
+            let key = try await WalletVault.shared.revealKey(context: context)
+            guard valid(token), canReveal else { return }
+            showRecoveryKey(key)
+        }
+    }
     private func revealKey() {
+        guard !isExposed else { return }
         perform { token in
             let context = try await wallet.requireAuthentication("Reveal your master key",fresh:true)
             guard valid(token) else { return }
@@ -348,6 +393,16 @@ struct WalletSetupView: View {
             defer { working = false }
             do { try await action(token) } catch { if valid(token) { message = error.localizedDescription } }
         }
+    }
+}
+
+/// When a screenshot throws a wallet's key away. A key that already guards a wallet can't be thrown away, so this is true
+/// only for the wallet made on this screen moments ago, whose backup was never confirmed, with the key in the picture.
+enum NewKeyScreenshot {
+    static let storageKey = "newWalletKeyExposed"
+    static func replaces(madeHere: String?, current: String, backedUp: Bool, inPicture: Bool) -> Bool {
+        guard let madeHere, !madeHere.isEmpty else { return false }
+        return madeHere == current && !backedUp && inPicture
     }
 }
 
